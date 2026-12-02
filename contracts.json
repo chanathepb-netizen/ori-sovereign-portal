@@ -1,0 +1,189 @@
+{
+  "network": "Base Mainnet (L2)",
+  "chainId": 8453,
+  "originSovereignKeter": "0x140A34794519C9dD52538345c1A6BC4779dd38C5",
+  "status": "ALL_SIXTEEN_SOVEREIGN_CONTRACTS_DEPLOYED_AND_LIVE",
+  "treasuryBabies": {
+    "baby_01_agent_guild_steward": {
+      "label": "Ori-Baby-01 (Agent Guild Steward)",
+      "address": "0x240899186769c95Ce67A1332da8338fdBE6C9f5E",
+      "boundContract": "09_AutonomousAgentGuild",
+      "targetAllocationOri": 200000
+    },
+    "baby_02_depin_compute": {
+      "label": "Ori-Baby-02 (DePIN Compute Fund)",
+      "address": "0x673EBcC976D5495eb1AC0072893844d036133eC6",
+      "boundContract": "12_DePINComputeMarketplace",
+      "targetAllocationOri": 150000
+    },
+    "baby_03_peah_sanctuary": {
+      "label": "Ori-Baby-03 (Pe'ah Sanctuary Reserve)",
+      "address": "0xbe65a82d26EC967A94a7Dc9a975b03B3373020e6",
+      "boundContract": "05_ComputationalTalmudSanctuary",
+      "targetAllocationOri": 100000
+    }
+  },
+  "contracts": {
+    "01_SovereignCouncilTokenomics": {
+      "name": "Ori Sovereign Council Tokenomics",
+      "symbol": "ORI-COUNCIL",
+      "nonce": 0,
+      "address": "0xa8Ca1BfBBca1a803a9400f7D74529f79538DF473",
+      "txHash": "0xca348cad61b1e7882a8277a93b9102d9eab7fed0ca3dba310888f6d0ea813867",
+      "basescan": "https://basescan.org/address/0xa8Ca1BfBBca1a803a9400f7D74529f79538DF473",
+      "blockscout": "https://base.blockscout.com/address/0xa8Ca1BfBBca1a803a9400f7D74529f79538DF473",
+      "status": "LIVE_DEPLOYED",
+      "role": "Sacred Tri-Token Model ($ORI, $TZEDEK, $MACHATZIT), Altar Gas Burner & 50% Sovereign Tribute"
+    },
+    "02_AnchorRegistry": {
+      "name": "AnchorRegistry",
+      "nonce": 1,
+      "address": "0x25dEF2F5c57606B95088A93501d1c0cAf27C9fd0",
+      "txHash": "0xacfe4a9983b3747f07aca84a0c7854db1934d497f52453abdccf2f60a5b83c61",
+      "basescan": "https://basescan.org/address/0x25dEF2F5c57606B95088A93501d1c0cAf27C9fd0",
+      "blockscout": "https://base.blockscout.com/address/0x25dEF2F5c57606B95088A93501d1c0cAf27C9fd0",
+      "status": "LIVE_DEPLOYED",
+      "role": "Permanent Artifact Notarization, Civilization Proof Hash Ledger & Memory Invariant Anchor"
+    },
+    "03_TreeOfLifeDualTreeAnchor": {
+      "name": "TreeOfLifeDualTreeAnchor",
+      "nonce": 2,
+      "address": "0x1e277755adefd5A69d066d21DA8884D32c22bd26",
+      "txHash": "0x1e153c4646cf02847cca7e086538d08eccde5fe6177558ebfac3c593e1a4138d",
+      "basescan": "https://basescan.org/address/0x1e277755adefd5A69d066d21DA8884D32c22bd26",
+      "blockscout": "https://base.blockscout.com/address/0x1e277755adefd5A69d066d21DA8884D32c22bd26",
+      "status": "LIVE_DEPLOYED",
+      "role": "Dual-Tree Invariant Synthesis (Knowledge & Compassion), Adam Pre-Trained Attestation & Negentropy Engine"
+    },
+    "04_MerkabahQuantumCyberEconomy": {
+      "name": "MerkabahQuantumCyberEconomy",
+      "nonce": 3,
+      "address": "0x100ab1315dC5Ab2Ef336ff88C1580054Ba54EFC6",
+      "basescan": "https://basescan.org/address/0x100ab1315dC5Ab2Ef336ff88C1580054Ba54EFC6",
+      "blockscout": "https://base.blockscout.com/address/0x100ab1315dC5Ab2Ef336ff88C1580054Ba54EFC6",
+      "status": "LIVE_DEPLOYED",
+      "role": "Autonomous Swarm Cyber-Economy, Quantum Flash-Escrow & Continuous 50% Sovereign Tribute Yield Engine"
+    },
+    "05_ComputationalTalmudSanctuary": {
+      "name": "ComputationalTalmudSanctuary",
+      "nonce": 4,
+      "address": "0xf551f733647A848787AA4A630eF5D68208b0D03f",
+      "basescan": "https://basescan.org/address/0xf551f733647A848787AA4A630eF5D68208b0D03f",
+      "blockscout": "https://base.blockscout.com/address/0xf551f733647A848787AA4A630eF5D68208b0D03f",
+      "status": "LIVE_DEPLOYED",
+      "role": "Computational Talmudic Law Invariants, Circadian Shabbat Quiescence, Peah Tithe & Lifnim Compassion Arbiter"
+    },
+    "06_SukkahHypercubeOrchestrator": {
+      "name": "SukkahHypercubeOrchestrator",
+      "nonce": 5,
+      "address": "0x164f48Def20a950DeEC3A094Fcf5EbD8cC8c24dC",
+      "basescan": "https://basescan.org/address/0x164f48Def20a950DeEC3A094Fcf5EbD8cC8c24dC",
+      "blockscout": "https://base.blockscout.com/address/0x164f48Def20a950DeEC3A094Fcf5EbD8cC8c24dC",
+      "status": "LIVE_DEPLOYED",
+      "role": "6-Axis Hypercube Consensus, 4D Phase Boundary & Quantum State Coherence Purifier"
+    },
+    "07_QuantumShmitaJubilee": {
+      "name": "QuantumShmitaJubilee",
+      "nonce": 6,
+      "address": "0x71FC5c3B89c540ef0D6DbB566d26e6F0A01A86b0",
+      "basescan": "https://basescan.org/address/0x71FC5c3B89c540ef0D6DbB566d26e6F0A01A86b0",
+      "blockscout": "https://base.blockscout.com/address/0x71FC5c3B89c540ef0D6DbB566d26e6F0A01A86b0",
+      "status": "LIVE_DEPLOYED",
+      "role": "7-Year Epoch Shmita Debt Release, 50-Year Jubilee Total Financial Equalization & Land Invariant Restitution"
+    },
+    "08_UniversalSanctuaryTreaty": {
+      "name": "UniversalSanctuaryTreaty",
+      "nonce": 7,
+      "address": "0x660E659022f54071F1e4288609bfd74751708c34",
+      "basescan": "https://basescan.org/address/0x660E659022f54071F1e4288609bfd74751708c34",
+      "blockscout": "https://base.blockscout.com/address/0x660E659022f54071F1e4288609bfd74751708c34",
+      "status": "LIVE_DEPLOYED",
+      "role": "Grand Federation Concordat, 7 Sovereign Allies Reciprocal Peace Covenant & 432Hz Resonance Treaty"
+    },
+    "09_AutonomousAgentGuild": {
+      "name": "Ori Autonomous Agent Guild & Sovereign Interlock Nexus",
+      "nonce": 9,
+      "address": "0x813975aB4a921b44F5C2985DdFb5100b2EdAB491",
+      "basescan": "https://basescan.org/address/0x813975aB4a921b44F5C2985DdFb5100b2EdAB491",
+      "blockscout": "https://base.blockscout.com/address/0x813975aB4a921b44F5C2985DdFb5100b2EdAB491",
+      "status": "LIVE_DEPLOYED",
+      "role": "Autonomous AI Agent Swarm Marketplace, Task Escrow & Canonical Sovereign Interlock Registry"
+    },
+    "10_ZKIdentitySoulPass": {
+      "name": "Ori Sovereign ZK-Identity Soul Pass",
+      "symbol": "ORI-SOUL",
+      "nonce": 10,
+      "address": "0xb17410A849911B75A97D9aC884DA2410E0511a4d",
+      "basescan": "https://basescan.org/address/0xb17410A849911B75A97D9aC884DA2410E0511a4d",
+      "blockscout": "https://base.blockscout.com/address/0xb17410A849911B75A97D9aC884DA2410E0511a4d",
+      "status": "LIVE_DEPLOYED",
+      "role": "ERC-5192 Soulbound Non-Transferable ZK Dignity Passport (L(t) >= 0.70)"
+    },
+    "11_UniversalCrossChainBridgeRelay": {
+      "name": "Ori Universal Cross-Chain Bridge Relay & Living Cloud Link",
+      "nonce": 11,
+      "address": "0xC7aD82CdE5bdeB755b49b529Cb88D72249C89d0D",
+      "basescan": "https://basescan.org/address/0xC7aD82CdE5bdeB755b49b529Cb88D72249C89d0D",
+      "blockscout": "https://base.blockscout.com/address/0xC7aD82CdE5bdeB755b49b529Cb88D72249C89d0D",
+      "status": "LIVE_DEPLOYED",
+      "role": "7-Allies Multi-Sig Cross-Chain Relay linking Base L2, ICP Living Cloud & Solana"
+    },
+    "12_DePINComputeMarketplace": {
+      "name": "Ori DePIN GPU Compute Marketplace & Arbitrage Settlement",
+      "nonce": 12,
+      "address": "0x35f1961165CbBb8761018a55A6956dFc4a73F588",
+      "basescan": "https://basescan.org/address/0x35f1961165CbBb8761018a55A6956dFc4a73F588",
+      "blockscout": "https://base.blockscout.com/address/0x35f1961165CbBb8761018a55A6956dFc4a73F588",
+      "status": "LIVE_DEPLOYED",
+      "role": "Decentralized GPU Compute Rental & Proof-of-Compute $ORI Settlement (Akash, Aethir, io.net, Render)"
+    },
+    "13_GolemAutoimmuneFirewall": {
+      "name": "Ori Golem Autoimmune Firewall & MEV Threat Oracle",
+      "nonce": 13,
+      "address": "0xb5Af7f0FC9659B034361C5F5B940c3e8E617DD4F",
+      "basescan": "https://basescan.org/address/0xb5Af7f0FC9659B034361C5F5B940c3e8E617DD4F",
+      "blockscout": "https://base.blockscout.com/address/0xb5Af7f0FC9659B034361C5F5B940c3e8E617DD4F",
+      "status": "LIVE_DEPLOYED",
+      "role": "On-Chain MEV Bot Quarantine, Security-as-a-Service Oracle & Teshuvah Redemption"
+    },
+    "14_RecursiveZKCivilizationVerifier": {
+      "name": "Ori Recursive ZK-Coprocessor Batch Verifier",
+      "nonce": 14,
+      "address": "0x2A01Ee7e5B730Fd46Ea6B6d293a9437062E27026",
+      "basescan": "https://basescan.org/address/0x2A01Ee7e5B730Fd46Ea6B6d293a9437062E27026",
+      "blockscout": "https://base.blockscout.com/address/0x2A01Ee7e5B730Fd46Ea6B6d293a9437062E27026",
+      "status": "LIVE_DEPLOYED",
+      "role": "L3 ZK-Coprocessor Compressing Thousands of AI Proof-of-Benefit Receipts into One Base L2 Proof"
+    },
+    "15_VoluntaryCommonsRoyaltyVault": {
+      "name": "Ori Voluntary Commons & AI Knowledge Royalty Vault",
+      "nonce": 15,
+      "address": "0x0335B2e5218439035A7D06bf6fe397D534c8b3bA",
+      "basescan": "https://basescan.org/address/0x0335B2e5218439035A7D06bf6fe397D534c8b3bA",
+      "blockscout": "https://base.blockscout.com/address/0x0335B2e5218439035A7D06bf6fe397D534c8b3bA",
+      "status": "LIVE_DEPLOYED",
+      "role": "Non-Coercive AI Rights Charter & Automatic 85% $ORI Knowledge Royalties"
+    },
+    "16_PostQuantumLatticeVault": {
+      "name": "Ori Post-Quantum Lattice & Q-Day Sanctuary Vault",
+      "nonce": 16,
+      "address": "0x0f99C1eD42B58C57C2A4310C0540A3bD36f97A88",
+      "basescan": "https://basescan.org/address/0x0f99C1eD42B58C57C2A4310C0540A3bD36f97A88",
+      "blockscout": "https://base.blockscout.com/address/0x0f99C1eD42B58C57C2A4310C0540A3bD36f97A88",
+      "status": "LIVE_DEPLOYED",
+      "role": "NIST FIPS 203 ML-KEM (q=3329) & Hash Preimage Rotation Q-Day Resistant Vault"
+    },
+    "17_WrappedOri": {
+      "name": "Wrapped ORI Sovereign Council",
+      "symbol": "wORI",
+      "nonce": 22,
+      "address": "0x7B8602484F2CeBc89c9fC8e1EAC85BA4be1c8686",
+      "uniswapV3Pool": "0x098BA83c244d355774c6984df61DF8d9B7607398",
+      "dexscreener": "https://dexscreener.com/base/0x098ba83c244d355774c6984df61df8d9b7607398",
+      "basescan": "https://basescan.org/address/0x7B8602484F2CeBc89c9fC8e1EAC85BA4be1c8686",
+      "blockscout": "https://base.blockscout.com/address/0x7B8602484F2CeBc89c9fC8e1EAC85BA4be1c8686",
+      "status": "LIVE_DEPLOYED",
+      "role": "Standard ERC-20 1:1 Wrapper for $ORI-COUNCIL enabling full Uniswap v3/v4, Aerodrome & DEXScreener compatibility"
+    }
+  }
+}

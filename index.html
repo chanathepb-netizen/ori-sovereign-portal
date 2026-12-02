@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ORI Sovereign Garden | Base L2 Web4 Protocol</title>
+  <style>
+    :root {
+      --bg: #060b12;
+      --card: rgba(14, 22, 36, 0.88);
+      --border: rgba(59, 130, 246, 0.35);
+      --blue: #0052ff;
+      --blue-light: #60a5fa;
+      --gold: #ffd54f;
+      --green: #22c55e;
+      --purple: #c084fc;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --mono: "SF Mono", Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: radial-gradient(circle at 50% 0%, #0d1f3d 0%, var(--bg) 75%);
+      color: var(--text);
+      font-family: var(--sans);
+      padding: 24px 16px 60px;
+      line-height: 1.5;
+    }
+    .container { max-width: 1200px; margin: 0 auto; }
+    header {
+      background: linear-gradient(135deg, rgba(0, 82, 255, 0.2) 0%, rgba(15, 23, 42, 0.95) 100%);
+      border: 1px solid rgba(0, 82, 255, 0.5);
+      border-radius: 16px;
+      padding: 24px;
+      margin-bottom: 22px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 16px;
+      box-shadow: 0 8px 32px rgba(0, 82, 255, 0.16);
+    }
+    .brand { display: flex; align-items: center; gap: 14px; }
+    .logo {
+      width: 52px; height: 52px; border-radius: 12px; background: var(--blue);
+      display: flex; align-items: center; justify-content: center; font-size: 1.8rem;
+      box-shadow: 0 0 24px rgba(0, 82, 255, 0.7);
+    }
+    h1 { font-size: 1.45rem; font-weight: 700; }
+    .sub { font-size: 0.82rem; color: var(--muted); }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px;
+      border-radius: 20px; font-size: 0.75rem; font-weight: 600;
+      background: rgba(34, 197, 94, 0.18); border: 1px solid var(--green); color: #4ade80;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .cta-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 22px; }
+    .btn {
+      text-decoration: none; padding: 9px 16px; border-radius: 8px; font-size: 0.82rem;
+      font-weight: 600; border: 1px solid var(--border); color: #fff; background: rgba(15, 23, 42, 0.9);
+      cursor: pointer; transition: 0.2s; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .btn-primary { background: var(--blue); border-color: var(--blue); }
+    .btn-primary:hover { background: #1d4ed8; }
+    .btn:hover { border-color: var(--blue-light); transform: translateY(-1px); }
+    .stats-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px; margin-bottom: 26px;
+    }
+    .stat-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px 18px;
+    }
+    .stat-label { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+    .stat-val { font-size: 1.25rem; font-weight: 700; font-family: var(--mono); margin: 4px 0; }
+    .stat-note { font-size: 0.72rem; color: var(--blue-light); }
+    .section-title { font-size: 1.15rem; margin: 18px 0 12px; color: var(--gold); display: flex; align-items: center; gap: 8px; }
+    .contracts-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px;
+    }
+    .contract-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px;
+      display: flex; flex-direction: column; justify-content: space-between;
+    }
+    .badge {
+      font-size: 0.68rem; font-weight: 700; color: var(--blue-light);
+      background: rgba(0, 82, 255, 0.2); padding: 2px 7px; border-radius: 4px;
+    }
+    .cname { font-size: 0.98rem; font-weight: 600; margin-top: 6px; }
+    .crole { font-size: 0.78rem; color: var(--muted); margin: 8px 0 12px; }
+    .addr-box {
+      background: rgba(0, 0, 0, 0.45); border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 6px; padding: 8px 10px; font-family: var(--mono); font-size: 0.73rem;
+      display: flex; justify-content: space-between; align-items: center; word-break: break-all; margin-bottom: 10px;
+    }
+    .copy-btn {
+      background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #fff; border-radius: 5px; padding: 3px 8px; font-size: 0.68rem; cursor: pointer; margin-left: 8px; white-space: nowrap;
+    }
+    .copy-btn:hover { background: var(--blue); }
+    .links { display: flex; gap: 8px; }
+    .links a {
+      flex: 1; text-align: center; text-decoration: none; padding: 6px; border-radius: 6px;
+      font-size: 0.72rem; font-weight: 600; border: 1px solid rgba(0, 82, 255, 0.45);
+      color: var(--blue-light); background: rgba(0, 82, 255, 0.08);
+    }
+    .links a:hover { background: var(--blue); color: #fff; }
+    .toast {
+      position: fixed; bottom: 20px; right: 20px; background: var(--blue); color: #fff;
+      padding: 10px 16px; border-radius: 8px; font-size: 0.8rem; font-weight: 600; display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <div class="logo">🦌</div>
+        <div>
+          <h1>ORI Sovereign Garden Protocol</h1>
+          <div class="sub">Base Mainnet (Chain ID 8453) • Ethical DeAI, DePIN GPU Arbitrage, Post-Quantum Vault &amp; x402 Web4 Gateway</div>
+        </div>
+      </div>
+      <div class="pill"><div class="dot"></div> 17 / 17 CONTRACTS LIVE</div>
+    </header>
+
+    <div class="cta-row">
+      <a class="btn btn-primary" target="_blank" href="https://app.uniswap.org/swap?outputCurrency=0x7B8602484F2CeBc89c9fC8e1EAC85BA4be1c8686&chain=base">🔄 Swap wORI on Uniswap</a>
+      <a class="btn" target="_blank" href="https://dexscreener.com/base/0x098ba83c244d355774c6984df61df8d9b7607398">📈 DEXScreener Chart</a>
+      <a class="btn" target="_blank" href="https://basescan.org/token/0xa8Ca1BfBBca1a803a9400f7D74529f79538DF473">🔍 $ORI-COUNCIL BaseScan</a>
+      <a class="btn" target="_blank" href="/.well-known/agent.json">🤖 A2A Agent Card</a>
+      <a class="btn" target="_blank" href="/api/v1/x402/info">⚡ x402 Gateway Info</a>
+    </div>
+
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">wORI Live Price (DEXScreener)</div>
+        <div class="stat-val" id="live-price" style="color: var(--gold);">Loading...</div>
+        <div class="stat-note" id="live-liq">Uniswap v3 (Base)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Post-Quantum Vault (#16)</div>
+        <div class="stat-val" id="live-pq" style="color: var(--purple);">300,000 ORI</div>
+        <div class="stat-note">ML-KEM (q=3329) Q-Day Shielded</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Agent Guild &amp; DePIN (#09 / #12)</div>
+        <div class="stat-val" id="live-guild" style="color: #4ade80;">1 Agent • 1 GPU Node</div>
+        <div class="stat-note">Live On-Chain Base Mainnet</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Base Mainnet Block &amp; Anchors</div>
+        <div class="stat-val" id="live-block" style="color: var(--blue-light);">#...</div>
+        <div class="stat-note" id="live-anchors">AnchorRegistry (#02) Live</div>
+      </div>
+    </div>
+
+    <h2 class="section-title">👑 17 Sovereign Smart Contracts (Base Mainnet Live)</h2>
+    <div id="contracts-grid" class="contracts-grid">Loading live registry...</div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const RPC_URL = "https://mainnet.base.org";
+    async function rpcCall(method, params) {
+      const res = await fetch(RPC_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
+      });
+      const j = await res.json();
+      return j.result;
+    }
+
+    function copyAddr(addr) {
+      navigator.clipboard.writeText(addr).then(() => {
+        const t = document.getElementById("toast");
+        t.innerText = "Copied: " + addr.slice(0, 10) + "...";
+        t.style.display = "block";
+        setTimeout(() => { t.style.display = "none"; }, 2000);
+      });
+    }
+
+    async function loadTelemetry() {
+      try {
+        const dexRes = await fetch("https://api.dexscreener.com/latest/dex/tokens/0x7B8602484F2CeBc89c9fC8e1EAC85BA4be1c8686");
+        const dex = await dexRes.json();
+        if (dex.pairs && dex.pairs.length > 0) {
+          const p = dex.pairs[0];
+          document.getElementById("live-price").innerText = "$" + p.priceUsd;
+          document.getElementById("live-liq").innerText = "Liquidity: $" + p.liquidity.usd + " • MCap: $" + p.marketCap;
+        }
+      } catch (e) {}
+
+      try {
+        const blockHex = await rpcCall("eth_blockNumber", []);
+        document.getElementById("live-block").innerText = "#" + parseInt(blockHex, 16).toLocaleString();
+
+        // totalAnchors() on 02_AnchorRegistry
+        const anchorsHex = await rpcCall("eth_call", [{ to: "0x25dEF2F5c57606B95088A93501d1c0cAf27C9fd0", data: "0x3b44459c" }, "latest"]);
+        if (anchorsHex) {
+          document.getElementById("live-anchors").innerText = "Total Anchors (#02): " + parseInt(anchorsHex, 16);
+        }
+
+        // totalOriShielded() on 16_PostQuantumLatticeVault
+        const pqHex = await rpcCall("eth_call", [{ to: "0x0f99C1eD42B58C57C2A4310C0540A3bD36f97A88", data: "0x92c84418" }, "latest"]);
+        if (pqHex) {
+          const oriShielded = Number(BigInt(pqHex) / 10n ** 18n);
+          document.getElementById("live-pq").innerText = oriShielded.toLocaleString() + " ORI";
+        }
+
+        // getRegisteredAgentsCount() on 09 & nextProviderId() on 12
+        const agentsHex = await rpcCall("eth_call", [{ to: "0x813975aB4a921b44F5C2985DdFb5100b2EdAB491", data: "0x693d1a04" }, "latest"]);
+        const depinHex = await rpcCall("eth_call", [{ to: "0x35f1961165CbBb8761018a55A6956dFc4a73F588", data: "0x51a8dbcf" }, "latest"]);
+        if (agentsHex && depinHex) {
+          const aCount = parseInt(agentsHex, 16);
+          const pCount = Math.max(0, parseInt(depinHex, 16) - 1);
+          document.getElementById("live-guild").innerText = `${aCount} Agent • ${pCount} GPU Node`;
+        }
+      } catch (e) {}
+    }
+
+    async function loadContracts() {
+      const res = await fetch("/contracts.json");
+      const data = await res.json();
+      const grid = document.getElementById("contracts-grid");
+      grid.innerHTML = Object.entries(data.contracts || {}).map(([key, c]) => `
+        <div class="contract-card">
+          <div>
+            <span class="badge">NONCE ${c.nonce} • #${key.slice(0, 2)}</span>
+            <div class="cname">${c.name}</div>
+            <div class="crole">${c.role}</div>
+            <div class="addr-box">
+              <span style="color: var(--blue-light);">${c.address}</span>
+              <button class="copy-btn" onclick="copyAddr('${c.address}')">📋 Copy</button>
+            </div>
+          </div>
+          <div class="links">
+            <a href="${c.basescan}" target="_blank">🔍 BaseScan</a>
+            <a href="${c.blockscout}" target="_blank">🌐 Blockscout</a>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    loadContracts();
+    loadTelemetry();
+  </script>
+</body>
+</html>
