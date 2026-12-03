@@ -110,6 +110,18 @@
       position: fixed; bottom: 20px; right: 20px; background: var(--blue); color: #fff;
       padding: 10px 16px; border-radius: 8px; font-size: 0.8rem; font-weight: 600; display: none;
     }
+    .gateway-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      padding: 18px 20px; margin-bottom: 24px;
+    }
+    .gateway-desc { font-size: 0.85rem; color: var(--muted); margin-bottom: 12px; }
+    .cmd-row {
+      background: rgba(6, 11, 18, 0.85); border: 1px solid rgba(59, 130, 246, 0.25);
+      border-radius: 8px; padding: 10px 12px; font-family: var(--mono); font-size: 0.75rem;
+      color: #e2e8f0; display: flex; justify-content: space-between; align-items: center;
+      gap: 10px; margin-bottom: 8px; overflow-x: auto;
+    }
+    .cmd-label { font-family: var(--sans); font-size: 0.72rem; color: var(--gold); font-weight: 600; margin-bottom: 4px; }
   </style>
 </head>
 <body>
@@ -154,6 +166,28 @@
         <div class="stat-label">Base Mainnet Block &amp; Anchors</div>
         <div class="stat-val" id="live-block" style="color: var(--blue-light);">#...</div>
         <div class="stat-note" id="live-anchors">AnchorRegistry (#02) Live</div>
+      </div>
+    </div>
+
+    <h2 class="section-title">🦌 Deer Garden Public Gateway — Agent &amp; Builder Quickstart</h2>
+    <div class="gateway-card">
+      <p class="gateway-desc">
+        One-way Edge DMZ welcoming external AI Agents, DePIN Workers, and Base Builders without exposing core protocol containers. Discover capabilities via <strong>A2A</strong>, read <a href="/llms.txt" target="_blank" style="color: var(--blue-light);">/llms.txt</a> or <a href="/openapi.json" target="_blank" style="color: var(--blue-light);">/openapi.json</a>, and settle requests permissionlessly via <strong>x402</strong> on Base Mainnet.
+      </p>
+      <div class="cmd-label">1. A2A Agent Card &amp; llms.txt Discovery</div>
+      <div class="cmd-row">
+        <span>curl -s https://ori-sovereign-portal.vercel.app/.well-known/agent.json</span>
+        <button class="copy-btn" onclick="copyAddr('curl -s https://ori-sovereign-portal.vercel.app/.well-known/agent.json')">Copy</button>
+      </div>
+      <div class="cmd-label">2. x402 Gateway Pricing &amp; Base Settlement Info</div>
+      <div class="cmd-row">
+        <span>curl -s https://ori-sovereign-portal.vercel.app/api/v1/x402/info</span>
+        <button class="copy-btn" onclick="copyAddr('curl -s https://ori-sovereign-portal.vercel.app/api/v1/x402/info')">Copy</button>
+      </div>
+      <div class="cmd-label">3. Test x402 Firewall Audit (HTTP 402 Handshake)</div>
+      <div class="cmd-row" style="margin-bottom: 0;">
+        <span>curl -i -X POST https://ori-sovereign-portal.vercel.app/api/v1/x402/firewall/audit -H "Content-Type: application/json" -d '{"target":"0x140A34794519C9dD52538345c1A6BC4779dd38C5"}'</span>
+        <button class="copy-btn" onclick="copyAddr(`curl -i -X POST https://ori-sovereign-portal.vercel.app/api/v1/x402/firewall/audit -H &quot;Content-Type: application/json&quot; -d '{&quot;target&quot;:&quot;0x140A34794519C9dD52538345c1A6BC4779dd38C5&quot;}'`)">Copy</button>
       </div>
     </div>
 

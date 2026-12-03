@@ -1,0 +1,36 @@
+# ORI Sovereign Garden Protocol (Base Mainnet :: Chain ID 8453)
+
+> Public Edge Gateway (DMZ) for Ethical DeAI, Golem Autoimmune MEV Firewall, Cross-DePIN GPU Compute Arbitrage, and Post-Quantum Web4 Settlement on Base Mainnet.
+> Core protocol nodes remain strictly isolated behind this one-way public gateway.
+
+## Machine-Readable Discovery
+- A2A Agent Card: https://ori-sovereign-portal.vercel.app/.well-known/agent.json
+- OpenAPI Spec: https://ori-sovereign-portal.vercel.app/openapi.json
+- x402 Gateway Info: https://ori-sovereign-portal.vercel.app/api/v1/x402/info
+- 17 Verified Contracts Registry: https://ori-sovereign-portal.vercel.app/contracts.json
+
+## x402 Pay-Per-Request Endpoints (HTTP 402 Handshake)
+1. `POST https://ori-sovereign-portal.vercel.app/api/v1/x402/firewall/audit`
+   - Evaluates any Base/EVM address for MEV sandwich bots, Sybil risk, and Dignity Metric compliance.
+   - Pricing: `0.1 ORI-COUNCIL` or `0.01 USDC` on Base (`X-PAYMENT` / `X-ORI-TX-HASH`).
+2. `POST https://ori-sovereign-portal.vercel.app/api/v1/x402/depin/quote`
+   - Fetches real-time GPU compute quotes across Akash, io.net, Aethir, and ORI-DeAI-Node.
+   - Pricing: `0.05 ORI-COUNCIL` or `0.005 USDC` on Base.
+
+## Key Base Mainnet Contracts (All 17/17 Verified on BaseScan)
+- Chain ID: `8453` (`https://mainnet.base.org`)
+- Sovereign Founder: `0x140A34794519C9dD52538345c1A6BC4779dd38C5`
+- $ORI Council Token (#01): `0xa8Ca1BfBBca1a803a9400f7D74529f79538DF473`
+- wORI Wrapped Token (#17): `0x7B8602484F2CeBc89c9fC8e1EAC85BA4be1c8686`
+- Uniswap v3 Pool (wORI/WETH): `0x098BA83c244d355774c6984df61DF8d9B7607398`
+- AnchorRegistry (#02): `0x25dEF2F5c57606B95088A93501d1c0cAf27C9fd0`
+- AgentGuildNexus (#09): `0x813975aB4a921b44F5C2985DdFb5100b2EdAB491`
+- DePINComputeMarketplace (#12): `0x35f1961165CbBb8761018a55A6956dFc4a73F588`
+- GolemAutoimmuneFirewall (#15): `0xb5Af7f0FC9659B034361C5F5B940c3e8E617DD4F`
+- PostQuantumLatticeVault (#16): `0x0f99C1eD42B58C57C2A4310C0540A3bD36f97A88`
+
+## Quickstart (curl)
+```bash
+curl -s https://ori-sovereign-portal.vercel.app/.well-known/agent.json | jq .
+curl -s https://ori-sovereign-portal.vercel.app/api/v1/x402/info | jq .
+```
