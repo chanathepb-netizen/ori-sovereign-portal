@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ORI Sovereign Garden | Base L2 Web4 Protocol</title>
+  <link rel="icon" type="image/png" href="/ori-logo.png" />
   <style>
     :root {
       --bg: #060b12;
@@ -115,7 +116,7 @@
   <div class="container">
     <header>
       <div class="brand">
-        <div class="logo">🦌</div>
+        <img src="/ori-logo.png" alt="ORI Sovereign Logo" class="logo" style="object-fit: cover; border: 2px solid var(--gold); padding: 0;" />
         <div>
           <h1>ORI Sovereign Garden Protocol</h1>
           <div class="sub">Base Mainnet (Chain ID 8453) • Ethical DeAI, DePIN GPU Arbitrage, Post-Quantum Vault &amp; x402 Web4 Gateway</div>
@@ -126,6 +127,7 @@
 
     <div class="cta-row">
       <a class="btn btn-primary" target="_blank" href="https://app.uniswap.org/swap?outputCurrency=0x7B8602484F2CeBc89c9fC8e1EAC85BA4be1c8686&chain=base">🔄 Swap wORI on Uniswap</a>
+      <button class="btn" onclick="addWoriToMetaMask()">🦊 Add wORI to MetaMask</button>
       <a class="btn" target="_blank" href="https://dexscreener.com/base/0x098ba83c244d355774c6984df61df8d9b7607398">📈 DEXScreener Chart</a>
       <a class="btn" target="_blank" href="https://basescan.org/token/0xa8Ca1BfBBca1a803a9400f7D74529f79538DF473">🔍 $ORI-COUNCIL BaseScan</a>
       <a class="btn" target="_blank" href="/.well-known/agent.json">🤖 A2A Agent Card</a>
@@ -180,6 +182,29 @@
         t.style.display = "block";
         setTimeout(() => { t.style.display = "none"; }, 2000);
       });
+    }
+
+    async function addWoriToMetaMask() {
+      if (!window.ethereum) {
+        alert("Please open this page in a browser with MetaMask installed.");
+        return;
+      }
+      try {
+        await window.ethereum.request({
+          method: "wallet_watchAsset",
+          params: {
+            type: "ERC20",
+            options: {
+              address: "0x7B8602484F2CeBc89c9fC8e1EAC85BA4be1c8686",
+              symbol: "wORI",
+              decimals: 18,
+              image: "https://ori-sovereign-portal.vercel.app/ori-logo.png"
+            }
+          }
+        });
+      } catch (e) {
+        console.error(e);
+      }
     }
 
     async function loadTelemetry() {

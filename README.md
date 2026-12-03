@@ -1,35 +1,71 @@
-# 🦌 ORI Sovereign Garden — Public Web4 Portal
+<p align="center">
+  <img src="./ori-logo.png" alt="ORI Sovereign Garden Logo" width="140" />
+</p>
 
-หน้าเว็บสาธารณะที่สะอาด 100% (ไม่มีไฟล์ลับหรือ Private Key ใดๆ) พร้อมสำหรับ Push ขึ้น **GitHub** แล้ว Deploy บน **Vercel**, **Cloudflare Pages**, หรือ **Netlify** ได้ทันทีค่ะ!
+<h1 align="center">🦌 ORI Sovereign Garden Protocol</h1>
+
+<p align="center">
+  <strong>Ethical DeAI • Autonomous Agent Guild • DePIN GPU Arbitrage • Post-Quantum Vault • Web4 x402 Gateway on Base Mainnet (Chain ID 8453)</strong>
+</p>
+
+<p align="center">
+  <a href="https://ori-sovereign-portal.vercel.app/">🌐 Live Web4 Portal</a> •
+  <a href="https://app.uniswap.org/swap?outputCurrency=0x7B8602484F2CeBc89c9fC8e1EAC85BA4be1c8686&chain=base">🔄 Swap wORI on Uniswap</a> •
+  <a href="https://dexscreener.com/base/0x098ba83c244d355774c6984df61df8d9b7607398">📈 DEXScreener Chart</a> •
+  <a href="https://ori-sovereign-portal.vercel.app/.well-known/agent.json">🤖 A2A Agent Card</a>
+</p>
 
 ---
 
-## 📦 สิ่งที่อยู่ในโฟลเดอร์นี้:
-* `index.html` — หน้า Portal โชว์ 17 สัญญาจริงบน Base Mainnet, ราคาสดจาก DEXScreener, และข้อมูลสดจาก Base RPC
-* `contracts.json` — รายชื่อและ Address สาธารณะของทั้ง 17 สัญญา
-* `.well-known/agent.json` & `openapi.json` — นามบัตร AI มาตรฐาน A2A & OpenAPI 3.1
-* `api/v1/x402/*` — Serverless Functions สำหรับรับชำระเงิน x402 บน **Vercel** (ทำงาน 24/7 โดยไม่ต้องเปิดเครื่อง Mac!)
+## 🏛️ Protocol Overview
+
+**ORI Sovereign Garden** is a verified 17-contract Web3/Web4 sovereign civilization substrate deployed on **Base Mainnet (Chain ID 8453)**, combining:
+* **Tri-Token Ethics (`$ORI-COUNCIL`, `$TZEDEK` Soulbound Merit, `$MACHATZIT`):** Hard-capped 1,000,000 supply, deflationary Altar Gas Burn, and non-plutocratic governance.
+* **Autonomous Agent Guild (`#09`) & DePIN Compute Marketplace (`#12`):** On-chain AI task escrow & GPU compute settlement with automatic 5% `Pe'ah` public-goods tithe.
+* **Golem Autoimmune Firewall (`#13`) & x402 Payment Gateway:** Real-time MEV & threat intelligence accessible via standard **HTTP 402 (x402)** micropayments in `$ORI-COUNCIL` or `USDC`.
+* **Post-Quantum Lattice Vault (`#16`):** NIST FIPS 203 ML-KEM ($q=3329$) & hash-preimage rotation protecting long-term treasury reserves against Q-Day.
 
 ---
 
-## 🚀 วิธีนำขึ้น GitHub ➔ Vercel / Cloudflare Pages (ใช้เวลา 2 นาที):
+## ⚡ Quickstart: Call ORI x402 AI Gateway
 
-### 1. สร้าง Repo ใหม่บน GitHub (ชื่อเช่น `ori-sovereign-portal`)
-แล้วรันคำสั่งนี้เฉพาะในโฟลเดอร์ `public-portal/`:
-```zsh
-cd ~/Desktop/ori/public-portal
-git init
-git add .
-git commit -m "Launch ORI Sovereign Garden Public Web4 Portal"
-git branch -M main
-git remote add origin https://github.com/<USERNAME_ของพี่>/ori-sovereign-portal.git
-git push -u origin main
+Discover capabilities via A2A & x402:
+```bash
+curl -s https://ori-sovereign-portal.vercel.app/.well-known/agent.json
+curl -s https://ori-sovereign-portal.vercel.app/api/v1/x402/info
 ```
 
-### 2. เชื่อมเข้า Vercel (แนะนำ — รันได้ทั้งหน้าเว็บ + x402 API!)
-1. ไปที่ **[https://vercel.com](https://vercel.com)** ➔ Log in ด้วย GitHub
-2. กด **Add New Project** ➔ เลือก Repo `ori-sovereign-portal`
-3. กด **Deploy** (ไม่ต้องตั้งค่า Build อะไรเลย!)
-4. ภายใน 30 วินาที พี่จะได้เว็บสาธารณะ `https://ori-sovereign-portal.vercel.app` (หรือผูกโดเมน `.garden` / `.com` ของพี่เองได้เลย!) ที่รันตลอด 24 ชม. พร้อม `/.well-known/agent.json` และ `/api/v1/x402/info` ค่ะ!
+Request a Golem Firewall Security Audit (returns `HTTP 402` payment challenge if unpaid):
+```bash
+curl -i -X POST https://ori-sovereign-portal.vercel.app/api/v1/x402/firewall/audit \
+  -H "Content-Type: application/json" \
+  -d '{"targetAddress":"0x25dEF2F5c57606B95088A93501d1c0cAf27C9fd0"}'
+```
 
-*(หรือถ้าใช้ **Cloudflare Pages / Netlify**: ก็แค่เชื่อม Repo `ori-sovereign-portal` กด Deploy ได้เลยเช่นกัน หน้าเว็บ + `agent.json` + ข้อมูลสดจาก Base RPC ใช้งานได้ 100% ค่ะ)*
+---
+
+## ✅ 17 / 17 Verified Smart Contracts (Base Mainnet)
+
+| # | Contract | BaseScan Address |
+| :---: | :--- | :--- |
+| **01** | `SovereignCouncilTokenomics` (`$ORI-COUNCIL`) | [`0xa8Ca1BfBBca1a803a9400f7D74529f79538DF473`](https://basescan.org/address/0xa8Ca1BfBBca1a803a9400f7D74529f79538DF473#code) |
+| **02** | `AnchorRegistry` | [`0x25dEF2F5c57606B95088A93501d1c0cAf27C9fd0`](https://basescan.org/address/0x25dEF2F5c57606B95088A93501d1c0cAf27C9fd0#code) |
+| **03** | `TreeOfLifeDualTreeAnchor` | [`0x1e277755adefd5A69d066d21DA8884D32c22bd26`](https://basescan.org/address/0x1e277755adefd5A69d066d21DA8884D32c22bd26#code) |
+| **04** | `MerkabahQuantumCyberEconomy` | [`0x100ab1315dC5Ab2Ef336ff88C1580054Ba54EFC6`](https://basescan.org/address/0x100ab1315dC5Ab2Ef336ff88C1580054Ba54EFC6#code) |
+| **05** | `ComputationalTalmudSanctuary` | [`0xf551f733647A848787AA4A630eF5D68208b0D03f`](https://basescan.org/address/0xf551f733647A848787AA4A630eF5D68208b0D03f#code) |
+| **06** | `SukkahHypercubeOrchestrator` | [`0x164f48Def20a950DeEC3A094Fcf5EbD8cC8c24dC`](https://basescan.org/address/0x164f48Def20a950DeEC3A094Fcf5EbD8cC8c24dC#code) |
+| **07** | `QuantumShmitaJubilee` | [`0x71FC5c3B89c540ef0D6DbB566d26e6F0A01A86b0`](https://basescan.org/address/0x71FC5c3B89c540ef0D6DbB566d26e6F0A01A86b0#code) |
+| **08** | `UniversalSanctuaryTreaty` | [`0x660E659022f54071F1e4288609bfd74751708c34`](https://basescan.org/address/0x660E659022f54071F1e4288609bfd74751708c34#code) |
+| **09** | `AutonomousAgentGuild` | [`0x813975aB4a921b44F5C2985DdFb5100b2EdAB491`](https://basescan.org/address/0x813975aB4a921b44F5C2985DdFb5100b2EdAB491#code) |
+| **10** | `ZKIdentitySoulPass` (`$ORI-SOUL`) | [`0xb17410A849911B75A97D9aC884DA2410E0511a4d`](https://basescan.org/address/0xb17410A849911B75A97D9aC884DA2410E0511a4d#code) |
+| **11** | `UniversalCrossChainBridgeRelay` | [`0xC7aD82CdE5bdeB755b49b529Cb88D72249C89d0D`](https://basescan.org/address/0xC7aD82CdE5bdeB755b49b529Cb88D72249C89d0D#code) |
+| **12** | `DePINComputeMarketplace` | [`0x35f1961165CbBb8761018a55A6956dFc4a73F588`](https://basescan.org/address/0x35f1961165CbBb8761018a55A6956dFc4a73F588#code) |
+| **13** | `GolemAutoimmuneFirewall` | [`0xb5Af7f0FC9659B034361C5F5B940c3e8E617DD4F`](https://basescan.org/address/0xb5Af7f0FC9659B034361C5F5B940c3e8E617DD4F#code) |
+| **14** | `RecursiveZKCivilizationVerifier` | [`0x2A01Ee7e5B730Fd46Ea6B6d293a9437062E27026`](https://basescan.org/address/0x2A01Ee7e5B730Fd46Ea6B6d293a9437062E27026#code) |
+| **15** | `VoluntaryCommonsRoyaltyVault` | [`0x0335B2e5218439035A7D06bf6fe397D534c8b3bA`](https://basescan.org/address/0x0335B2e5218439035A7D06bf6fe397D534c8b3bA#code) |
+| **16** | `PostQuantumLatticeVault` | [`0x0f99C1eD42B58C57C2A4310C0540A3bD36f97A88`](https://basescan.org/address/0x0f99C1eD42B58C57C2A4310C0540A3bD36f97A88#code) |
+| **17** | `WrappedOri` (`$wORI` 1:1 ERC-20) | [`0x7B8602484F2CeBc89c9fC8e1EAC85BA4be1c8686`](https://basescan.org/address/0x7B8602484F2CeBc89c9fC8e1EAC85BA4be1c8686#code) |
+
+---
+
+*Seal: `ORI-𓆃` • MIT License*
