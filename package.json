@@ -1,0 +1,26 @@
+{
+  "name": "ori-sovereign-portal",
+  "version": "1.1.0",
+  "description": "Public Edge Gateway, A2A Discovery & x402 API for ORI Sovereign Garden Protocol on Base Mainnet (Chain ID 8453)",
+  "type": "module",
+  "private": false,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/chanathepb-netizen/ori-sovereign-portal.git"
+  },
+  "scripts": {
+    "check": "node scripts/smoke_check.mjs",
+    "test": "node scripts/smoke_check.mjs"
+  },
+  "keywords": [
+    "base",
+    "x402",
+    "a2a",
+    "deai",
+    "depin",
+    "post-quantum",
+    "web4",
+    "erc20"
+  ]
+}

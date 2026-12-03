@@ -25,6 +25,13 @@
 * **Golem Autoimmune Firewall (`#13`) & x402 Payment Gateway:** Real-time MEV & threat intelligence accessible via standard **HTTP 402 (x402)** micropayments in `$ORI-COUNCIL` or `USDC`.
 * **Post-Quantum Lattice Vault (`#16`):** NIST FIPS 203 ML-KEM ($q=3329$) & hash-preimage rotation protecting long-term treasury reserves against Q-Day.
 
+```mermaid
+flowchart LR
+  Agents["AI Agents & Web3 Users"] -->|A2A / llms.txt / x402| Edge["Deer Garden Public Gateway (DMZ)"]
+  Edge -->|HTTP 402 Settlement & Verify| Base["Base Mainnet L2 (17 Verified Contracts)"]
+  Base -->|Anchored State & PQ Vault #16| Core["Isolated Sovereign Core (Outbound-Only Relayer)"]
+```
+
 ---
 
 ## ⚡ Quickstart: Call ORI x402 AI Gateway
@@ -41,6 +48,13 @@ curl -i -X POST https://ori-sovereign-portal.vercel.app/api/v1/x402/firewall/aud
   -H "Content-Type: application/json" \
   -d '{"targetAddress":"0x25dEF2F5c57606B95088A93501d1c0cAf27C9fd0"}'
 ```
+
+Run local integrity & schema checks:
+```bash
+npm test
+```
+
+See [SECURITY.md](./SECURITY.md) for our One-Way Edge DMZ isolation model and [LICENSE](./LICENSE) (MIT).
 
 ---
 
