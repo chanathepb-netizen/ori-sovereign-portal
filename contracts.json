@@ -184,6 +184,15 @@
       "blockscout": "https://base.blockscout.com/address/0x7B8602484F2CeBc89c9fC8e1EAC85BA4be1c8686",
       "status": "LIVE_DEPLOYED",
       "role": "Standard ERC-20 1:1 Wrapper for $ORI-COUNCIL enabling full Uniswap v3/v4, Aerodrome & DEXScreener compatibility"
+    },
+    "18_OriAutoBuybackRouter": {
+      "name": "ORI Auto-Buyback, Golem Guard & Anchor Receipt Router",
+      "address": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd",
+      "txHash": "0x484eaa4b43001903f0f386be370b1d0e6e9679006bfa70ca1c17c3a01aac1f77",
+      "basescan": "https://basescan.org/address/0xfa73bbc991238dcfbb4796e4f170a97e32625dfd",
+      "blockscout": "https://base.blockscout.com/address/0xfa73bbc991238dcfbb4796e4f170a97e32625dfd",
+      "status": "LIVE_DEPLOYED",
+      "role": "Automated ETH/WETH/USDC Real-Yield Buyback into wORI (Uniswap v3), 30% Ops/Gas Reserve, 50/50 Founder & Sanctuary Split, Golem #13 Guard & Anchor #02 Receipt"
     }
   }
 }

@@ -58,7 +58,7 @@ See [SECURITY.md](./SECURITY.md) for our One-Way Edge DMZ isolation model and [L
 
 ---
 
-## ✅ 17 / 17 Verified Smart Contracts (Base Mainnet)
+## ✅ 18 Sovereign Smart Contracts (Base Mainnet)
 
 | # | Contract | BaseScan Address |
 | :---: | :--- | :--- |
@@ -79,6 +79,7 @@ See [SECURITY.md](./SECURITY.md) for our One-Way Edge DMZ isolation model and [L
 | **15** | `VoluntaryCommonsRoyaltyVault` | [`0x0335B2e5218439035A7D06bf6fe397D534c8b3bA`](https://basescan.org/address/0x0335B2e5218439035A7D06bf6fe397D534c8b3bA#code) |
 | **16** | `PostQuantumLatticeVault` | [`0x0f99C1eD42B58C57C2A4310C0540A3bD36f97A88`](https://basescan.org/address/0x0f99C1eD42B58C57C2A4310C0540A3bD36f97A88#code) |
 | **17** | `WrappedOri` (`$wORI` 1:1 ERC-20) | [`0x7B8602484F2CeBc89c9fC8e1EAC85BA4be1c8686`](https://basescan.org/address/0x7B8602484F2CeBc89c9fC8e1EAC85BA4be1c8686#code) |
+| **18** | `OriAutoBuybackRouter` (`ETH/USDC -> $wORI`) | [`0xfa73bbc991238dcfbb4796e4f170a97e32625dfd`](https://basescan.org/address/0xfa73bbc991238dcfbb4796e4f170a97e32625dfd) |
 
 ---
 

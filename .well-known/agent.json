@@ -23,7 +23,8 @@
     "agentGuildNexus": "0x813975aB4a921b44F5C2985DdFb5100b2EdAB491",
     "depinMarketplace": "0x35f1961165CbBb8761018a55A6956dFc4a73F588",
     "golemFirewall": "0xb5Af7f0FC9659B034361C5F5B940c3e8E617DD4F",
-    "postQuantumVault": "0x0f99C1eD42B58C57C2A4310C0540A3bD36f97A88"
+    "postQuantumVault": "0x0f99C1eD42B58C57C2A4310C0540A3bD36f97A88",
+    "autoBuybackRouter": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
   },
   "skills": [
     {
