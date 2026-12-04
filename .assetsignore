@@ -1,0 +1,7 @@
+api/
+scripts/
+src/
+package.json
+wrangler.jsonc
+vercel.json
+.git/
