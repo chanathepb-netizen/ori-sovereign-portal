@@ -19,11 +19,12 @@
 
 ## 🏛️ Protocol Overview
 
-**ORI Sovereign Garden** is a verified 17-contract Web3/Web4 sovereign civilization substrate deployed on **Base Mainnet (Chain ID 8453)**, combining:
+**ORI Sovereign Garden** is a verified 18-contract Web3/Web4 sovereign civilization substrate deployed on **Base Mainnet (Chain ID 8453)**, combining:
 * **Tri-Token Ethics (`$ORI-COUNCIL`, `$TZEDEK` Soulbound Merit, `$MACHATZIT`):** Hard-capped 1,000,000 supply, deflationary Altar Gas Burn, and non-plutocratic governance.
 * **Autonomous Agent Guild (`#09`) & DePIN Compute Marketplace (`#12`):** On-chain AI task escrow & GPU compute settlement with automatic 5% `Pe'ah` public-goods tithe.
 * **Golem Autoimmune Firewall (`#13`) & x402 Payment Gateway:** Real-time MEV & threat intelligence accessible via standard **HTTP 402 (x402)** micropayments in `$ORI-COUNCIL` or `USDC`.
 * **Post-Quantum Lattice Vault (`#16`):** NIST FIPS 203 ML-KEM ($q=3329$) & hash-preimage rotation protecting long-term treasury reserves against Q-Day.
+* **Real-Yield Auto-Buyback Router (`#18`):** Converts `ETH`/`WETH`/`USDC` protocol & DeAI revenue into `$wORI` via Uniswap v3, enforces `#13` Golem Firewall checks, reserves 30% Ops/Gas, splits 50/50 Founder & Sanctuary, and auto-notarizes receipts to `#02` AnchorRegistry.
 
 ```mermaid
 flowchart LR
@@ -58,7 +59,7 @@ See [SECURITY.md](./SECURITY.md) for our One-Way Edge DMZ isolation model and [L
 
 ---
 
-## ✅ 18 Sovereign Smart Contracts (Base Mainnet)
+## ✅ 18 / 18 Verified Smart Contracts (Base Mainnet)
 
 | # | Contract | BaseScan Address |
 | :---: | :--- | :--- |
@@ -79,7 +80,7 @@ See [SECURITY.md](./SECURITY.md) for our One-Way Edge DMZ isolation model and [L
 | **15** | `VoluntaryCommonsRoyaltyVault` | [`0x0335B2e5218439035A7D06bf6fe397D534c8b3bA`](https://basescan.org/address/0x0335B2e5218439035A7D06bf6fe397D534c8b3bA#code) |
 | **16** | `PostQuantumLatticeVault` | [`0x0f99C1eD42B58C57C2A4310C0540A3bD36f97A88`](https://basescan.org/address/0x0f99C1eD42B58C57C2A4310C0540A3bD36f97A88#code) |
 | **17** | `WrappedOri` (`$wORI` 1:1 ERC-20) | [`0x7B8602484F2CeBc89c9fC8e1EAC85BA4be1c8686`](https://basescan.org/address/0x7B8602484F2CeBc89c9fC8e1EAC85BA4be1c8686#code) |
-| **18** | `OriAutoBuybackRouter` (`ETH/USDC -> $wORI`) | [`0xfa73bbc991238dcfbb4796e4f170a97e32625dfd`](https://basescan.org/address/0xfa73bbc991238dcfbb4796e4f170a97e32625dfd) |
+| **18** | `OriAutoBuybackRouter` (`ETH/USDC -> $wORI`) | [`0xfa73bbc991238dcfbb4796e4f170a97e32625dfd`](https://basescan.org/address/0xfa73bbc991238dcfbb4796e4f170a97e32625dfd#code) |
 
 ---
 

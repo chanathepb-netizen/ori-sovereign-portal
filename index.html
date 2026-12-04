@@ -167,6 +167,11 @@
         <div class="stat-val" id="live-block" style="color: var(--blue-light);">#...</div>
         <div class="stat-note" id="live-anchors">AnchorRegistry (#02) Live</div>
       </div>
+      <div class="stat-card">
+        <div class="stat-label">Auto-Buyback Engine (#18)</div>
+        <div class="stat-val" id="live-buyback" style="color: var(--gold);">0 wORI</div>
+        <div class="stat-note" id="live-buyback-note">Golem Guard + Auto-Anchor Active</div>
+      </div>
     </div>
 
     <h2 class="section-title">🦌 Deer Garden Public Gateway — Agent &amp; Builder Quickstart</h2>
@@ -276,6 +281,18 @@
           const aCount = parseInt(agentsHex, 16);
           const pCount = Math.max(0, parseInt(depinHex, 16) - 1);
           document.getElementById("live-guild").innerText = `${aCount} Agent • ${pCount} GPU Node`;
+        }
+
+        // getProtocolStats() on 18_OriAutoBuybackRouter
+        const bbHex = await rpcCall("eth_call", [{ to: "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd", data: "0x771aceef" }, "latest"]);
+        if (bbHex && bbHex.length >= 514) {
+          const woriBought = Number(BigInt("0x" + bbHex.slice(2 + 128, 2 + 192)) / 10n ** 18n);
+          const count = parseInt(bbHex.slice(2 + 192, 2 + 256), 16);
+          const opsPct = parseInt(bbHex.slice(2 + 256, 2 + 320), 16) / 100;
+          const guardOn = parseInt(bbHex.slice(2 + 384, 2 + 448), 16) === 1;
+          const anchorOn = parseInt(bbHex.slice(2 + 448, 2 + 512), 16) === 1;
+          document.getElementById("live-buyback").innerText = `${woriBought.toLocaleString()} wORI (${count} tx)`;
+          document.getElementById("live-buyback-note").innerText = `Ops ${opsPct}% • Guard ${guardOn ? "ON" : "OFF"} • Anchor ${anchorOn ? "ON" : "OFF"}`;
         }
       } catch (e) {}
     }
