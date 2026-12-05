@@ -6,5 +6,12 @@
   "assets": {
     "directory": ".",
     "binding": "ASSETS"
-  }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ori-garden-db",
+      "database_id": "7b752a43-29e6-4923-90bc-1baab159b4fe"
+    }
+  ]
 }

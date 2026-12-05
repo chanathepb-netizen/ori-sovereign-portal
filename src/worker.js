@@ -11,6 +11,38 @@ const CORS_HEADERS = {
   "Access-Control-Expose-Headers": "X-PAYMENT-REQUIRED",
 };
 
+let dbInitialized = false;
+
+async function ensureDb(db) {
+  if (!db || dbInitialized) return;
+  await db.batch([
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS visitor_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, method TEXT NOT NULL, path TEXT NOT NULL, status INTEGER NOT NULL, country TEXT, user_agent TEXT)"
+    ),
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS used_x402_payments (tx_hash TEXT PRIMARY KEY, resource TEXT NOT NULL, first_seen TEXT NOT NULL)"
+    ),
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS job_queue (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, job_type TEXT NOT NULL, payload TEXT NOT NULL, tx_hash TEXT, status TEXT NOT NULL DEFAULT 'PENDING', result TEXT)"
+    ),
+  ]);
+  dbInitialized = true;
+}
+
+async function logVisit(env, request, path, status) {
+  if (!env?.DB) return;
+  try {
+    await ensureDb(env.DB);
+    const country = request.cf?.country || "XX";
+    const ua = (request.headers.get("user-agent") || "unknown").slice(0, 120);
+    await env.DB.prepare(
+      "INSERT INTO visitor_logs (ts, method, path, status, country, user_agent) VALUES (?, ?, ?, ?, ?, ?)"
+    )
+      .bind(new Date().toISOString(), request.method, path, status, country, ua)
+      .run();
+  } catch (_) {}
+}
+
 function jsonResponse(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
     status,
@@ -76,8 +108,23 @@ function x402ChallengeResponse(resource, description, oriAmount, usdcAmount) {
   });
 }
 
+async function checkAndConsumePayment(env, txHash, resource) {
+  if (!env?.DB) return { ok: true };
+  await ensureDb(env.DB);
+  const existing = await env.DB.prepare("SELECT tx_hash FROM used_x402_payments WHERE tx_hash = ?")
+    .bind(txHash)
+    .first();
+  if (existing) {
+    return { ok: false, reason: "Replay detected: payment hash already consumed." };
+  }
+  await env.DB.prepare("INSERT INTO used_x402_payments (tx_hash, resource, first_seen) VALUES (?, ?, ?)")
+    .bind(txHash, resource, new Date().toISOString())
+    .run();
+  return { ok: true };
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const { pathname } = url;
 
@@ -85,13 +132,42 @@ export default {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
 
+    if (pathname === "/api/v1/telemetry/ping" && request.method === "POST") {
+      ctx.waitUntil(logVisit(env, request, "/portal-visit", 200));
+      return jsonResponse({ ok: true, seal: "ORI-𓆃" });
+    }
+
+    if (pathname === "/api/v1/telemetry/summary" && request.method === "GET") {
+      if (!env?.DB) {
+        return jsonResponse({ error: "D1 database not bound" }, 503);
+      }
+      await ensureDb(env.DB);
+      const totalHits = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM visitor_logs").first();
+      const pendingJobs = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM job_queue WHERE status = 'PENDING'").first();
+      const byPath = await env.DB.prepare(
+        "SELECT path, status, COUNT(*) AS hits FROM visitor_logs GROUP BY path, status ORDER BY hits DESC LIMIT 10"
+      ).all();
+      const byCountry = await env.DB.prepare(
+        "SELECT country, COUNT(*) AS hits FROM visitor_logs GROUP BY country ORDER BY hits DESC LIMIT 10"
+      ).all();
+      return jsonResponse({
+        service: "ORI Deer Garden Edge Telemetry (D1)",
+        totalLoggedRequests: totalHits?.cnt || 0,
+        pendingOneWayJobs: pendingJobs?.cnt || 0,
+        topPaths: byPath?.results || [],
+        topCountries: byCountry?.results || [],
+        seal: "ORI-𓆃",
+      });
+    }
+
     if (pathname === "/api/v1/x402/info") {
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
       return jsonResponse({
         service: "ORI Sovereign Web4 x402 AI Payment Gateway",
         status: "LIVE",
-        runtime: "Cloudflare Workers",
+        runtime: "Cloudflare Workers + D1",
         protocol: "x402",
-        version: "1.1",
+        version: "1.2",
         network: "eip155:8453",
         networkName: "Base Mainnet (L2)",
         payTo: PAY_TO,
@@ -134,6 +210,11 @@ export default {
             priceOri: "0.05 $ORI-COUNCIL",
             priceUsdc: "0.005 USDC",
           },
+          {
+            method: "GET",
+            path: "/api/v1/telemetry/summary",
+            description: "Public D1 Edge Gateway Telemetry & One-Way Queue Summary",
+          },
         ],
         seal: "ORI-𓆃",
       });
@@ -141,11 +222,13 @@ export default {
 
     if (pathname === "/api/v1/x402/firewall/audit") {
       if (request.method !== "POST") {
+        ctx.waitUntil(logVisit(env, request, pathname, 405));
         return jsonResponse({ error: "Method Not Allowed" }, 405);
       }
 
       const xPayment = request.headers.get("x-payment") || request.headers.get("x-ori-tx-hash");
       if (!xPayment || xPayment.trim().length < 10) {
+        ctx.waitUntil(logVisit(env, request, pathname, 402));
         return x402ChallengeResponse(
           "/api/v1/x402/firewall/audit",
           "Golem Autoimmune Firewall on-chain threat & MEV audit",
@@ -161,7 +244,14 @@ export default {
 
       const targetAddress = String(body?.targetAddress || body?.target || "").trim();
       if (!/^0x[a-fA-F0-9]{40}$/.test(targetAddress)) {
+        ctx.waitUntil(logVisit(env, request, pathname, 400));
         return jsonResponse({ error: "Invalid targetAddress (expected 0x... 40-hex EVM address)" }, 400);
+      }
+
+      const replayCheck = await checkAndConsumePayment(env, xPayment.trim(), pathname);
+      if (!replayCheck.ok) {
+        ctx.waitUntil(logVisit(env, request, pathname, 409));
+        return jsonResponse({ error: replayCheck.reason }, 409);
       }
 
       let safe = true;
@@ -187,6 +277,16 @@ export default {
       const receiptId = "x402_" + randomHex(8);
       const auditProofHash = "0x" + (await sha256Hex(`${targetAddress}:${Date.now()}:${xPayment}`));
 
+      if (env?.DB) {
+        ctx.waitUntil(
+          env.DB.prepare("INSERT INTO job_queue (id, created_at, job_type, payload, tx_hash, status) VALUES (?, ?, ?, ?, ?, 'COMPLETED')")
+            .bind(receiptId, new Date().toISOString(), "firewall_audit", JSON.stringify({ targetAddress, safe }), xPayment.trim())
+            .run()
+            .catch(() => {})
+        );
+      }
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+
       return jsonResponse({
         receiptId,
         targetAddress,
@@ -202,17 +302,25 @@ export default {
 
     if (pathname === "/api/v1/x402/depin/quote") {
       if (request.method !== "POST") {
+        ctx.waitUntil(logVisit(env, request, pathname, 405));
         return jsonResponse({ error: "Method Not Allowed" }, 405);
       }
 
       const xPayment = request.headers.get("x-payment") || request.headers.get("x-ori-tx-hash");
       if (!xPayment || xPayment.trim().length < 10) {
+        ctx.waitUntil(logVisit(env, request, pathname, 402));
         return x402ChallengeResponse(
           "/api/v1/x402/depin/quote",
           "Cross-DePIN GPU Compute Arbitrage Quote (Akash, Aethir, io.net, Render)",
           "50000000000000000",
           "5000"
         );
+      }
+
+      const replayCheck = await checkAndConsumePayment(env, xPayment.trim(), pathname);
+      if (!replayCheck.ok) {
+        ctx.waitUntil(logVisit(env, request, pathname, 409));
+        return jsonResponse({ error: replayCheck.reason }, 409);
       }
 
       let body = {};
@@ -231,6 +339,8 @@ export default {
         { network: "Aethir", gpuModel, gpuCount, hourlyUsdPerGpu: gpuModel === "H100" ? 2.45 : 1.18, oriEquivalentPerHr: gpuModel === "H100" ? 24.5 : 11.8 },
       ].sort((a, b) => a.hourlyUsdPerGpu - b.hourlyUsdPerGpu);
 
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+
       return jsonResponse({
         receiptId,
         bestQuote: quotes[0],
@@ -240,7 +350,11 @@ export default {
       });
     }
 
-    // Serve static assets from Cloudflare Workers Assets binding
+    // Log discovery files too
+    if (pathname === "/llms.txt" || pathname === "/.well-known/agent.json" || pathname === "/openapi.json") {
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+    }
+
     if (env.ASSETS) {
       return env.ASSETS.fetch(request);
     }

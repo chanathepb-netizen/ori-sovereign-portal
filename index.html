@@ -322,6 +322,9 @@
 
     loadContracts();
     loadTelemetry();
+    if (location.hostname.endsWith("workers.dev")) {
+      fetch("/api/v1/telemetry/ping", { method: "POST" }).catch(() => {});
+    }
   </script>
 </body>
 </html>
