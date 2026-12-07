@@ -4,10 +4,16 @@
 > Core protocol nodes remain strictly isolated behind this one-way public gateway.
 
 ## Machine-Readable Discovery
-- A2A Agent Card: https://ori-sovereign-portal.vercel.app/.well-known/agent.json
-- OpenAPI Spec: https://ori-sovereign-portal.vercel.app/openapi.json
-- x402 Gateway Info: https://ori-sovereign-portal.vercel.app/api/v1/x402/info
-- 17 Verified Contracts Registry: https://ori-sovereign-portal.vercel.app/contracts.json
+- A2A Agent Card: https://ori-sovereign-portal.chanathep-b.workers.dev/.well-known/agent.json
+- OpenAPI Spec: https://ori-sovereign-portal.chanathep-b.workers.dev/openapi.json
+- x402 Gateway Info: https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/info
+- 18 Verified Contracts Registry: https://ori-sovereign-portal.chanathep-b.workers.dev/contracts.json
+
+## Olas Mech Marketplace (Base Mainnet)
+- Service ID: `#789`
+- Mech Address: `0x2CeeD8A498e710c649Da245d6E92ef9c0DB2b8aA`
+- Marketplace Proxy: `0xf24eE42edA0fc9b33B7D41B06Ee8ccD2Ef7C5020`
+- Tools: `ori_golem_firewall_tool`, `ori_depin_quote_tool`
 
 ## x402 Pay-Per-Request Endpoints (HTTP 402 Handshake)
 1. `POST https://ori-sovereign-portal.vercel.app/api/v1/x402/firewall/audit`

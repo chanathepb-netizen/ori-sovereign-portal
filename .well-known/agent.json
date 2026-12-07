@@ -26,6 +26,13 @@
     "postQuantumVault": "0x0f99C1eD42B58C57C2A4310C0540A3bD36f97A88",
     "autoBuybackRouter": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
   },
+  "olasMech": {
+    "network": "eip155:8453",
+    "serviceId": 789,
+    "mechAddress": "0x2CeeD8A498e710c649Da245d6E92ef9c0DB2b8aA",
+    "marketplaceProxy": "0xf24eE42edA0fc9b33B7D41B06Ee8ccD2Ef7C5020",
+    "tools": ["ori_golem_firewall_tool", "ori_depin_quote_tool"]
+  },
   "skills": [
     {
       "id": "golem-firewall-audit",
