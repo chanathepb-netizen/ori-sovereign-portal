@@ -134,7 +134,7 @@
           <div class="sub">Base Mainnet (Chain ID 8453) • Ethical DeAI, DePIN GPU Arbitrage, Post-Quantum Vault &amp; x402 Web4 Gateway</div>
         </div>
       </div>
-      <div class="pill"><div class="dot"></div> 17 / 17 CONTRACTS LIVE</div>
+      <div class="pill"><div class="dot"></div> 18 / 18 CONTRACTS LIVE</div>
     </header>
 
     <div class="cta-row">
@@ -142,6 +142,8 @@
       <button class="btn" onclick="addWoriToMetaMask()">🦊 Add wORI to MetaMask</button>
       <a class="btn" target="_blank" href="https://dexscreener.com/base/0x098ba83c244d355774c6984df61df8d9b7607398">📈 DEXScreener Chart</a>
       <a class="btn" target="_blank" href="https://basescan.org/token/0xa8Ca1BfBBca1a803a9400f7D74529f79538DF473">🔍 $ORI-COUNCIL BaseScan</a>
+      <a class="btn" target="_blank" href="https://basescan.org/address/0x2CeeD8A498e710c649Da245d6E92ef9c0DB2b8aA">🤖 Olas Mech #789</a>
+      <a class="btn" target="_blank" href="https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/telemetry/summary">☁️ Cloudflare D1 Telemetry</a>
       <a class="btn" target="_blank" href="/.well-known/agent.json">🤖 A2A Agent Card</a>
       <a class="btn" target="_blank" href="/api/v1/x402/info">⚡ x402 Gateway Info</a>
     </div>
@@ -172,27 +174,32 @@
         <div class="stat-val" id="live-buyback" style="color: var(--gold);">0 wORI</div>
         <div class="stat-note" id="live-buyback-note">Golem Guard + Auto-Anchor Active</div>
       </div>
+      <div class="stat-card">
+        <div class="stat-label">Olas Mech &amp; DeAI Cloud</div>
+        <div class="stat-val" style="color: #4ade80;">Mech #789 • Akash</div>
+        <div class="stat-note">Base Mech (0x2Cee...8aA) + 24/7 Worker</div>
+      </div>
     </div>
 
     <h2 class="section-title">🦌 Deer Garden Public Gateway — Agent &amp; Builder Quickstart</h2>
     <div class="gateway-card">
       <p class="gateway-desc">
-        One-way Edge DMZ welcoming external AI Agents, DePIN Workers, and Base Builders without exposing core protocol containers. Discover capabilities via <strong>A2A</strong>, read <a href="/llms.txt" target="_blank" style="color: var(--blue-light);">/llms.txt</a> or <a href="/openapi.json" target="_blank" style="color: var(--blue-light);">/openapi.json</a>, and settle requests permissionlessly via <strong>x402</strong> on Base Mainnet.
+        One-way Edge DMZ running on <strong>Cloudflare Workers + D1</strong> welcoming external AI Agents, Olas Mechs, DePIN Workers, and Base Builders without exposing core protocol containers. Discover capabilities via <strong>A2A</strong>, read <a href="/llms.txt" target="_blank" style="color: var(--blue-light);">/llms.txt</a> or <a href="/openapi.json" target="_blank" style="color: var(--blue-light);">/openapi.json</a>, and settle requests permissionlessly via <strong>x402</strong> into <code>#18 OriAutoBuybackRouter</code>.
       </p>
       <div class="cmd-label">1. A2A Agent Card &amp; llms.txt Discovery</div>
       <div class="cmd-row">
-        <span>curl -s https://ori-sovereign-portal.vercel.app/.well-known/agent.json</span>
-        <button class="copy-btn" onclick="copyAddr('curl -s https://ori-sovereign-portal.vercel.app/.well-known/agent.json')">Copy</button>
+        <span>curl -s https://ori-sovereign-portal.chanathep-b.workers.dev/.well-known/agent.json</span>
+        <button class="copy-btn" onclick="copyAddr('curl -s https://ori-sovereign-portal.chanathep-b.workers.dev/.well-known/agent.json')">Copy</button>
       </div>
       <div class="cmd-label">2. x402 Gateway Pricing &amp; Base Settlement Info</div>
       <div class="cmd-row">
-        <span>curl -s https://ori-sovereign-portal.vercel.app/api/v1/x402/info</span>
-        <button class="copy-btn" onclick="copyAddr('curl -s https://ori-sovereign-portal.vercel.app/api/v1/x402/info')">Copy</button>
+        <span>curl -s https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/info</span>
+        <button class="copy-btn" onclick="copyAddr('curl -s https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/info')">Copy</button>
       </div>
       <div class="cmd-label">3. Test x402 Firewall Audit (HTTP 402 Handshake)</div>
       <div class="cmd-row" style="margin-bottom: 0;">
-        <span>curl -i -X POST https://ori-sovereign-portal.vercel.app/api/v1/x402/firewall/audit -H "Content-Type: application/json" -d '{"target":"0x140A34794519C9dD52538345c1A6BC4779dd38C5"}'</span>
-        <button class="copy-btn" onclick="copyAddr(`curl -i -X POST https://ori-sovereign-portal.vercel.app/api/v1/x402/firewall/audit -H &quot;Content-Type: application/json&quot; -d '{&quot;target&quot;:&quot;0x140A34794519C9dD52538345c1A6BC4779dd38C5&quot;}'`)">Copy</button>
+        <span>curl -i -X POST https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/firewall/audit -H "Content-Type: application/json" -d '{"target":"0x140A34794519C9dD52538345c1A6BC4779dd38C5"}'</span>
+        <button class="copy-btn" onclick="copyAddr(`curl -i -X POST https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/firewall/audit -H &quot;Content-Type: application/json&quot; -d '{&quot;target&quot;:&quot;0x140A34794519C9dD52538345c1A6BC4779dd38C5&quot;}'`)">Copy</button>
       </div>
     </div>
 
