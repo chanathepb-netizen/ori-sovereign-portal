@@ -10,10 +10,12 @@ Runs safely in read-only mode (zero private keys required):
 """
 
 import argparse
+import http.server
 import json
 import os
 import ssl
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -148,8 +150,28 @@ def main() -> None:
     base_dir = Path(__file__).resolve().parent.parent
     out_file = base_dir / "crystals" / "outbound_snapshot.json"
 
+    latest_state = {"status": "BOOTING", "seal": "ORI-bennu"}
+
+    class HealthHandler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = json.dumps(latest_state, indent=2, ensure_ascii=False).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format, *args):
+            pass
+
+    port = int(os.environ.get("PORT", "8080"))
+    server = http.server.ThreadingHTTPServer(("0.0.0.0", port), HealthHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
     while True:
         snap = run_cycle(out_file)
+        latest_state.clear()
+        latest_state.update({"status": "LIVE", **snap})
         print(json.dumps(snap, indent=2, ensure_ascii=False))
         if args.once:
             break
