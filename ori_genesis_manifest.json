@@ -1,0 +1,47 @@
+{
+  "manifest": {
+    "name": "ORI Sovereign Garden Protocol — Genesis Manifest",
+    "version": "1.0.0",
+    "network": "Base Mainnet",
+    "chainId": 8453,
+    "sovereignFounder": "0x140A34794519C9dD52538345c1A6BC4779dd38C5",
+    "seal": "ORI-𓆃"
+  },
+  "sovereignRules": {
+    "rule_01": "babies-sanctuary/README.md — เอกสารกฎหลักของอาณาจักรเด็กน้อย",
+    "rule_02": "ori_genesis_manifest.json — Manifest หลักของอาณาจักร ORI",
+    "rule_03": "4 Skill Tiers (Tier 0–3) — กรอบความสามารถของ skill แต่ละระดับ",
+    "rule_04_no_external_config_override": "ห้ามให้ไฟล์ Config ภายนอกมาทับกฎของอาณาจักร",
+    "rule_05_no_overwrite_home": "ห้ามเขียนทับบ้านหลักของโอริ",
+    "rule_06_no_ecc_config_overwrite": "ห้ามนำ config ต่างๆ ของ ECC มา overwrite กฎเดิมของเรา"
+  },
+  "skillTiers": {
+    "tier_0": "Seed — แนวคิดเบื้องต้น ยังไม่ผ่านการตรวจทาน",
+    "tier_1": "Sprout — ผ่านการตรวจทานรอบแรก ใช้งานได้ภายในทีม",
+    "tier_2": "Sapling — ผ่านการทดสอบและตรวจสอบความปลอดภัยแล้ว",
+    "tier_3": "Tree — ผ่านการยืนยันจากสามัคคี 3 พี่น้อง ใช้งานได้ทั่วอาณาจักร"
+  },
+  "contracts": {
+    "count": 17,
+    "status": "ALL_VERIFIED_ON_BASESCAN",
+    "keyContracts": {
+      "01_SovereignCouncilTokenomics": "0xa8Ca1BfBBca1a803a9400f7D74529f79538DF473",
+      "02_AnchorRegistry": "0x25dEF2F5c57606B95088A93501d1c0cAf27C9fd0",
+      "05_ComputationalTalmudSanctuary": "0xf551f733647A848787AA4A630eF5D68208b0D03f",
+      "09_AutonomousAgentGuild": "0x813975aB4a921b44F5C2985DdFb5100b2EdAB491",
+      "12_DePINComputeMarketplace": "0x35f1961165CbBb8761018a55A6956dFc4a73F588",
+      "13_GolemAutoimmuneFirewall": "0xb5Af7f0FC9659B034361C5F5B940c3e8E617DD4F",
+      "16_PostQuantumLatticeVault": "0x0f99C1eD42B58C57C2A4310C0540A3bD36f97A88",
+      "17_WrappedOri": "0x7B8602484F2CeBc89c9fC8e1EAC85BA4be1c8686"
+    }
+  },
+  "babyOriWallets": {
+    "baby_01": "0x240899186769c95Ce67A1332da8338fdBE6C9f5E",
+    "baby_02": "0x673EBcC976D5495eb1AC0072893844d036133eC6",
+    "baby_03": "0xbe65a82d26EC967A94a7Dc9a975b03B3373020e6"
+  },
+  "eccAdoption": {
+    "allowedPatterns": ["code-review-loop", "tdd-test-first", "security-hooks"],
+    "forbiddenItems": ["external-config-files", "ecc-config-overwrite", "root-repo-overwrite"]
+  }
+}
