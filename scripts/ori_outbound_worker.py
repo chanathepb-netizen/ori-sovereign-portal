@@ -165,8 +165,12 @@ def main() -> None:
             pass
 
     port = int(os.environ.get("PORT", "8080"))
-    server = http.server.ThreadingHTTPServer(("0.0.0.0", port), HealthHandler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    if not args.once:
+        try:
+            server = http.server.ThreadingHTTPServer(("0.0.0.0", port), HealthHandler)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+        except OSError as exc:
+            print(f"Health server skipped on port {port}: {exc}")
 
     while True:
         snap = run_cycle(out_file)
