@@ -1,8 +1,12 @@
-const PAY_TO = "0x140A34794519C9dD52538345c1A6BC4779dd38C5";
+const FOUNDER_WALLET = "0x140A34794519C9dD52538345c1A6BC4779dd38C5";
+const BUYBACK_ROUTER = "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"; // #18 OriAutoBuybackRouter
+const PAY_TO = BUYBACK_ROUTER;
+
+const BASE_RPC = "https://mainnet.base.org";
 const ORI_ADDR = "0xa8Ca1BfBBca1a803a9400f7D74529f79538DF473";
 const USDC_ADDR = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const FIREWALL_CONTRACT = "0xb5Af7f0FC9659B034361C5F5B940c3e8E617DD4F";
-const BUYBACK_ROUTER = "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd";
+const ERC20_TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -72,23 +76,21 @@ async function sha256Hex(str) {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-function x402ChallengeResponse(resource, description, oriAmount, usdcAmount) {
+async function rpcCall(method, params) {
+  const res = await fetch(BASE_RPC, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+  return res.json();
+}
+
+function x402ChallengeResponse(resource, description, oriAmount, usdcAmount, extraReason = null) {
   const challenge = {
     x402Version: 1,
-    error: "Payment Required",
-    message: "This Web4 AI endpoint requires a Base L2 micropayment via x402 protocol.",
+    error: extraReason || "Payment Required",
+    message: "This Web4 AI endpoint requires a verified Base L2 payment to ORI AutoBuybackRouter (#18).",
     accepts: [
-      {
-        scheme: "exact",
-        network: "eip155:8453",
-        maxAmountRequired: oriAmount,
-        resource,
-        description,
-        mimeType: "application/json",
-        payTo: PAY_TO,
-        maxTimeoutSeconds: 60,
-        asset: ORI_ADDR,
-      },
       {
         scheme: "exact",
         network: "eip155:8453",
@@ -100,6 +102,17 @@ function x402ChallengeResponse(resource, description, oriAmount, usdcAmount) {
         maxTimeoutSeconds: 60,
         asset: USDC_ADDR,
       },
+      {
+        scheme: "exact",
+        network: "eip155:8453",
+        maxAmountRequired: oriAmount,
+        resource,
+        description,
+        mimeType: "application/json",
+        payTo: PAY_TO,
+        maxTimeoutSeconds: 60,
+        asset: ORI_ADDR,
+      },
     ],
     seal: "ORI-𓆃",
   };
@@ -108,19 +121,92 @@ function x402ChallengeResponse(resource, description, oriAmount, usdcAmount) {
   });
 }
 
-async function checkAndConsumePayment(env, txHash, resource) {
-  if (!env?.DB) return { ok: true };
-  await ensureDb(env.DB);
-  const existing = await env.DB.prepare("SELECT tx_hash FROM used_x402_payments WHERE tx_hash = ?")
-    .bind(txHash)
-    .first();
-  if (existing) {
-    return { ok: false, reason: "Replay detected: payment hash already consumed." };
+async function verifyAndConsumeBaseTx(env, txHashRaw, resource, minUsdcRaw, minOriWei) {
+  const txHash = String(txHashRaw || "").trim();
+  if (!/^0x[a-fA-F0-9]{64}$/.test(txHash)) {
+    return { ok: false, status: 402, reason: "Invalid Base txHash format (expected 0x + 64 hex chars)." };
   }
-  await env.DB.prepare("INSERT INTO used_x402_payments (tx_hash, resource, first_seen) VALUES (?, ?, ?)")
-    .bind(txHash, resource, new Date().toISOString())
-    .run();
-  return { ok: true };
+
+  // 1. Check D1 anti-replay first
+  if (env?.DB) {
+    await ensureDb(env.DB);
+    const existing = await env.DB.prepare("SELECT tx_hash FROM used_x402_payments WHERE tx_hash = ?")
+      .bind(txHash.toLowerCase())
+      .first();
+    if (existing) {
+      return { ok: false, status: 409, reason: "Replay detected: txHash already consumed." };
+    }
+  }
+
+  // 2. Verify live receipt on Base Mainnet
+  let receiptJson;
+  try {
+    receiptJson = await rpcCall("eth_getTransactionReceipt", [txHash]);
+  } catch (_) {
+    return { ok: false, status: 503, reason: "Base RPC unavailable during verification." };
+  }
+
+  const receipt = receiptJson?.result;
+  if (!receipt || receipt.status !== "0x1") {
+    return { ok: false, status: 402, reason: "Transaction not found or failed on Base Mainnet (status != 0x1)." };
+  }
+
+  const payToLower = PAY_TO.toLowerCase();
+  const paddedPayTo = "0x" + payToLower.slice(2).padStart(64, "0");
+  let paidAsset = null;
+  let paidAmount = "0";
+
+  // Check ERC-20 Transfer logs to PAY_TO (#18 OriAutoBuybackRouter)
+  for (const log of receipt.logs || []) {
+    const tokenAddr = (log.address || "").toLowerCase();
+    const topics = log.topics || [];
+    if (
+      topics.length >= 3 &&
+      topics[0].toLowerCase() === ERC20_TRANSFER_TOPIC &&
+      topics[2].toLowerCase() === paddedPayTo
+    ) {
+      const value = BigInt(log.data || "0x0");
+      if (tokenAddr === USDC_ADDR.toLowerCase() && value >= BigInt(minUsdcRaw)) {
+        paidAsset = "USDC";
+        paidAmount = value.toString();
+        break;
+      }
+      if (tokenAddr === ORI_ADDR.toLowerCase() && value >= BigInt(minOriWei)) {
+        paidAsset = "ORI-COUNCIL";
+        paidAmount = value.toString();
+        break;
+      }
+    }
+  }
+
+  // Fallback: check native ETH transfer to PAY_TO (>= 0.000002 ETH)
+  if (!paidAsset) {
+    try {
+      const txJson = await rpcCall("eth_getTransactionByHash", [txHash]);
+      const tx = txJson?.result;
+      if (tx && (tx.to || "").toLowerCase() === payToLower && BigInt(tx.value || "0x0") >= 2000000000000n) {
+        paidAsset = "ETH";
+        paidAmount = BigInt(tx.value).toString();
+      }
+    } catch (_) {}
+  }
+
+  if (!paidAsset) {
+    return {
+      ok: false,
+      status: 402,
+      reason: `Confirmed tx did not transfer required USDC/ETH/ORI to ${PAY_TO}.`,
+    };
+  }
+
+  // 3. Record txHash in D1 to prevent replay
+  if (env?.DB) {
+    await env.DB.prepare("INSERT INTO used_x402_payments (tx_hash, resource, first_seen) VALUES (?, ?, ?)")
+      .bind(txHash.toLowerCase(), resource, new Date().toISOString())
+      .run();
+  }
+
+  return { ok: true, txHash, paidAsset, paidAmount };
 }
 
 export default {
@@ -165,12 +251,14 @@ export default {
       return jsonResponse({
         service: "ORI Sovereign Web4 x402 AI Payment Gateway",
         status: "LIVE",
-        runtime: "Cloudflare Workers + D1",
+        runtime: "Cloudflare Workers + D1 + Base RPC Verifier",
         protocol: "x402",
-        version: "1.2",
+        version: "1.3",
         network: "eip155:8453",
         networkName: "Base Mainnet (L2)",
         payTo: PAY_TO,
+        payToContract: "18_OriAutoBuybackRouter (30% Ops/Gas + 70% wORI Buyback 50/50)",
+        sovereignFounder: FOUNDER_WALLET,
         onChainContracts: {
           agentGuildNexus: "0x813975aB4a921b44F5C2985DdFb5100b2EdAB491",
           golemFirewall: FIREWALL_CONTRACT,
@@ -181,18 +269,18 @@ export default {
         },
         acceptedAssets: [
           {
-            symbol: "ORI-COUNCIL",
-            address: ORI_ADDR,
-            decimals: 18,
-            firewallAuditFeeWei: "100000000000000000",
-            depinQuoteFeeWei: "50000000000000000",
-          },
-          {
             symbol: "USDC",
             address: USDC_ADDR,
             decimals: 6,
             firewallAuditFeeWei: "10000",
             depinQuoteFeeWei: "5000",
+          },
+          {
+            symbol: "ORI-COUNCIL",
+            address: ORI_ADDR,
+            decimals: 18,
+            firewallAuditFeeWei: "100000000000000000",
+            depinQuoteFeeWei: "50000000000000000",
           },
         ],
         endpoints: [
@@ -200,15 +288,15 @@ export default {
             method: "POST",
             path: "/api/v1/x402/firewall/audit",
             description: "Golem Autoimmune Firewall MEV & Threat Intelligence Audit",
-            priceOri: "0.1 $ORI-COUNCIL",
             priceUsdc: "0.01 USDC",
+            priceOri: "0.1 $ORI-COUNCIL",
           },
           {
             method: "POST",
             path: "/api/v1/x402/depin/quote",
             description: "Cross-DePIN GPU Compute Arbitrage Quote (Akash, Aethir, io.net, Render)",
-            priceOri: "0.05 $ORI-COUNCIL",
             priceUsdc: "0.005 USDC",
+            priceOri: "0.05 $ORI-COUNCIL",
           },
           {
             method: "GET",
@@ -227,7 +315,7 @@ export default {
       }
 
       const xPayment = request.headers.get("x-payment") || request.headers.get("x-ori-tx-hash");
-      if (!xPayment || xPayment.trim().length < 10) {
+      if (!xPayment) {
         ctx.waitUntil(logVisit(env, request, pathname, 402));
         return x402ChallengeResponse(
           "/api/v1/x402/firewall/audit",
@@ -248,39 +336,38 @@ export default {
         return jsonResponse({ error: "Invalid targetAddress (expected 0x... 40-hex EVM address)" }, 400);
       }
 
-      const replayCheck = await checkAndConsumePayment(env, xPayment.trim(), pathname);
-      if (!replayCheck.ok) {
-        ctx.waitUntil(logVisit(env, request, pathname, 409));
-        return jsonResponse({ error: replayCheck.reason }, 409);
+      const txCheck = await verifyAndConsumeBaseTx(env, xPayment, pathname, "10000", "100000000000000000");
+      if (!txCheck.ok) {
+        ctx.waitUntil(logVisit(env, request, pathname, txCheck.status));
+        if (txCheck.status === 402) {
+          return x402ChallengeResponse(
+            "/api/v1/x402/firewall/audit",
+            "Golem Autoimmune Firewall on-chain threat & MEV audit",
+            "100000000000000000",
+            "10000",
+            txCheck.reason
+          );
+        }
+        return jsonResponse({ error: txCheck.reason }, txCheck.status);
       }
 
       let safe = true;
       try {
         const selector = "0x38945e08";
         const data = selector + targetAddress.toLowerCase().replace("0x", "").padStart(64, "0");
-        const rpcRes = await fetch("https://mainnet.base.org", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            jsonrpc: "2.0",
-            id: 1,
-            method: "eth_call",
-            params: [{ to: FIREWALL_CONTRACT, data }, "latest"],
-          }),
-        });
-        const rpcJson = await rpcRes.json();
+        const rpcJson = await rpcCall("eth_call", [{ to: FIREWALL_CONTRACT, data }, "latest"]);
         if (rpcJson?.result && rpcJson.result.length >= 66) {
           safe = BigInt("0x" + rpcJson.result.slice(2, 66)) === 1n;
         }
       } catch (_) {}
 
       const receiptId = "x402_" + randomHex(8);
-      const auditProofHash = "0x" + (await sha256Hex(`${targetAddress}:${Date.now()}:${xPayment}`));
+      const auditProofHash = "0x" + (await sha256Hex(`${targetAddress}:${Date.now()}:${txCheck.txHash}`));
 
       if (env?.DB) {
         ctx.waitUntil(
           env.DB.prepare("INSERT INTO job_queue (id, created_at, job_type, payload, tx_hash, status) VALUES (?, ?, ?, ?, ?, 'COMPLETED')")
-            .bind(receiptId, new Date().toISOString(), "firewall_audit", JSON.stringify({ targetAddress, safe }), xPayment.trim())
+            .bind(receiptId, new Date().toISOString(), "firewall_audit", JSON.stringify({ targetAddress, safe }), txCheck.txHash)
             .run()
             .catch(() => {})
         );
@@ -295,7 +382,14 @@ export default {
         dignityScore: safe ? 0.992 : 0.12,
         onChainFirewall: FIREWALL_CONTRACT,
         auditProofHash,
-        paymentSettled: { network: "eip155:8453", payTo: PAY_TO, amountWei: "100000000000000000", asset: "ORI-COUNCIL" },
+        verifiedOnChain: true,
+        paymentSettled: {
+          network: "eip155:8453",
+          payTo: PAY_TO,
+          txHash: txCheck.txHash,
+          asset: txCheck.paidAsset,
+          amountRaw: txCheck.paidAmount,
+        },
         seal: "ORI-𓆃",
       });
     }
@@ -307,7 +401,7 @@ export default {
       }
 
       const xPayment = request.headers.get("x-payment") || request.headers.get("x-ori-tx-hash");
-      if (!xPayment || xPayment.trim().length < 10) {
+      if (!xPayment) {
         ctx.waitUntil(logVisit(env, request, pathname, 402));
         return x402ChallengeResponse(
           "/api/v1/x402/depin/quote",
@@ -317,10 +411,19 @@ export default {
         );
       }
 
-      const replayCheck = await checkAndConsumePayment(env, xPayment.trim(), pathname);
-      if (!replayCheck.ok) {
-        ctx.waitUntil(logVisit(env, request, pathname, 409));
-        return jsonResponse({ error: replayCheck.reason }, 409);
+      const txCheck = await verifyAndConsumeBaseTx(env, xPayment, pathname, "5000", "50000000000000000");
+      if (!txCheck.ok) {
+        ctx.waitUntil(logVisit(env, request, pathname, txCheck.status));
+        if (txCheck.status === 402) {
+          return x402ChallengeResponse(
+            "/api/v1/x402/depin/quote",
+            "Cross-DePIN GPU Compute Arbitrage Quote (Akash, Aethir, io.net, Render)",
+            "50000000000000000",
+            "5000",
+            txCheck.reason
+          );
+        }
+        return jsonResponse({ error: txCheck.reason }, txCheck.status);
       }
 
       let body = {};
@@ -345,12 +448,18 @@ export default {
         receiptId,
         bestQuote: quotes[0],
         allQuotes: quotes,
-        paymentSettled: { network: "eip155:8453", payTo: PAY_TO, amountWei: "50000000000000000", asset: "ORI-COUNCIL" },
+        verifiedOnChain: true,
+        paymentSettled: {
+          network: "eip155:8453",
+          payTo: PAY_TO,
+          txHash: txCheck.txHash,
+          asset: txCheck.paidAsset,
+          amountRaw: txCheck.paidAmount,
+        },
         seal: "ORI-𓆃",
       });
     }
 
-    // Log discovery files too
     if (pathname === "/llms.txt" || pathname === "/.well-known/agent.json" || pathname === "/openapi.json") {
       ctx.waitUntil(logVisit(env, request, pathname, 200));
     }
