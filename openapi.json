@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ORI Sovereign Garden Web4 x402 API",
-    "version": "1.2.0",
+    "version": "1.2.1",
     "description": "Pay-per-call AI Firewall & DePIN Compute Arbitrage on Base Mainnet (Chain ID 8453).",
     "contact": {
       "name": "ORI Sovereign Council",
@@ -54,7 +54,37 @@
           "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
         },
         "responses": {
-          "200": { "description": "Audit passed" },
+          "200": {
+            "description": "Audit passed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "receiptId": { "type": "string" },
+                    "targetAddress": { "type": "string" },
+                    "safe": { "type": "boolean" },
+                    "threatLevel": { "type": "string", "enum": ["CLEAN", "QUARANTINED"] },
+                    "dignityScore": { "type": "number" },
+                    "onChainFirewall": { "type": "string" },
+                    "auditProofHash": { "type": "string" },
+                    "verifiedOnChain": { "type": "boolean" },
+                    "paymentSettled": {
+                      "type": "object",
+                      "properties": {
+                        "network": { "type": "string" },
+                        "payTo": { "type": "string" },
+                        "txHash": { "type": "string" },
+                        "asset": { "type": "string" },
+                        "amountRaw": { "type": "string" }
+                      }
+                    },
+                    "seal": { "type": "string" }
+                  }
+                }
+              }
+            }
+          },
           "402": { "description": "Payment Required (x402)" }
         }
       }
@@ -72,17 +102,12 @@
                   "gpuModel": {
                     "type": "string",
                     "description": "Target GPU model (e.g. H100, A100, RTX4090)",
-                    "default": "H100"
+                    "default": "A100"
                   },
-                  "vramGb": {
+                  "gpuCount": {
                     "type": "integer",
-                    "description": "Minimum VRAM in GB",
-                    "default": 80
-                  },
-                  "hours": {
-                    "type": "integer",
-                    "description": "Rental duration in hours",
-                    "default": 24
+                    "description": "Number of GPUs (1-64)",
+                    "default": 1
                   }
                 }
               }
@@ -98,7 +123,35 @@
           "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
         },
         "responses": {
-          "200": { "description": "Quote returned" },
+          "200": {
+            "description": "Quote returned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "receiptId": { "type": "string" },
+                    "gpuModel": { "type": "string" },
+                    "gpuCount": { "type": "integer" },
+                    "quotes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "network": { "type": "string" },
+                          "gpuModel": { "type": "string" },
+                          "gpuCount": { "type": "integer" },
+                          "hourlyUsdPerGpu": { "type": "number" },
+                          "oriEquivalentPerHr": { "type": "number" }
+                        }
+                      }
+                    },
+                    "seal": { "type": "string" }
+                  }
+                }
+              }
+            }
+          },
           "402": { "description": "Payment Required (x402)" }
         }
       }

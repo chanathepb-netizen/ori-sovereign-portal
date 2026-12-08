@@ -1,9 +1,30 @@
 {
   "schemaVersion": "1.0.0",
+  "type": "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
   "name": "ORI Sovereign Garden Protocol",
   "description": "Ethical DeAI Mesh, Golem Autoimmune MEV Firewall, DePIN GPU Compute Arbitrage & Post-Quantum Web4 Sanctuary on Base Mainnet (Chain ID 8453).",
-  "version": "1.2.0",
+  "version": "1.2.1",
+  "image": "https://ori-sovereign-portal.chanathep-b.workers.dev/ori-logo.png",
   "url": "https://ori-sovereign-portal.chanathep-b.workers.dev",
+  "active": true,
+  "x402Support": true,
+  "services": [
+    {
+      "name": "A2A",
+      "endpoint": "https://ori-sovereign-portal.chanathep-b.workers.dev/.well-known/agent.json",
+      "version": "1.0.0"
+    },
+    {
+      "name": "x402",
+      "endpoint": "https://ori-sovereign-portal.chanathep-b.workers.dev/openapi.json",
+      "version": "2.0"
+    },
+    {
+      "name": "OlasMech",
+      "endpoint": "https://basescan.org/address/0x2CeeD8A498e710c649Da245d6E92ef9c0DB2b8aA",
+      "version": "service-789"
+    }
+  ],
   "provider": {
     "organization": "ORI Sovereign Council",
     "sovereignFounder": "0x140A34794519C9dD52538345c1A6BC4779dd38C5"
