@@ -27,6 +27,24 @@
     "/api/v1/x402/firewall/audit": {
       "post": {
         "summary": "Audit an EVM address via Golem Autoimmune Firewall (x402 paid)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["targetAddress"],
+                "properties": {
+                  "targetAddress": {
+                    "type": "string",
+                    "description": "Base or EVM 0x address to audit for MEV, Sybil, and Dignity Metric L(t) risk",
+                    "example": "0x140A34794519C9dD52538345c1A6BC4779dd38C5"
+                  }
+                }
+              }
+            }
+          }
+        },
         "x-payment-info": {
           "protocols": ["x402"],
           "pricingMode": "fixed",
@@ -44,6 +62,33 @@
     "/api/v1/x402/depin/quote": {
       "post": {
         "summary": "Get Cross-DePIN GPU Compute Arbitrage Quote (x402 paid)",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "gpuModel": {
+                    "type": "string",
+                    "description": "Target GPU model (e.g. H100, A100, RTX4090)",
+                    "default": "H100"
+                  },
+                  "vramGb": {
+                    "type": "integer",
+                    "description": "Minimum VRAM in GB",
+                    "default": 80
+                  },
+                  "hours": {
+                    "type": "integer",
+                    "description": "Rental duration in hours",
+                    "default": 24
+                  }
+                }
+              }
+            }
+          }
+        },
         "x-payment-info": {
           "protocols": ["x402"],
           "pricingMode": "fixed",
