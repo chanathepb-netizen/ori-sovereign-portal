@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "x402Version": 2,
+  "name": "ORI Sovereign Garden Protocol",
+  "network": "eip155:8453",
+  "facilitator": "coinbase",
+  "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd",
+  "resources": [
+    "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/firewall/audit",
+    "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/depin/quote",
+    "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/pq/attest"
+  ]
+}

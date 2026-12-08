@@ -58,6 +58,8 @@
   "erc8004": {
     "network": "eip155:8453",
     "identityRegistry": "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432",
+    "agentId": 1234477,
+    "registrationTx": "0xa0b685ff45ec6b671c22c24dfd5951884914ffadd0c4226a58d23dea584b321d",
     "agentWallet": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
   },
   "skills": [
@@ -76,6 +78,14 @@
       "endpoint": "/api/v1/x402/depin/quote",
       "method": "POST",
       "pricing": "0.05 ORI-COUNCIL or 0.005 USDC (x402)"
+    },
+    {
+      "id": "pq-notary-attest",
+      "name": "Post-Quantum A2A Payload Attestation",
+      "description": "Notarizes any A2A payload or transaction intent with a Post-Quantum Vault (#15) verifiable receipt.",
+      "endpoint": "/api/v1/x402/pq/attest",
+      "method": "POST",
+      "pricing": "0.1 ORI-COUNCIL or 0.01 USDC (x402)"
     }
   ],
   "seal": "ORI-𓆃"

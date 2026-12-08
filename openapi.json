@@ -155,6 +155,75 @@
           "402": { "description": "Payment Required (x402)" }
         }
       }
+    },
+    "/api/v1/x402/pq/attest": {
+      "post": {
+        "summary": "Notarize an A2A payload with a Post-Quantum Vault (#15) verifiable attestation receipt (x402 paid)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["payload"],
+                "properties": {
+                  "payload": {
+                    "type": "string",
+                    "description": "JSON string or message digest to notarize for Post-Quantum A2A integrity",
+                    "example": "{\"intent\":\"approve_depin_lease\",\"amountUsd\":12.5}"
+                  },
+                  "agentId": {
+                    "type": "string",
+                    "description": "Optional caller ERC-8004 Agent ID or EVM address",
+                    "default": "1234477"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-payment-info": {
+          "protocols": ["x402"],
+          "pricingMode": "fixed",
+          "price": { "currency": "USDC", "amount": "0.01", "atomicAmount": "10000" },
+          "network": "eip155:8453",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
+        },
+        "responses": {
+          "200": {
+            "description": "Attestation receipt issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "receiptId": { "type": "string" },
+                    "algorithm": { "type": "string" },
+                    "payloadDigest": { "type": "string" },
+                    "attestationCommitment": { "type": "string" },
+                    "postQuantumVault": { "type": "string" },
+                    "issuedAt": { "type": "string" },
+                    "verifiedOnChain": { "type": "boolean" },
+                    "paymentSettled": {
+                      "type": "object",
+                      "properties": {
+                        "network": { "type": "string" },
+                        "payTo": { "type": "string" },
+                        "txHash": { "type": "string" },
+                        "asset": { "type": "string" },
+                        "amountRaw": { "type": "string" }
+                      }
+                    },
+                    "seal": { "type": "string" }
+                  }
+                }
+              }
+            }
+          },
+          "402": { "description": "Payment Required (x402)" }
+        }
+      }
     }
   }
 }
