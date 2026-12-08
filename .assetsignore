@@ -2,6 +2,8 @@ api/
 scripts/
 src/
 package.json
+package-lock.json
+node_modules/
 wrangler.jsonc
 vercel.json
 .git/

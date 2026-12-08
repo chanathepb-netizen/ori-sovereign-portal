@@ -1,3 +1,5 @@
+import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
+
 const FOUNDER_WALLET = "0x140A34794519C9dD52538345c1A6BC4779dd38C5";
 const BUYBACK_ROUTER = "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"; // #18 OriAutoBuybackRouter
 const PAY_TO = BUYBACK_ROUTER;
@@ -71,6 +73,36 @@ function randomHex(byteLen) {
   const buf = new Uint8Array(byteLen);
   crypto.getRandomValues(buf);
   return Array.from(buf, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function toBase64Bytes(bytes) {
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
+let cachedPqKeypair = null;
+let cachedPqSeedTag = null;
+
+async function getPqKeypair(env) {
+  const secretSource = env?.PQ_SIGNING_SEED || env?.CDP_API_KEY_SECRET || "ori-ephemeral-preview-seed";
+  const tagDigest = await sha256Hex(`TAG:${secretSource}`);
+  if (cachedPqKeypair && cachedPqSeedTag === tagDigest) {
+    return cachedPqKeypair;
+  }
+  const seedBuf = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(`ORI-PQ-MLDSA65-V1:${secretSource}`)
+  );
+  const seed32 = new Uint8Array(seedBuf);
+  const kp = ml_dsa65.keygen(seed32);
+  cachedPqKeypair = {
+    publicKey: kp.publicKey,
+    secretKey: kp.secretKey,
+    publicKeyBase64: toBase64Bytes(kp.publicKey),
+  };
+  cachedPqSeedTag = tagDigest;
+  return cachedPqKeypair;
 }
 
 async function sha256Hex(str) {
@@ -498,6 +530,49 @@ export default {
       });
     }
 
+    if (pathname === "/api/v1/pq/public-key" && request.method === "GET") {
+      const kp = await getPqKeypair(env);
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+      return jsonResponse({
+        standard: "NIST FIPS 204 (ML-DSA-65 / Dilithium3)",
+        publicKeyBase64: kp.publicKeyBase64,
+        publicKeyBytes: kp.publicKey.length,
+        signatureBytes: 3309,
+        postQuantumVault: "0x0f99C1eD42B58C57C2A4310C0540A3bD36f97A88",
+        verifyEndpoint: "/api/v1/pq/verify",
+        seal: "ORI-𓆃",
+      });
+    }
+
+    if (pathname === "/api/v1/pq/verify" && request.method === "POST") {
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (_) {}
+      const message = String(body?.message || "");
+      const sigB64 = String(body?.signatureBase64 || "").trim();
+      if (!message || !sigB64) {
+        return jsonResponse({ error: "Missing required fields: message and signatureBase64" }, 400);
+      }
+      try {
+        const kp = await getPqKeypair(env);
+        const pubBytes = body?.publicKeyBase64 ? fromBase64(String(body.publicKeyBase64).trim()) : kp.publicKey;
+        const sigBytes = fromBase64(sigB64);
+        const msgBytes = new TextEncoder().encode(message);
+        const valid = ml_dsa65.verify(sigBytes, msgBytes, pubBytes);
+        ctx.waitUntil(logVisit(env, request, pathname, 200));
+        return jsonResponse({
+          valid,
+          standard: "NIST FIPS 204 (ML-DSA-65 / Dilithium3)",
+          publicKeyBytes: pubBytes.length,
+          signatureBytes: sigBytes.length,
+          seal: "ORI-𓆃",
+        });
+      } catch (err) {
+        return jsonResponse({ valid: false, error: err?.message || "Invalid ML-DSA-65 verification input" }, 400);
+      }
+    }
+
     if (pathname === "/api/v1/x402/firewall/audit") {
       const auth = await authorizeX402Request(
         request,
@@ -655,6 +730,10 @@ export default {
       const payloadDigest = "0x" + (await sha256Hex(rawPayload));
       const pqVault = "0x0f99C1eD42B58C57C2A4310C0540A3bD36f97A88";
       const attestationCommitment = "0x" + (await sha256Hex(`${pqVault}:${callerAgentId}:${payloadDigest}:${txCheck.txHash}:${issuedAt}`));
+      const attestationMessage = `ORI-PQ-V1|${receiptId}|${callerAgentId}|${payloadDigest}|${txCheck.txHash}|${issuedAt}`;
+      const kp = await getPqKeypair(env);
+      const sigBytes = ml_dsa65.sign(new TextEncoder().encode(attestationMessage), kp.secretKey);
+      const mlDsa65SignatureBase64 = toBase64Bytes(sigBytes);
 
       if (env?.DB) {
         ctx.waitUntil(
@@ -670,9 +749,13 @@ export default {
       return jsonResponse(
         {
           receiptId,
-          algorithm: "SHA-256 + PostQuantumVault-Commitment (ML-DSA-65 Profile)",
+          algorithm: "NIST FIPS 204 ML-DSA-65 (Dilithium3) + SHA-256",
           payloadDigest,
           attestationCommitment,
+          attestationMessage,
+          mlDsa65SignatureBase64,
+          mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+          verifyEndpoint: "/api/v1/pq/verify",
           postQuantumVault: pqVault,
           issuedAt,
           verifiedOnChain: true,

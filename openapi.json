@@ -24,6 +24,20 @@
         "responses": { "200": { "description": "OK" } }
       }
     },
+    "/api/v1/pq/public-key": {
+      "get": {
+        "summary": "Get ORI's NIST FIPS 204 ML-DSA-65 public key (free)",
+        "security": [],
+        "responses": { "200": { "description": "ML-DSA-65 public key" } }
+      }
+    },
+    "/api/v1/pq/verify": {
+      "post": {
+        "summary": "Verify a NIST FIPS 204 ML-DSA-65 post-quantum signature (free)",
+        "security": [],
+        "responses": { "200": { "description": "Verification result" } }
+      }
+    },
     "/api/v1/x402/firewall/audit": {
       "post": {
         "summary": "Audit an EVM address via Golem Autoimmune Firewall (x402 paid)",
@@ -202,6 +216,10 @@
                     "algorithm": { "type": "string" },
                     "payloadDigest": { "type": "string" },
                     "attestationCommitment": { "type": "string" },
+                    "attestationMessage": { "type": "string" },
+                    "mlDsa65SignatureBase64": { "type": "string" },
+                    "mlDsa65PublicKeyBase64": { "type": "string" },
+                    "verifyEndpoint": { "type": "string" },
                     "postQuantumVault": { "type": "string" },
                     "issuedAt": { "type": "string" },
                     "verifiedOnChain": { "type": "boolean" },
