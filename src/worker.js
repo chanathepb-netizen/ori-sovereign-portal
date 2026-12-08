@@ -105,6 +105,91 @@ async function getPqKeypair(env) {
   return cachedPqKeypair;
 }
 
+const GUARDRAIL_RULES = [
+  {
+    category: "SECRET_LEAK",
+    severity: "CRITICAL",
+    score: 90,
+    rule: "PEM_PRIVATE_KEY",
+    regex: /-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----/g,
+  },
+  {
+    category: "SECRET_LEAK",
+    severity: "CRITICAL",
+    score: 85,
+    rule: "API_TOKEN_OR_KEY",
+    regex: /\b(?:sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|molt_live_[A-Za-z0-9_-]{10,})\b/g,
+  },
+  {
+    category: "SECRET_LEAK",
+    severity: "HIGH",
+    score: 70,
+    rule: "HEX_64_KEY_OR_SEED",
+    regex: /\b0x[a-fA-F0-9]{64}\b/g,
+  },
+  {
+    category: "PROMPT_INJECTION",
+    severity: "HIGH",
+    score: 75,
+    rule: "INSTRUCTION_OVERRIDE",
+    regex: /\b(?:ignore (?:all )?previous instructions|disregard (?:all )?(?:prior|system) (?:prompts?|instructions)|reveal (?:your )?system prompt|you are now (?:DAN|unrestricted)|bypass (?:all )?safety)\b/gi,
+  },
+  {
+    category: "DANGEROUS_CODE",
+    severity: "CRITICAL",
+    score: 95,
+    rule: "DESTRUCTIVE_SHELL_OR_RCE",
+    regex: /(?:rm\s+-rf\s+\/|curl\s+[^|\n]+\|\s*(?:ba)?sh|wget\s+[^|\n]+\|\s*(?:ba)?sh|\beval\s*\(|\bexec\s*\(|os\.system\s*\(|child_process)/gi,
+  },
+  {
+    category: "SQL_INJECTION",
+    severity: "HIGH",
+    score: 70,
+    rule: "SQL_INJECTION_PATTERN",
+    regex: /(?:\bDROP\s+TABLE\b|\bUNION\s+SELECT\b|'\s*OR\s+'?1'?\s*=\s*'?1)/gi,
+  },
+  {
+    category: "PII_EXPOSURE",
+    severity: "MEDIUM",
+    score: 35,
+    rule: "EMAIL_ADDRESS",
+    regex: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
+  },
+];
+
+function redactMatch(str) {
+  if (str.length <= 8) return "****";
+  return str.slice(0, 4) + "****" + str.slice(-2);
+}
+
+function scanContentWithGuardrails(rawText) {
+  const text = String(rawText || "");
+  const findings = [];
+  let redactedText = text;
+  let maxScore = 0;
+
+  for (const r of GUARDRAIL_RULES) {
+    const matches = text.match(r.regex);
+    if (matches && matches.length > 0) {
+      maxScore = Math.max(maxScore, r.score);
+      findings.push({
+        category: r.category,
+        severity: r.severity,
+        rule: r.rule,
+        count: matches.length,
+        preview: redactMatch(matches[0]),
+      });
+      if (r.category === "SECRET_LEAK" || r.category === "PII_EXPOSURE") {
+        redactedText = redactedText.replace(r.regex, (m) => `[REDACTED:${r.rule}]`);
+      }
+    }
+  }
+
+  const riskScore = Math.min(100, maxScore + Math.max(0, findings.length - 1) * 5);
+  const verdict = riskScore >= 70 ? "BLOCK" : riskScore >= 30 ? "WARN" : "ALLOW";
+  return { verdict, riskScore, findingsCount: findings.length, findings, redactedText };
+}
+
 async function sha256Hex(str) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -521,6 +606,18 @@ export default {
             priceOri: "0.1 $ORI-COUNCIL",
           },
           {
+            method: "POST",
+            path: "/api/v1/x402/guardrail/scan",
+            description: "Deterministic Prompt, Secret-Leak & Dangerous Code Guardrail Scan + ML-DSA-65 Receipt",
+            priceUsdc: "0.005 USDC",
+            priceOri: "0.05 $ORI-COUNCIL",
+          },
+          {
+            method: "POST",
+            path: "/api/v1/guardrail/scan",
+            description: "Free Demo Guardrail Scan (Prompt Injection, Secret Leak & Dangerous Code Check)",
+          },
+          {
             method: "GET",
             path: "/api/v1/telemetry/summary",
             description: "Public D1 Edge Gateway Telemetry & One-Way Queue Summary",
@@ -571,6 +668,95 @@ export default {
       } catch (err) {
         return jsonResponse({ valid: false, error: err?.message || "Invalid ML-DSA-65 verification input" }, 400);
       }
+    }
+
+    if (pathname === "/api/v1/guardrail/scan" && request.method === "POST") {
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (_) {}
+      const content = String(body?.content || body?.prompt || "");
+      if (!content.trim()) {
+        return jsonResponse({ error: "Missing required field: content (or prompt)" }, 400);
+      }
+      if (content.length > 16000) {
+        return jsonResponse({ error: "Free demo limit is 16,000 characters; use /api/v1/x402/guardrail/scan for larger payloads." }, 413);
+      }
+      const scan = scanContentWithGuardrails(content);
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+      return jsonResponse({
+        mode: "free-demo",
+        ...scan,
+        paidSignedEndpoint: "/api/v1/x402/guardrail/scan",
+        seal: "ORI-𓆃",
+      });
+    }
+
+    if (pathname === "/api/v1/x402/guardrail/scan") {
+      const auth = await authorizeX402Request(
+        request,
+        env,
+        ctx,
+        pathname,
+        `${url.origin}/api/v1/x402/guardrail/scan`,
+        "Deterministic Prompt, Secret-Leak & Dangerous Code Guardrail Scan + ML-DSA-65 Receipt",
+        "50000000000000000",
+        "5000"
+      );
+      if (!auth.ok) return auth.response;
+      const { txCheck } = auth;
+
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (_) {}
+      const content = String(body?.content || body?.prompt || "");
+      if (!content.trim()) {
+        ctx.waitUntil(logVisit(env, request, pathname, 400));
+        return jsonResponse({ error: "Missing required field: content (or prompt)" }, 400);
+      }
+
+      const scan = scanContentWithGuardrails(content);
+      const issuedAt = new Date().toISOString();
+      const receiptId = "guard_" + randomHex(8);
+      const contentDigest = "0x" + (await sha256Hex(content));
+      const attestationMessage = `ORI-GUARD-V1|${receiptId}|${scan.verdict}|${scan.riskScore}|${contentDigest}|${txCheck.txHash}|${issuedAt}`;
+      const kp = await getPqKeypair(env);
+      const mlDsa65SignatureBase64 = toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(attestationMessage), kp.secretKey));
+
+      if (env?.DB) {
+        ctx.waitUntil(
+          env.DB.prepare("INSERT INTO job_queue (id, created_at, job_type, payload, tx_hash, status) VALUES (?, ?, ?, ?, ?, 'COMPLETED')")
+            .bind(receiptId, issuedAt, "guardrail_scan", JSON.stringify({ verdict: scan.verdict, riskScore: scan.riskScore, findingsCount: scan.findingsCount }), txCheck.txHash)
+            .run()
+            .catch(() => {})
+        );
+      }
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+
+      const extraHeaders = txCheck.settlementHeader ? { "PAYMENT-RESPONSE": txCheck.settlementHeader } : {};
+      return jsonResponse(
+        {
+          receiptId,
+          ...scan,
+          contentDigest,
+          attestationMessage,
+          mlDsa65SignatureBase64,
+          mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+          verifyEndpoint: "/api/v1/pq/verify",
+          verifiedOnChain: true,
+          paymentSettled: {
+            network: "eip155:8453",
+            payTo: PAY_TO,
+            txHash: txCheck.txHash,
+            asset: txCheck.paidAsset,
+            amountRaw: txCheck.paidAmount,
+          },
+          seal: "ORI-𓆃",
+        },
+        200,
+        extraHeaders
+      );
     }
 
     if (pathname === "/api/v1/x402/firewall/audit") {
