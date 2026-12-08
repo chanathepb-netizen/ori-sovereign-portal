@@ -7,12 +7,14 @@ const ORI_ADDR = "0xa8Ca1BfBBca1a803a9400f7D74529f79538DF473";
 const USDC_ADDR = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const FIREWALL_CONTRACT = "0xb5Af7f0FC9659B034361C5F5B940c3e8E617DD4F";
 const ERC20_TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+const CDP_FACILITATOR_HOST = "api.cdp.coinbase.com";
+const CDP_FACILITATOR_BASE = `https://${CDP_FACILITATOR_HOST}/platform/v2/x402`;
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, X-PAYMENT, X-ORI-TX-HASH",
-  "Access-Control-Expose-Headers": "X-PAYMENT-REQUIRED",
+  "Access-Control-Allow-Methods": "GET, HEAD, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, PAYMENT-SIGNATURE, X-PAYMENT, X-ORI-TX-HASH",
+  "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-PAYMENT-REQUIRED",
 };
 
 let dbInitialized = false;
@@ -124,6 +126,182 @@ function x402ChallengeResponse(resource, description, oriAmount, usdcAmount, ext
   return jsonResponse(challenge, 402, {
     "PAYMENT-REQUIRED": toBase64Utf8(JSON.stringify(challenge)),
   });
+}
+
+function toBase64Url(bytes) {
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function fromBase64(b64) {
+  const clean = b64.replace(/-/g, "+").replace(/_/g, "/");
+  const bin = atob(clean);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/**
+ * Generates a short-lived Coinbase CDP JWT (supports both Ed25519 base64 keys and ES256 PKCS8 PEM keys).
+ */
+async function buildCdpJwt(keyId, keySecretRaw, method, hostPath) {
+  const keySecret = String(keySecretRaw || "").replace(/\\n/g, "\n").trim();
+  const isPem = keySecret.includes("BEGIN");
+  const alg = isPem ? "ES256" : "EdDSA";
+  const now = Math.floor(Date.now() / 1000);
+
+  const headerObj = { alg, typ: "JWT", kid: keyId, nonce: randomHex(16) };
+  const payloadObj = {
+    sub: keyId,
+    iss: "cdp",
+    aud: ["cdp_service"],
+    nbf: now,
+    exp: now + 120,
+    uri: `${method.toUpperCase()} ${hostPath}`,
+  };
+
+  const enc = new TextEncoder();
+  const signingInput =
+    toBase64Url(enc.encode(JSON.stringify(headerObj))) +
+    "." +
+    toBase64Url(enc.encode(JSON.stringify(payloadObj)));
+
+  let cryptoKey;
+  let signParams;
+  if (isPem) {
+    const b64Body = keySecret.replace(/-----BEGIN [^-]+-----/g, "").replace(/-----END [^-]+-----/g, "").replace(/\s+/g, "");
+    const der = fromBase64(b64Body);
+    cryptoKey = await crypto.subtle.importKey("pkcs8", der, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+    signParams = { name: "ECDSA", hash: "SHA-256" };
+  } else {
+    const raw = fromBase64(keySecret);
+    const seed32 = raw.slice(0, 32);
+    const pkcs8Prefix = new Uint8Array([0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20]);
+    const pkcs8 = new Uint8Array(pkcs8Prefix.length + seed32.length);
+    pkcs8.set(pkcs8Prefix, 0);
+    pkcs8.set(seed32, pkcs8Prefix.length);
+    cryptoKey = await crypto.subtle.importKey("pkcs8", pkcs8, { name: "Ed25519" }, false, ["sign"]);
+    signParams = "Ed25519";
+  }
+
+  const sigBuf = await crypto.subtle.sign(signParams, cryptoKey, enc.encode(signingInput));
+  return `${signingInput}.${toBase64Url(new Uint8Array(sigBuf))}`;
+}
+
+async function callCdpFacilitator(env, action, bodyObj) {
+  const path = `/platform/v2/x402/${action}`;
+  const jwt = await buildCdpJwt(env.CDP_API_KEY_ID, env.CDP_API_KEY_SECRET, "POST", `${CDP_FACILITATOR_HOST}${path}`);
+  const res = await fetch(`${CDP_FACILITATOR_BASE}/${action}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${jwt}`,
+    },
+    body: JSON.stringify(bodyObj),
+  });
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok, status: res.status, data };
+}
+
+/**
+ * Verifies and settles an x402 v2 PAYMENT-SIGNATURE payload via Coinbase CDP Facilitator.
+ */
+async function verifyAndSettleViaCdp(env, rawHeader, paymentRequirements) {
+  if (!env?.CDP_API_KEY_ID || !env?.CDP_API_KEY_SECRET) {
+    return {
+      ok: false,
+      status: 402,
+      reason: "CDP_API_KEY_ID / CDP_API_KEY_SECRET not configured on Worker; set Wrangler secrets or use X-ORI-TX-HASH.",
+    };
+  }
+
+  let paymentPayload;
+  try {
+    const trimmed = String(rawHeader || "").trim();
+    const jsonText = trimmed.startsWith("{") ? trimmed : new TextDecoder().decode(fromBase64(trimmed));
+    paymentPayload = JSON.parse(jsonText);
+  } catch (_) {
+    return { ok: false, status: 402, reason: "Invalid PAYMENT-SIGNATURE / X-PAYMENT base64 JSON payload." };
+  }
+
+  const reqBody = {
+    x402Version: paymentPayload?.x402Version || 2,
+    paymentPayload,
+    paymentRequirements,
+  };
+
+  try {
+    const verifyRes = await callCdpFacilitator(env, "verify", reqBody);
+    if (!verifyRes.ok || verifyRes.data?.isValid === false) {
+      return {
+        ok: false,
+        status: 402,
+        reason: verifyRes.data?.invalidReason || verifyRes.data?.error || "CDP x402 verification failed.",
+      };
+    }
+
+    const settleRes = await callCdpFacilitator(env, "settle", reqBody);
+    if (!settleRes.ok || settleRes.data?.success === false) {
+      return {
+        ok: false,
+        status: 402,
+        reason: settleRes.data?.errorReason || settleRes.data?.error || "CDP x402 settlement failed.",
+      };
+    }
+
+    const txHash = settleRes.data?.transaction || settleRes.data?.txHash || `cdp_${randomHex(8)}`;
+    return {
+      ok: true,
+      txHash,
+      paidAsset: "USDC",
+      paidAmount: paymentRequirements.amount,
+      settlementHeader: toBase64Utf8(JSON.stringify(settleRes.data)),
+    };
+  } catch (err) {
+    return { ok: false, status: 503, reason: `CDP Facilitator unreachable: ${err?.message || "network error"}` };
+  }
+}
+
+async function authorizeX402Request(request, env, ctx, pathname, fullResourceUrl, description, oriAmount, usdcAmount) {
+  const paymentSig = request.headers.get("payment-signature");
+  const xPayment = request.headers.get("x-payment") || request.headers.get("x-ori-tx-hash");
+  const rawCredential = paymentSig || xPayment;
+
+  if ((request.method === "GET" || request.method === "HEAD") && !rawCredential) {
+    ctx.waitUntil(logVisit(env, request, pathname, 402));
+    return { ok: false, response: x402ChallengeResponse(fullResourceUrl, description, oriAmount, usdcAmount) };
+  }
+  if (request.method !== "POST") {
+    ctx.waitUntil(logVisit(env, request, pathname, 405));
+    return { ok: false, response: jsonResponse({ error: "Method Not Allowed" }, 405) };
+  }
+  if (!rawCredential) {
+    ctx.waitUntil(logVisit(env, request, pathname, 402));
+    return { ok: false, response: x402ChallengeResponse(fullResourceUrl, description, oriAmount, usdcAmount) };
+  }
+
+  const trimmed = rawCredential.trim();
+  const result = /^0x[a-fA-F0-9]{64}$/.test(trimmed)
+    ? await verifyAndConsumeBaseTx(env, trimmed, pathname, usdcAmount, oriAmount)
+    : await verifyAndSettleViaCdp(env, trimmed, {
+        scheme: "exact",
+        network: "eip155:8453",
+        amount: usdcAmount,
+        asset: USDC_ADDR,
+        payTo: PAY_TO,
+        maxTimeoutSeconds: 60,
+        extra: { name: "USD Coin", version: "2" },
+      });
+
+  if (!result.ok) {
+    ctx.waitUntil(logVisit(env, request, pathname, result.status));
+    if (result.status === 402) {
+      return { ok: false, response: x402ChallengeResponse(fullResourceUrl, description, oriAmount, usdcAmount, result.reason) };
+    }
+    return { ok: false, response: jsonResponse({ error: result.reason }, result.status) };
+  }
+  return { ok: true, txCheck: result };
 }
 
 async function verifyAndConsumeBaseTx(env, txHashRaw, resource, minUsdcRaw, minOriWei) {
@@ -314,30 +492,18 @@ export default {
     }
 
     if (pathname === "/api/v1/x402/firewall/audit") {
-      const xPayment = request.headers.get("x-payment") || request.headers.get("x-ori-tx-hash");
-      if ((request.method === "GET" || request.method === "HEAD") && !xPayment) {
-        ctx.waitUntil(logVisit(env, request, pathname, 402));
-        return x402ChallengeResponse(
-          `${url.origin}/api/v1/x402/firewall/audit`,
-          "Golem Autoimmune Firewall on-chain threat & MEV audit",
-          "100000000000000000",
-          "10000"
-        );
-      }
-      if (request.method !== "POST") {
-        ctx.waitUntil(logVisit(env, request, pathname, 405));
-        return jsonResponse({ error: "Method Not Allowed" }, 405);
-      }
-
-      if (!xPayment) {
-        ctx.waitUntil(logVisit(env, request, pathname, 402));
-        return x402ChallengeResponse(
-          `${url.origin}/api/v1/x402/firewall/audit`,
-          "Golem Autoimmune Firewall on-chain threat & MEV audit",
-          "100000000000000000",
-          "10000"
-        );
-      }
+      const auth = await authorizeX402Request(
+        request,
+        env,
+        ctx,
+        pathname,
+        `${url.origin}/api/v1/x402/firewall/audit`,
+        "Golem Autoimmune Firewall on-chain threat & MEV audit",
+        "100000000000000000",
+        "10000"
+      );
+      if (!auth.ok) return auth.response;
+      const { txCheck } = auth;
 
       let body = {};
       try {
@@ -348,21 +514,6 @@ export default {
       if (!/^0x[a-fA-F0-9]{40}$/.test(targetAddress)) {
         ctx.waitUntil(logVisit(env, request, pathname, 400));
         return jsonResponse({ error: "Invalid targetAddress (expected 0x... 40-hex EVM address)" }, 400);
-      }
-
-      const txCheck = await verifyAndConsumeBaseTx(env, xPayment, pathname, "10000", "100000000000000000");
-      if (!txCheck.ok) {
-        ctx.waitUntil(logVisit(env, request, pathname, txCheck.status));
-        if (txCheck.status === 402) {
-          return x402ChallengeResponse(
-            "/api/v1/x402/firewall/audit",
-            "Golem Autoimmune Firewall on-chain threat & MEV audit",
-            "100000000000000000",
-            "10000",
-            txCheck.reason
-          );
-        }
-        return jsonResponse({ error: txCheck.reason }, txCheck.status);
       }
 
       let safe = true;
@@ -388,66 +539,44 @@ export default {
       }
       ctx.waitUntil(logVisit(env, request, pathname, 200));
 
-      return jsonResponse({
-        receiptId,
-        targetAddress,
-        safe,
-        threatLevel: safe ? "CLEAN" : "QUARANTINED",
-        dignityScore: safe ? 0.992 : 0.12,
-        onChainFirewall: FIREWALL_CONTRACT,
-        auditProofHash,
-        verifiedOnChain: true,
-        paymentSettled: {
-          network: "eip155:8453",
-          payTo: PAY_TO,
-          txHash: txCheck.txHash,
-          asset: txCheck.paidAsset,
-          amountRaw: txCheck.paidAmount,
+      const extraHeaders = txCheck.settlementHeader ? { "PAYMENT-RESPONSE": txCheck.settlementHeader } : {};
+      return jsonResponse(
+        {
+          receiptId,
+          targetAddress,
+          safe,
+          threatLevel: safe ? "CLEAN" : "QUARANTINED",
+          dignityScore: safe ? 0.992 : 0.12,
+          onChainFirewall: FIREWALL_CONTRACT,
+          auditProofHash,
+          verifiedOnChain: true,
+          paymentSettled: {
+            network: "eip155:8453",
+            payTo: PAY_TO,
+            txHash: txCheck.txHash,
+            asset: txCheck.paidAsset,
+            amountRaw: txCheck.paidAmount,
+          },
+          seal: "ORI-𓆃",
         },
-        seal: "ORI-𓆃",
-      });
+        200,
+        extraHeaders
+      );
     }
 
     if (pathname === "/api/v1/x402/depin/quote") {
-      const xPayment = request.headers.get("x-payment") || request.headers.get("x-ori-tx-hash");
-      if ((request.method === "GET" || request.method === "HEAD") && !xPayment) {
-        ctx.waitUntil(logVisit(env, request, pathname, 402));
-        return x402ChallengeResponse(
-          `${url.origin}/api/v1/x402/depin/quote`,
-          "Cross-DePIN GPU Compute Arbitrage Quote (Akash, Aethir, io.net, Render)",
-          "50000000000000000",
-          "5000"
-        );
-      }
-      if (request.method !== "POST") {
-        ctx.waitUntil(logVisit(env, request, pathname, 405));
-        return jsonResponse({ error: "Method Not Allowed" }, 405);
-      }
-
-      if (!xPayment) {
-        ctx.waitUntil(logVisit(env, request, pathname, 402));
-        return x402ChallengeResponse(
-          `${url.origin}/api/v1/x402/depin/quote`,
-          "Cross-DePIN GPU Compute Arbitrage Quote (Akash, Aethir, io.net, Render)",
-          "50000000000000000",
-          "5000"
-        );
-      }
-
-      const txCheck = await verifyAndConsumeBaseTx(env, xPayment, pathname, "5000", "50000000000000000");
-      if (!txCheck.ok) {
-        ctx.waitUntil(logVisit(env, request, pathname, txCheck.status));
-        if (txCheck.status === 402) {
-          return x402ChallengeResponse(
-            "/api/v1/x402/depin/quote",
-            "Cross-DePIN GPU Compute Arbitrage Quote (Akash, Aethir, io.net, Render)",
-            "50000000000000000",
-            "5000",
-            txCheck.reason
-          );
-        }
-        return jsonResponse({ error: txCheck.reason }, txCheck.status);
-      }
+      const auth = await authorizeX402Request(
+        request,
+        env,
+        ctx,
+        pathname,
+        `${url.origin}/api/v1/x402/depin/quote`,
+        "Cross-DePIN GPU Compute Arbitrage Quote (Akash, Aethir, io.net, Render)",
+        "50000000000000000",
+        "5000"
+      );
+      if (!auth.ok) return auth.response;
+      const { txCheck } = auth;
 
       let body = {};
       try {
@@ -467,20 +596,25 @@ export default {
 
       ctx.waitUntil(logVisit(env, request, pathname, 200));
 
-      return jsonResponse({
-        receiptId,
-        bestQuote: quotes[0],
-        allQuotes: quotes,
-        verifiedOnChain: true,
-        paymentSettled: {
-          network: "eip155:8453",
-          payTo: PAY_TO,
-          txHash: txCheck.txHash,
-          asset: txCheck.paidAsset,
-          amountRaw: txCheck.paidAmount,
+      const extraHeaders = txCheck.settlementHeader ? { "PAYMENT-RESPONSE": txCheck.settlementHeader } : {};
+      return jsonResponse(
+        {
+          receiptId,
+          bestQuote: quotes[0],
+          allQuotes: quotes,
+          verifiedOnChain: true,
+          paymentSettled: {
+            network: "eip155:8453",
+            payTo: PAY_TO,
+            txHash: txCheck.txHash,
+            asset: txCheck.paidAsset,
+            amountRaw: txCheck.paidAmount,
+          },
+          seal: "ORI-𓆃",
         },
-        seal: "ORI-𓆃",
-      });
+        200,
+        extraHeaders
+      );
     }
 
     if (pathname === "/llms.txt" || pathname === "/.well-known/agent.json" || pathname === "/openapi.json") {
