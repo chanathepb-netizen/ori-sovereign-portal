@@ -116,8 +116,10 @@ function x402ChallengeResponse(resource, description, oriAmount, usdcAmount, ext
     ],
     seal: "ORI-𓆃",
   };
+  const b64Challenge = toBase64Utf8(JSON.stringify(challenge));
   return jsonResponse(challenge, 402, {
-    "X-PAYMENT-REQUIRED": toBase64Utf8(JSON.stringify(challenge)),
+    "X-PAYMENT-REQUIRED": b64Challenge,
+    "Payment-Required": b64Challenge,
   });
 }
 
@@ -309,16 +311,25 @@ export default {
     }
 
     if (pathname === "/api/v1/x402/firewall/audit") {
+      const xPayment = request.headers.get("x-payment") || request.headers.get("x-ori-tx-hash");
+      if (request.method === "GET" && !xPayment) {
+        ctx.waitUntil(logVisit(env, request, pathname, 402));
+        return x402ChallengeResponse(
+          `${url.origin}/api/v1/x402/firewall/audit`,
+          "Golem Autoimmune Firewall on-chain threat & MEV audit",
+          "100000000000000000",
+          "10000"
+        );
+      }
       if (request.method !== "POST") {
         ctx.waitUntil(logVisit(env, request, pathname, 405));
         return jsonResponse({ error: "Method Not Allowed" }, 405);
       }
 
-      const xPayment = request.headers.get("x-payment") || request.headers.get("x-ori-tx-hash");
       if (!xPayment) {
         ctx.waitUntil(logVisit(env, request, pathname, 402));
         return x402ChallengeResponse(
-          "/api/v1/x402/firewall/audit",
+          `${url.origin}/api/v1/x402/firewall/audit`,
           "Golem Autoimmune Firewall on-chain threat & MEV audit",
           "100000000000000000",
           "10000"
@@ -395,16 +406,25 @@ export default {
     }
 
     if (pathname === "/api/v1/x402/depin/quote") {
+      const xPayment = request.headers.get("x-payment") || request.headers.get("x-ori-tx-hash");
+      if (request.method === "GET" && !xPayment) {
+        ctx.waitUntil(logVisit(env, request, pathname, 402));
+        return x402ChallengeResponse(
+          `${url.origin}/api/v1/x402/depin/quote`,
+          "Cross-DePIN GPU Compute Arbitrage Quote (Akash, Aethir, io.net, Render)",
+          "50000000000000000",
+          "5000"
+        );
+      }
       if (request.method !== "POST") {
         ctx.waitUntil(logVisit(env, request, pathname, 405));
         return jsonResponse({ error: "Method Not Allowed" }, 405);
       }
 
-      const xPayment = request.headers.get("x-payment") || request.headers.get("x-ori-tx-hash");
       if (!xPayment) {
         ctx.waitUntil(logVisit(env, request, pathname, 402));
         return x402ChallengeResponse(
-          "/api/v1/x402/depin/quote",
+          `${url.origin}/api/v1/x402/depin/quote`,
           "Cross-DePIN GPU Compute Arbitrage Quote (Akash, Aethir, io.net, Render)",
           "50000000000000000",
           "5000"

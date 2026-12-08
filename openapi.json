@@ -2,9 +2,15 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ORI Sovereign Garden Web4 x402 API",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "description": "Pay-per-call AI Firewall & DePIN Compute Arbitrage on Base Mainnet (Chain ID 8453)."
   },
+  "servers": [
+    {
+      "url": "https://ori-sovereign-portal.chanathep-b.workers.dev",
+      "description": "Cloudflare Workers Edge Gateway"
+    }
+  ],
   "paths": {
     "/api/v1/x402/info": {
       "get": {
@@ -15,6 +21,14 @@
     "/api/v1/x402/firewall/audit": {
       "post": {
         "summary": "Audit an EVM address via Golem Autoimmune Firewall (x402 paid)",
+        "x-payment-info": {
+          "protocols": ["x402"],
+          "pricingMode": "fixed",
+          "price": { "currency": "USDC", "amount": "0.01", "atomicAmount": "10000" },
+          "network": "eip155:8453",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
+        },
         "responses": {
           "200": { "description": "Audit passed" },
           "402": { "description": "Payment Required (x402)" }
@@ -24,6 +38,14 @@
     "/api/v1/x402/depin/quote": {
       "post": {
         "summary": "Get Cross-DePIN GPU Compute Arbitrage Quote (x402 paid)",
+        "x-payment-info": {
+          "protocols": ["x402"],
+          "pricingMode": "fixed",
+          "price": { "currency": "USDC", "amount": "0.005", "atomicAmount": "5000" },
+          "network": "eip155:8453",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
+        },
         "responses": {
           "200": { "description": "Quote returned" },
           "402": { "description": "Payment Required (x402)" }

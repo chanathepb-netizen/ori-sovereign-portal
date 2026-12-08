@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "resources": [
+    "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/firewall/audit",
+    "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/depin/quote"
+  ]
+}
