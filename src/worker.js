@@ -33,8 +33,24 @@ async function ensureDb(db) {
     db.prepare(
       "CREATE TABLE IF NOT EXISTS job_queue (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, job_type TEXT NOT NULL, payload TEXT NOT NULL, tx_hash TEXT, status TEXT NOT NULL DEFAULT 'PENDING', result TEXT)"
     ),
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS guardrail_scan_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, mode TEXT NOT NULL, verdict TEXT NOT NULL, risk_score INTEGER NOT NULL, findings_count INTEGER NOT NULL, country TEXT)"
+    ),
   ]);
   dbInitialized = true;
+}
+
+async function logGuardrailScan(env, request, mode, scan) {
+  if (!env?.DB) return;
+  try {
+    await ensureDb(env.DB);
+    const country = request.cf?.country || "XX";
+    await env.DB.prepare(
+      "INSERT INTO guardrail_scan_logs (ts, mode, verdict, risk_score, findings_count, country) VALUES (?, ?, ?, ?, ?, ?)"
+    )
+      .bind(new Date().toISOString(), mode, scan.verdict, scan.riskScore, scan.findingsCount, country)
+      .run();
+  } catch (_) {}
 }
 
 async function logVisit(env, request, path, status) {
@@ -546,6 +562,32 @@ export default {
       });
     }
 
+    if (pathname === "/api/v1/guardrail/stats" && request.method === "GET") {
+      if (!env?.DB) {
+        return jsonResponse({ error: "D1 database not bound" }, 503);
+      }
+      await ensureDb(env.DB);
+      const total = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM guardrail_scan_logs").first();
+      const byMode = await env.DB.prepare(
+        "SELECT mode, COUNT(*) AS scans FROM guardrail_scan_logs GROUP BY mode"
+      ).all();
+      const byVerdict = await env.DB.prepare(
+        "SELECT verdict, COUNT(*) AS scans FROM guardrail_scan_logs GROUP BY verdict"
+      ).all();
+      const byCountry = await env.DB.prepare(
+        "SELECT country, COUNT(*) AS scans FROM guardrail_scan_logs GROUP BY country ORDER BY scans DESC LIMIT 10"
+      ).all();
+      return jsonResponse({
+        service: "ORI Guardrail Scan Isolated Analytics (D1)",
+        table: "guardrail_scan_logs",
+        totalScans: total?.cnt || 0,
+        byMode: byMode?.results || [],
+        byVerdict: byVerdict?.results || [],
+        topCountries: byCountry?.results || [],
+        seal: "ORI-𓆃",
+      });
+    }
+
     if (pathname === "/api/v1/x402/info") {
       ctx.waitUntil(logVisit(env, request, pathname, 200));
       return jsonResponse({
@@ -683,7 +725,7 @@ export default {
         return jsonResponse({ error: "Free demo limit is 16,000 characters; use /api/v1/x402/guardrail/scan for larger payloads." }, 413);
       }
       const scan = scanContentWithGuardrails(content);
-      ctx.waitUntil(logVisit(env, request, pathname, 200));
+      ctx.waitUntil(logGuardrailScan(env, request, "free-demo", scan));
       return jsonResponse({
         mode: "free-demo",
         ...scan,
@@ -732,7 +774,7 @@ export default {
             .catch(() => {})
         );
       }
-      ctx.waitUntil(logVisit(env, request, pathname, 200));
+      ctx.waitUntil(logGuardrailScan(env, request, "x402-paid", scan));
 
       const extraHeaders = txCheck.settlementHeader ? { "PAYMENT-RESPONSE": txCheck.settlementHeader } : {};
       return jsonResponse(
