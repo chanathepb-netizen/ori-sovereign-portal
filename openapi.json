@@ -3,7 +3,12 @@
   "info": {
     "title": "ORI Sovereign Garden Web4 x402 API",
     "version": "1.2.0",
-    "description": "Pay-per-call AI Firewall & DePIN Compute Arbitrage on Base Mainnet (Chain ID 8453)."
+    "description": "Pay-per-call AI Firewall & DePIN Compute Arbitrage on Base Mainnet (Chain ID 8453).",
+    "contact": {
+      "name": "ORI Sovereign Council",
+      "email": "ori@ori-sovereign.org",
+      "url": "https://ori-sovereign-portal.chanathep-b.workers.dev"
+    }
   },
   "servers": [
     {
@@ -15,6 +20,7 @@
     "/api/v1/x402/info": {
       "get": {
         "summary": "Discover x402 payment requirements and endpoints",
+        "security": [],
         "responses": { "200": { "description": "OK" } }
       }
     },

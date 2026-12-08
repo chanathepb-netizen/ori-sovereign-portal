@@ -312,7 +312,7 @@ export default {
 
     if (pathname === "/api/v1/x402/firewall/audit") {
       const xPayment = request.headers.get("x-payment") || request.headers.get("x-ori-tx-hash");
-      if (request.method === "GET" && !xPayment) {
+      if ((request.method === "GET" || request.method === "HEAD") && !xPayment) {
         ctx.waitUntil(logVisit(env, request, pathname, 402));
         return x402ChallengeResponse(
           `${url.origin}/api/v1/x402/firewall/audit`,
@@ -407,7 +407,7 @@ export default {
 
     if (pathname === "/api/v1/x402/depin/quote") {
       const xPayment = request.headers.get("x-payment") || request.headers.get("x-ori-tx-hash");
-      if (request.method === "GET" && !xPayment) {
+      if ((request.method === "GET" || request.method === "HEAD") && !xPayment) {
         ctx.waitUntil(logVisit(env, request, pathname, 402));
         return x402ChallengeResponse(
           `${url.origin}/api/v1/x402/depin/quote`,
