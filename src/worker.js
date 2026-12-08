@@ -122,11 +122,7 @@ function x402ChallengeResponse(resource, description, oriAmount, usdcAmount, ext
       },
     ],
   };
-  const b64Challenge = toBase64Utf8(JSON.stringify(challenge));
-  return jsonResponse(challenge, 402, {
-    "X-PAYMENT-REQUIRED": b64Challenge,
-    "Payment-Required": b64Challenge,
-  });
+  return jsonResponse(challenge, 402);
 }
 
 async function verifyAndConsumeBaseTx(env, txHashRaw, resource, minUsdcRaw, minOriWei) {
