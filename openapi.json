@@ -31,7 +31,7 @@
           "protocols": ["x402"],
           "pricingMode": "fixed",
           "price": { "currency": "USDC", "amount": "0.01", "atomicAmount": "10000" },
-          "network": "base",
+          "network": "eip155:8453",
           "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
           "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
         },
@@ -48,7 +48,7 @@
           "protocols": ["x402"],
           "pricingMode": "fixed",
           "price": { "currency": "USDC", "amount": "0.005", "atomicAmount": "5000" },
-          "network": "base",
+          "network": "eip155:8453",
           "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
           "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
         },

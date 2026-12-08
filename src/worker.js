@@ -87,19 +87,21 @@ async function rpcCall(method, params) {
 
 function x402ChallengeResponse(resource, description, oriAmount, usdcAmount, extraReason = null) {
   const challenge = {
-    x402Version: 1,
+    x402Version: 2,
     error: extraReason || "Payment Required",
+    resource: {
+      url: resource,
+      description,
+      mimeType: "application/json",
+    },
     accepts: [
       {
         scheme: "exact",
-        network: "base",
-        maxAmountRequired: usdcAmount,
-        resource,
-        description,
-        mimeType: "application/json",
+        network: "eip155:8453",
+        amount: usdcAmount,
+        asset: USDC_ADDR,
         payTo: PAY_TO,
         maxTimeoutSeconds: 60,
-        asset: USDC_ADDR,
         extra: {
           name: "USD Coin",
           version: "2",
@@ -107,14 +109,11 @@ function x402ChallengeResponse(resource, description, oriAmount, usdcAmount, ext
       },
       {
         scheme: "exact",
-        network: "base",
-        maxAmountRequired: oriAmount,
-        resource,
-        description,
-        mimeType: "application/json",
+        network: "eip155:8453",
+        amount: oriAmount,
+        asset: ORI_ADDR,
         payTo: PAY_TO,
         maxTimeoutSeconds: 60,
-        asset: ORI_ADDR,
         extra: {
           name: "ORI Council",
           version: "1",
@@ -122,7 +121,9 @@ function x402ChallengeResponse(resource, description, oriAmount, usdcAmount, ext
       },
     ],
   };
-  return jsonResponse(challenge, 402);
+  return jsonResponse(challenge, 402, {
+    "PAYMENT-REQUIRED": toBase64Utf8(JSON.stringify(challenge)),
+  });
 }
 
 async function verifyAndConsumeBaseTx(env, txHashRaw, resource, minUsdcRaw, minOriWei) {
