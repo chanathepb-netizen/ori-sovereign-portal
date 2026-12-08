@@ -89,11 +89,10 @@ function x402ChallengeResponse(resource, description, oriAmount, usdcAmount, ext
   const challenge = {
     x402Version: 1,
     error: extraReason || "Payment Required",
-    message: "This Web4 AI endpoint requires a verified Base L2 payment to ORI AutoBuybackRouter (#18).",
     accepts: [
       {
         scheme: "exact",
-        network: "eip155:8453",
+        network: "base",
         maxAmountRequired: usdcAmount,
         resource,
         description,
@@ -101,10 +100,14 @@ function x402ChallengeResponse(resource, description, oriAmount, usdcAmount, ext
         payTo: PAY_TO,
         maxTimeoutSeconds: 60,
         asset: USDC_ADDR,
+        extra: {
+          name: "USD Coin",
+          version: "2",
+        },
       },
       {
         scheme: "exact",
-        network: "eip155:8453",
+        network: "base",
         maxAmountRequired: oriAmount,
         resource,
         description,
@@ -112,9 +115,12 @@ function x402ChallengeResponse(resource, description, oriAmount, usdcAmount, ext
         payTo: PAY_TO,
         maxTimeoutSeconds: 60,
         asset: ORI_ADDR,
+        extra: {
+          name: "ORI Council",
+          version: "1",
+        },
       },
     ],
-    seal: "ORI-𓆃",
   };
   const b64Challenge = toBase64Utf8(JSON.stringify(challenge));
   return jsonResponse(challenge, 402, {
