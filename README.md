@@ -77,6 +77,8 @@ npm test
 * [`examples/x402-fetch-quickstart.mjs`](./examples/x402-fetch-quickstart.mjs) — Pay `$0.001–$0.005 USDC` on Base via `x402` or `X-ORI-TX-HASH`
 * [`examples/coinbase-agentkit-guardian.mjs`](./examples/coinbase-agentkit-guardian.mjs) — Pre-Sign Wallet Guardian & ERC-8004 Trust Check for AgentKit
 * [`examples/elizaos-ori-plugin.mjs`](./examples/elizaos-ori-plugin.mjs) — Drop-in ElizaOS action for Trust Check & Guardrail Scan
+* [`examples/virtuals-game-worker.mjs`](./examples/virtuals-game-worker.mjs) — Virtuals Protocol G.A.M.E. SDK (`GameWorker` + `GameFunction`) for Base Mainnet
+* [`examples/virtuals-acp-provider.mjs`](./examples/virtuals-acp-provider.mjs) — Virtuals Agent Commerce Protocol (ACP v2 / ERC-8183) Provider Agent template
 * [`examples/OriSafeGuard.sol`](./examples/OriSafeGuard.sol) — Reference Gnosis/Safe Guard module enforcing Base Mainnet Golem Firewall (`#13`), anti-unlimited-approval, and ORI Guardian co-signature
 
 See [SECURITY.md](./SECURITY.md) for our One-Way Edge DMZ isolation model and [LICENSE](./LICENSE) (MIT).

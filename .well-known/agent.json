@@ -138,5 +138,14 @@
     "endpoint": "/mcp",
     "toolsCount": 8
   },
+  "ecosystems": [
+    "base",
+    "erc-8004",
+    "x402",
+    "mcp",
+    "virtuals-acp",
+    "virtuals-game",
+    "olas-mech"
+  ],
   "seal": "ORI-𓆃"
 }
