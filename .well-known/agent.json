@@ -87,11 +87,56 @@
     {
       "id": "pq-notary-attest",
       "name": "Post-Quantum A2A Payload Attestation",
-      "description": "Notarizes any A2A payload or transaction intent with a Post-Quantum Vault (#15) verifiable receipt.",
+      "description": "Notarizes any A2A payload or transaction intent with a NIST FIPS 204 ML-DSA-65 verifiable receipt.",
       "endpoint": "/api/v1/x402/pq/attest",
       "method": "POST",
       "pricing": "0.05 ORI-COUNCIL or 0.005 USDC (x402)"
+    },
+    {
+      "id": "ai-guardrail-scan",
+      "name": "Deterministic AI Guardrail Scanner",
+      "description": "Detects prompt injection, leaked API/private keys, dangerous RCE/SQLi, and PII with ML-DSA-65 receipt.",
+      "endpoint": "/api/v1/x402/guardrail/scan",
+      "method": "POST",
+      "pricing": "0.01 ORI-COUNCIL or 0.001 USDC (x402)"
+    },
+    {
+      "id": "agent-trust-check",
+      "name": "Agent-to-Agent Trust & x402 Scam Checker",
+      "description": "Audits external AI Agents via ERC-8004 tokenURI, /.well-known/agent.json anti-spoofing, /.well-known/x402, and Golem Firewall (#13).",
+      "endpoint": "/api/v1/x402/agent/trust-check",
+      "method": "POST",
+      "pricing": "0.01 ORI-COUNCIL or 0.001 USDC (x402)"
+    },
+    {
+      "id": "pre-sign-wallet-guardian",
+      "name": "Pre-Sign AI Wallet Guardian Co-Sign",
+      "description": "Evaluates proposed EVM tx (to, valueWei, calldata, intent) and issues a NIST ML-DSA-65 co-signature.",
+      "endpoint": "/api/v1/x402/guardian/cosign",
+      "method": "POST",
+      "pricing": "0.05 ORI-COUNCIL or 0.005 USDC (x402)"
+    },
+    {
+      "id": "guardian-full-check",
+      "name": "Bundled Agent Trust & Pre-Sign Wallet Guardian",
+      "description": "Verifies both peer agent identity (ERC-8004 + x402) and proposed EVM transaction calldata in 1 call with ML-DSA-65 certificate.",
+      "endpoint": "/api/v1/x402/guardian/full-check",
+      "method": "POST",
+      "pricing": "0.05 ORI-COUNCIL or 0.005 USDC (x402)"
+    },
+    {
+      "id": "global-agent-threat-feed",
+      "name": "Global Agent Threat Intelligence Feed",
+      "description": "Real-time D1 threat feed of blocked 0x addresses, scam agent origins, and malicious calldata patterns signed with ML-DSA-65.",
+      "endpoint": "/api/v1/x402/threat-feed",
+      "method": "POST",
+      "pricing": "0.01 ORI-COUNCIL or 0.001 USDC (x402)"
     }
   ],
+  "mcp": {
+    "transport": "streamable-http",
+    "endpoint": "/mcp",
+    "toolsCount": 8
+  },
   "seal": "ORI-𓆃"
 }

@@ -4,9 +4,12 @@
 > Core protocol nodes remain strictly isolated behind this one-way public gateway.
 
 ## Machine-Readable Discovery
+- Remote MCP Server (8 Tools): https://ori-sovereign-portal.chanathep-b.workers.dev/mcp
 - A2A Agent Card: https://ori-sovereign-portal.chanathep-b.workers.dev/.well-known/agent.json
 - OpenAPI Spec: https://ori-sovereign-portal.chanathep-b.workers.dev/openapi.json
+- x402 Discovery Manifest: https://ori-sovereign-portal.chanathep-b.workers.dev/.well-known/x402
 - x402 Gateway Info: https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/info
+- Global Agent Threat Feed: https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/threat-feed
 - 18 Verified Contracts Registry: https://ori-sovereign-portal.chanathep-b.workers.dev/contracts.json
 
 ## Olas Mech Marketplace (Base Mainnet)
@@ -15,13 +18,31 @@
 - Marketplace Proxy: `0xf24eE42edA0fc9b33B7D41B06Ee8ccD2Ef7C5020`
 - Tools: `ori_golem_firewall_tool`, `ori_depin_quote_tool`
 
-## x402 Pay-Per-Request Endpoints (HTTP 402 Handshake)
-1. `POST https://ori-sovereign-portal.vercel.app/api/v1/x402/firewall/audit`
-   - Evaluates any Base/EVM address for MEV sandwich bots, Sybil risk, and Dignity Metric compliance.
-   - Pricing: `0.1 ORI-COUNCIL` or `0.01 USDC` on Base (`X-PAYMENT` / `X-ORI-TX-HASH`).
-2. `POST https://ori-sovereign-portal.vercel.app/api/v1/x402/depin/quote`
-   - Fetches real-time GPU compute quotes across Akash, io.net, Aethir, and ORI-DeAI-Node.
-   - Pricing: `0.05 ORI-COUNCIL` or `0.005 USDC` on Base.
+## x402 Pay-Per-Request Endpoints (HTTP 402 v2 • Base Mainnet)
+1. `POST https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/guardrail/scan`
+   - Deterministic Prompt Injection, Secret-Leak & Dangerous Code Guardrail Scan + ML-DSA-65 Receipt.
+   - Pricing: `0.001 USDC` (`1000` atomic) or `0.01 ORI-COUNCIL`.
+2. `POST https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/agent/trust-check`
+   - External AI Agent & x402 Scam Checker (ERC-8004 + `agent.json` anti-spoofing + Golem Firewall) + ML-DSA-65 Report.
+   - Pricing: `0.001 USDC` (`1000` atomic) or `0.01 ORI-COUNCIL`.
+3. `POST https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/threat-feed`
+   - Real-Time Global Agent Threat Intelligence Feed + ML-DSA-65 Signed Snapshot.
+   - Pricing: `0.001 USDC` (`1000` atomic) or `0.01 ORI-COUNCIL`.
+4. `POST https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/depin/quote`
+   - Cross-DePIN GPU Compute Arbitrage Quote across Akash, io.net, Aethir, and ORI-DeAI-Node.
+   - Pricing: `0.001 USDC` (`1000` atomic) or `0.01 ORI-COUNCIL`.
+5. `POST https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/guardian/full-check`
+   - Bundled Peer Agent Trust (ERC-8004 + x402) & Pre-Sign Wallet Guardian (`to`, `valueWei`, `calldata`) + ML-DSA-65 Certificate.
+   - Pricing: `0.005 USDC` (`5000` atomic) or `0.05 ORI-COUNCIL`.
+6. `POST https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/guardian/cosign`
+   - Pre-Sign AI Wallet Guardian Co-Sign (Golem Firewall + Calldata Risk + Guardrail + ML-DSA-65).
+   - Pricing: `0.005 USDC` (`5000` atomic) or `0.05 ORI-COUNCIL`.
+7. `POST https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/firewall/audit`
+   - Golem Autoimmune Firewall MEV, Sybil & Dignity Metric L(t) Audit.
+   - Pricing: `0.005 USDC` (`5000` atomic) or `0.05 ORI-COUNCIL`.
+8. `POST https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/pq/attest`
+   - Post-Quantum A2A Payload Attestation & NIST FIPS 204 ML-DSA-65 Verifiable Receipt.
+   - Pricing: `0.005 USDC` (`5000` atomic) or `0.05 ORI-COUNCIL`.
 
 ## Key Base Mainnet Contracts (All 17/17 Verified on BaseScan)
 - Chain ID: `8453` (`https://mainnet.base.org`)
