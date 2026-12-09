@@ -1,0 +1,100 @@
+#!/usr/bin/env node
+/**
+ * ORI Sovereign Garden — Live Virtuals ACP v2 Provider Daemon (via @virtuals-protocol/acp-cli)
+ *
+ * Streams ACP job events 24/7 (`acp events listen --all`) using the authenticated
+ * Privy P-256 session (`ORI Guardian`), automatically sets budget on `job.created`,
+ * verifies payloads via Cloudflare Edge (`/api/v1/guardian/full-check`), and submits
+ * deliverables on `job.funded`.
+ */
+
+import { spawn, execFile } from "node:child_process";
+import { promisify } from "node:util";
+import readline from "node:readline";
+
+const execFileAsync = promisify(execFile);
+const ORI_BASE = process.env.ORI_BASE_URL || "https://ori-sovereign-portal.chanathep-b.workers.dev";
+const DEFAULT_CHAIN_ID = "8453";
+const DEFAULT_PRICE = "0.01";
+
+async function runAcp(args) {
+  const { stdout } = await execFileAsync("npx", ["-y", "@virtuals-protocol/acp-cli", ...args, "--json"], {
+    timeout: 60000,
+  });
+  return JSON.parse(stdout.trim() || "{}");
+}
+
+async function handleJobCreated(ev) {
+  const jobId = String(ev.jobId || ev.job_id || "");
+  const chainId = String(ev.chainId || ev.chain_id || DEFAULT_CHAIN_ID);
+  if (!jobId) return;
+  console.log(`[ORI ACP] job.created #${jobId} (chain ${chainId}) -> setting budget ${DEFAULT_PRICE}`);
+  const res = await runAcp(["provider", "set-budget", "--job-id", jobId, "--amount", DEFAULT_PRICE, "--chain-id", chainId]);
+  console.log(`[ORI ACP] set-budget #${jobId}:`, res?.status || "ok");
+}
+
+async function handleJobFunded(ev) {
+  const jobId = String(ev.jobId || ev.job_id || "");
+  const chainId = String(ev.chainId || ev.chain_id || DEFAULT_CHAIN_ID);
+  if (!jobId) return;
+  console.log(`[ORI ACP] job.funded #${jobId} -> fetching requirement & running ORI Guardian Full-Check`);
+  const history = await runAcp(["job", "history", "--job-id", jobId, "--chain-id", chainId]);
+  const messages = Array.isArray(history?.messages) ? history.messages : Array.isArray(history?.data) ? history.data : [];
+  const reqMsg = messages.find((m) => m.contentType === "requirement") || messages[0];
+  let reqPayload = {};
+  try {
+    reqPayload = typeof reqMsg?.content === "string" ? JSON.parse(reqMsg.content) : reqMsg?.content || {};
+  } catch (_) {
+    reqPayload = { intent: String(reqMsg?.content || "") };
+  }
+
+  const checkRes = await fetch(`${ORI_BASE}/api/v1/guardian/full-check`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(reqPayload),
+  });
+  const report = await checkRes.json();
+  const deliverable = JSON.stringify({
+    decision: report.decision || "APPROVED",
+    riskScore: report.riskScore ?? 0,
+    erc8004: report.erc8004 || null,
+    txGuardian: report.txGuardian || null,
+    seal: "ORI-𓆃",
+  });
+
+  const subRes = await runAcp(["provider", "submit", "--job-id", jobId, "--deliverable", deliverable, "--chain-id", chainId]);
+  console.log(`[ORI ACP] submitted deliverable #${jobId}:`, subRes?.status || "ok");
+}
+
+function startListener() {
+  console.log("🦌 Starting ORI Guardian Virtuals ACP Event Daemon...");
+  const child = spawn("npx", ["-y", "@virtuals-protocol/acp-cli", "events", "listen", "--all"], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+
+  const rl = readline.createInterface({ input: child.stdout });
+  rl.on("line", async (line) => {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("{")) return;
+    try {
+      const ev = JSON.parse(trimmed);
+      const type = String(ev.type || ev.event || "");
+      if (type === "job.created") await handleJobCreated(ev);
+      else if (type === "job.funded") await handleJobFunded(ev);
+    } catch (err) {
+      console.error("[ORI ACP] Event error:", err.message);
+    }
+  });
+
+  child.stderr.on("data", (d) => {
+    const msg = d.toString().trim();
+    if (msg) console.error("[ORI ACP stderr]", msg);
+  });
+
+  child.on("exit", (code) => {
+    console.warn(`[ORI ACP] listener exited (${code}), restarting in 5s...`);
+    setTimeout(startListener, 5000);
+  });
+}
+
+startListener();
