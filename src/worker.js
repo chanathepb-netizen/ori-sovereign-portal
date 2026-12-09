@@ -358,10 +358,15 @@ function isSafePublicHttpsUrl(rawUrl) {
 
 const ERC8004_REGISTRY = "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432";
 
-async function resolveErc8004AgentUri(agentIdRaw) {
+async function resolveErc8004AgentUri(agentIdRaw, env = null) {
   try {
     const idBig = BigInt(agentIdRaw);
     if (idBig < 0n) return null;
+    const cacheKey = `erc8004:uri:${idBig.toString()}`;
+    if (env?.ORI_CACHE) {
+      const cached = await env.ORI_CACHE.get(cacheKey).catch(() => null);
+      if (cached) return cached;
+    }
     const data = "0xc87b56dd" + idBig.toString(16).padStart(64, "0"); // tokenURI(uint256)
     const rpcJson = await rpcCall("eth_call", [{ to: ERC8004_REGISTRY, data }, "latest"]);
     const hex = String(rpcJson?.result || "");
@@ -370,7 +375,11 @@ async function resolveErc8004AgentUri(agentIdRaw) {
     if (!len || len > 1024) return null;
     const strHex = hex.slice(130, 130 + len * 2);
     const bytes = new Uint8Array(strHex.match(/.{1,2}/g).map((b) => parseInt(b, 16)));
-    return new TextDecoder().decode(bytes);
+    const uri = new TextDecoder().decode(bytes);
+    if (uri && env?.ORI_CACHE) {
+      await env.ORI_CACHE.put(cacheKey, uri, { expirationTtl: 300 }).catch(() => {});
+    }
+    return uri;
   } catch (_) {
     return null;
   }
@@ -382,7 +391,7 @@ async function checkAgentTrust(inputRaw, env = null, selfOrigin = null) {
   let resolvedAgentUri = null;
 
   if (params.erc8004Id !== undefined && params.erc8004Id !== null && String(params.erc8004Id).trim() !== "") {
-    resolvedAgentUri = await resolveErc8004AgentUri(String(params.erc8004Id).trim());
+    resolvedAgentUri = await resolveErc8004AgentUri(String(params.erc8004Id).trim(), env);
     if (resolvedAgentUri && !origin) {
       origin = isSafePublicHttpsUrl(resolvedAgentUri);
     }

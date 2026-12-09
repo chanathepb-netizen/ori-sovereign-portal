@@ -14,6 +14,20 @@
       "database_id": "7b752a43-29e6-4923-90bc-1baab159b4fe"
     }
   ],
+  "kv_namespaces": [
+    {
+      "binding": "ORI_CACHE",
+      "id": "0842ba4c3ab84bad96ab16828f940b8e"
+    }
+  ],
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    }
+  },
   "triggers": {
     "crons": ["*/15 * * * *"]
   }
