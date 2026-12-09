@@ -42,8 +42,65 @@ async function ensureDb(db) {
     db.prepare("CREATE INDEX IF NOT EXISTS idx_guardrail_mode ON guardrail_scan_logs(mode)"),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_guardrail_verdict ON guardrail_scan_logs(verdict)"),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_guardrail_country ON guardrail_scan_logs(country)"),
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS threat_intel (id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, indicator TEXT NOT NULL, indicator_type TEXT NOT NULL, threat_type TEXT NOT NULL, severity TEXT NOT NULL, source_tool TEXT NOT NULL, hits INTEGER NOT NULL DEFAULT 1, UNIQUE(indicator, threat_type))"
+    ),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_threat_intel_ts ON threat_intel(ts DESC)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_threat_intel_severity ON threat_intel(severity)"),
   ]);
   dbInitialized = true;
+}
+
+async function recordThreatIntel(env, { indicator, indicatorType, threatType, severity, sourceTool }) {
+  if (!env?.DB || !indicator || !threatType) return;
+  try {
+    await ensureDb(env.DB);
+    await env.DB.prepare(
+      "INSERT INTO threat_intel (ts, indicator, indicator_type, threat_type, severity, source_tool, hits) VALUES (?, ?, ?, ?, ?, ?, 1) ON CONFLICT(indicator, threat_type) DO UPDATE SET hits = hits + 1, ts = excluded.ts, severity = excluded.severity, source_tool = excluded.source_tool"
+    )
+      .bind(new Date().toISOString(), String(indicator).slice(0, 200), indicatorType, threatType, severity, sourceTool)
+      .run();
+  } catch (_) {}
+}
+
+async function captureThreatFromEval(env, sourceTool, { agentReport = null, txEval = null }) {
+  if (agentReport && !agentReport.error && agentReport.trustLevel === "LOW") {
+    const ind = agentReport.origin || agentReport.checks?.payToAddress || (agentReport.checks?.erc8004AgentId ? `erc8004:${agentReport.checks.erc8004AgentId}` : null);
+    if (ind) {
+      await recordThreatIntel(env, {
+        indicator: ind,
+        indicatorType: agentReport.origin ? "agent_origin" : "address",
+        threatType: agentReport.checks?.firewallSafe === false ? "GOLEM_FIREWALL_BLOCK" : "LOW_TRUST_AGENT",
+        severity: "HIGH",
+        sourceTool,
+      });
+    }
+  }
+  if (txEval && !txEval.error && txEval.decision === "BLOCKED") {
+    const threatType = txEval.calldataWarnings?.[0] || (txEval.isZeroAddress ? "ZERO_ADDRESS_TARGET" : !txEval.firewall?.safe ? "GOLEM_FIREWALL_BLOCK" : "GUARDRAIL_BLOCKED_INTENT");
+    await recordThreatIntel(env, {
+      indicator: txEval.to,
+      indicatorType: "address",
+      threatType,
+      severity: txEval.calldataWarnings?.length ? "CRITICAL" : "HIGH",
+      sourceTool,
+    });
+  }
+}
+
+async function getThreatFeed(env, limit = 25) {
+  if (!env?.DB) return { totalIndicators: 0, indicators: [] };
+  await ensureDb(env.DB);
+  const total = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM threat_intel").first();
+  const rows = await env.DB.prepare(
+    "SELECT ts, indicator, indicator_type, threat_type, severity, source_tool, hits FROM threat_intel ORDER BY ts DESC LIMIT ?"
+  )
+    .bind(Math.min(Math.max(1, Number(limit) || 25), 100))
+    .all();
+  return {
+    totalIndicators: total?.cnt || 0,
+    indicators: rows?.results || [],
+  };
 }
 
 async function logGuardrailScan(env, request, mode, scan) {
@@ -331,6 +388,17 @@ const MCP_TOOLS = [
         calldata: { type: "string", description: "Optional hex calldata (alias: tx_data).", default: "0x" },
         intent: { type: "string", description: "Human/agent-readable transaction intent.", default: "" },
         txHash: { type: "string", description: "Optional Base txHash (>=0.005 USDC or 0.05 ORI to #18) for a NIST ML-DSA-65 Co-Sign Certificate." },
+      },
+    },
+  },
+  {
+    name: "ori_threat_feed",
+    description: "Real-time Global Agent Threat Intelligence Feed ('Agent Interpol'): returns verified malicious/blocked 0x addresses, scam agent origins, and calldata threat patterns recorded in D1. Free preview here; pass txHash or call POST /api/v1/x402/threat-feed ($0.001 USDC on Base eip155:8453 via PAYMENT-SIGNATURE) for a NIST ML-DSA-65 signed feed.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        limit: { type: "integer", description: "Max threat indicators to return (1-100).", default: 25 },
+        txHash: { type: "string", description: "Optional Base txHash (>=0.001 USDC or 0.01 ORI to #18) for a NIST ML-DSA-65 signed threat feed." },
       },
     },
   },
@@ -672,6 +740,7 @@ async function handleMcpRequest(request, env, ctx) {
       if (report.error) {
         return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32602, message: report.error } });
       }
+      ctx.waitUntil(captureThreatFromEval(env, "mcp:ori_agent_trust_check", { agentReport: report }));
       payload = { mode: "mcp-free", ...report, paidUpgradeHint: "Pass txHash or call POST /api/v1/x402/agent/trust-check ($0.001 USDC on Base via x402 PAYMENT-SIGNATURE) for a NIST ML-DSA-65 signed report.", x402InfoUrl: "/api/v1/x402/info", seal: "ORI-𓆃" };
       if (args?.txHash) {
         const txCheck = await verifyAndConsumeBaseTx(env, args.txHash, "/mcp:ori_agent_trust_check", "1000", "10000000000000000");
@@ -694,6 +763,7 @@ async function handleMcpRequest(request, env, ctx) {
       if (evalRes.error) {
         return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32602, message: evalRes.error } });
       }
+      ctx.waitUntil(captureThreatFromEval(env, "mcp:ori_guardian_cosign", { txEval: evalRes }));
       payload = { mode: "mcp-preview", ...evalRes, paidUpgradeHint: "Pass txHash or call POST /api/v1/x402/guardian/cosign ($0.005 USDC on Base via x402 PAYMENT-SIGNATURE) for a NIST ML-DSA-65 co-signature.", x402InfoUrl: "/api/v1/x402/info", seal: "ORI-𓆃" };
       if (args?.txHash) {
         const txCheck = await verifyAndConsumeBaseTx(env, args.txHash, "/mcp:ori_guardian_cosign", "5000", "50000000000000000");
@@ -716,6 +786,7 @@ async function handleMcpRequest(request, env, ctx) {
       if (fullRes.error) {
         return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32602, message: fullRes.error } });
       }
+      ctx.waitUntil(captureThreatFromEval(env, "mcp:ori_guardian_full_check", { agentReport: fullRes.erc8004, txEval: fullRes.txGuardian }));
       payload = {
         mode: "mcp-preview",
         ...fullRes,
@@ -732,6 +803,33 @@ async function handleMcpRequest(request, env, ctx) {
         payload = {
           mode: "mcp-x402-paid",
           ...fullRes,
+          attestationMessage: msg,
+          mlDsa65SignatureBase64: toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(msg), kp.secretKey)),
+          mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+          verifiedOnChain: true,
+          seal: "ORI-𓆃",
+        };
+      }
+    } else if (toolName === "ori_threat_feed") {
+      const feed = await getThreatFeed(env, args?.limit || 25);
+      payload = {
+        mode: "mcp-free",
+        service: "ORI Global Agent Threat Intelligence Feed",
+        ...feed,
+        paidUpgradeHint: "Pass txHash or call POST /api/v1/x402/threat-feed ($0.001 USDC on Base via x402 PAYMENT-SIGNATURE) for a NIST ML-DSA-65 signed feed.",
+        x402InfoUrl: "/api/v1/x402/info",
+        seal: "ORI-𓆃",
+      };
+      if (args?.txHash) {
+        const txCheck = await verifyAndConsumeBaseTx(env, args.txHash, "/mcp:ori_threat_feed", "1000", "10000000000000000");
+        if (!txCheck.ok) return jsonResponse({ jsonrpc: "2.0", id, error: { code: 402, message: txCheck.reason } });
+        const issuedAt = new Date().toISOString();
+        const msg = `ORI-THREATFEED-V1|${feed.totalIndicators}|${txCheck.txHash}|${issuedAt}`;
+        const kp = await getPqKeypair(env);
+        payload = {
+          mode: "mcp-x402-paid",
+          service: "ORI Global Agent Threat Intelligence Feed",
+          ...feed,
           attestationMessage: msg,
           mlDsa65SignatureBase64: toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(msg), kp.secretKey)),
           mlDsa65PublicKeyBase64: kp.publicKeyBase64,
@@ -1188,6 +1286,65 @@ export default {
       });
     }
 
+    if (pathname === "/api/v1/threat-feed" && request.method === "GET") {
+      const limit = Number(url.searchParams.get("limit") || 25);
+      const feed = await getThreatFeed(env, limit);
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+      return jsonResponse({
+        mode: "free-preview",
+        service: "ORI Global Agent Threat Intelligence Feed (D1)",
+        ...feed,
+        paidSignedEndpoint: "/api/v1/x402/threat-feed",
+        x402InfoUrl: "/api/v1/x402/info",
+        seal: "ORI-𓆃",
+      });
+    }
+
+    if (pathname === "/api/v1/x402/threat-feed") {
+      const auth = await authorizeX402Request(
+        request,
+        env,
+        ctx,
+        pathname,
+        `${url.origin}/api/v1/x402/threat-feed`,
+        "Real-Time Global Agent Threat Intelligence Feed + ML-DSA-65 Signed Snapshot",
+        "10000000000000000",
+        "1000"
+      );
+      if (!auth.ok) return auth.response;
+      const { txCheck } = auth;
+
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (_) {}
+      const feed = await getThreatFeed(env, body?.limit || 50);
+      const issuedAt = new Date().toISOString();
+      const receiptId = "feed_" + randomHex(8);
+      const attestationMessage = `ORI-THREATFEED-V1|${receiptId}|${feed.totalIndicators}|${txCheck.txHash}|${issuedAt}`;
+      const kp = await getPqKeypair(env);
+      const mlDsa65SignatureBase64 = toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(attestationMessage), kp.secretKey));
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+
+      const extraHeaders = txCheck.settlementHeader ? { "PAYMENT-RESPONSE": txCheck.settlementHeader } : {};
+      return jsonResponse(
+        {
+          receiptId,
+          service: "ORI Global Agent Threat Intelligence Feed (D1)",
+          ...feed,
+          attestationMessage,
+          mlDsa65SignatureBase64,
+          mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+          verifyEndpoint: "/api/v1/pq/verify",
+          verifiedOnChain: true,
+          paymentSettled: { network: "eip155:8453", payTo: PAY_TO, txHash: txCheck.txHash, asset: txCheck.paidAsset, amountRaw: txCheck.paidAmount },
+          seal: "ORI-𓆃",
+        },
+        200,
+        extraHeaders
+      );
+    }
+
     if (pathname === "/api/v1/x402/info") {
       ctx.waitUntil(logVisit(env, request, pathname, 200));
       return jsonResponse({
@@ -1274,6 +1431,13 @@ export default {
             description: "Post-Quantum A2A Payload Attestation & Verifiable Receipt (Vault #15)",
             priceUsdc: "0.005 USDC",
             priceOri: "0.05 $ORI-COUNCIL",
+          },
+          {
+            method: "POST",
+            path: "/api/v1/x402/threat-feed",
+            description: "Real-Time Global Agent Threat Intelligence Feed + ML-DSA-65 Signed Snapshot",
+            priceUsdc: "0.001 USDC",
+            priceOri: "0.01 $ORI-COUNCIL",
           },
           {
             method: "POST",

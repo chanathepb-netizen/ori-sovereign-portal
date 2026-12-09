@@ -448,6 +448,37 @@
           "402": { "description": "Payment Required (x402)" }
         }
       }
+    },
+    "/api/v1/x402/threat-feed": {
+      "post": {
+        "summary": "Real-Time Global Agent Threat Intelligence Feed (x402)",
+        "description": "Returns verified malicious 0x addresses, scam agent origins, and dangerous calldata threat indicators recorded in D1, signed with NIST FIPS 204 ML-DSA-65.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "limit": { "type": "integer", "default": 50 }
+                }
+              }
+            }
+          }
+        },
+        "x-payment-info": {
+          "protocols": ["x402"],
+          "pricingMode": "fixed",
+          "price": { "currency": "USDC", "amount": "0.001", "atomicAmount": "1000" },
+          "network": "eip155:8453",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
+        },
+        "responses": {
+          "200": { "description": "Threat Intelligence Feed + ML-DSA-65 signature" },
+          "402": { "description": "Payment Required (x402)" }
+        }
+      }
     }
   }
 }
