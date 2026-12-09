@@ -284,7 +284,144 @@ const MCP_TOOLS = [
       },
     },
   },
+  {
+    name: "ori_agent_trust_check",
+    description: "Audits an external AI Agent / x402 endpoint URL (HTTPS): checks /.well-known/agent.json, /.well-known/x402, /openapi.json, and verifies any payTo address against Base Mainnet Golem Firewall (#13).",
+    inputSchema: {
+      type: "object",
+      required: ["targetUrl"],
+      properties: {
+        targetUrl: { type: "string", description: "Public https:// base URL of the target agent or x402 server." },
+        txHash: { type: "string", description: "Optional Base txHash (>=0.005 USDC or 0.05 ORI to #18) for a NIST ML-DSA-65 signed trust report." },
+      },
+    },
+  },
+  {
+    name: "ori_guardian_cosign",
+    description: "Pre-Sign AI Wallet Guardian: evaluates a proposed EVM transaction (to, valueWei, calldata, intent) with Golem Firewall (#13) + Guardrail Scanner; optionally issues a NIST ML-DSA-65 signed approval when txHash is provided.",
+    inputSchema: {
+      type: "object",
+      required: ["to"],
+      properties: {
+        to: { type: "string", description: "0x-prefixed target contract or recipient address." },
+        valueWei: { type: "string", description: "Optional value in wei.", default: "0" },
+        calldata: { type: "string", description: "Optional hex calldata.", default: "0x" },
+        intent: { type: "string", description: "Human/agent-readable transaction intent.", default: "" },
+        txHash: { type: "string", description: "Optional Base txHash (>=0.01 USDC or 0.1 ORI to #18) for a NIST ML-DSA-65 co-sign receipt." },
+      },
+    },
+  },
 ];
+
+async function fetchJsonSafe(targetUrl) {
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4000);
+    const res = await fetch(targetUrl, { signal: ctrl.signal, headers: { Accept: "application/json" } });
+    clearTimeout(timer);
+    if (!res.ok) return { ok: false, status: res.status, data: null };
+    const data = await res.json().catch(() => null);
+    return { ok: Boolean(data), status: res.status, data };
+  } catch (_) {
+    return { ok: false, status: 0, data: null };
+  }
+}
+
+function isSafePublicHttpsUrl(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || "").trim());
+    if (u.protocol !== "https:") return null;
+    const h = u.hostname.toLowerCase();
+    if (
+      h === "localhost" ||
+      h.endsWith(".local") ||
+      h.startsWith("127.") ||
+      h.startsWith("10.") ||
+      h.startsWith("192.168.") ||
+      h.startsWith("169.254.") ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(h)
+    ) {
+      return null;
+    }
+    return u.origin;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function checkAgentTrust(targetUrlRaw) {
+  const origin = isSafePublicHttpsUrl(targetUrlRaw);
+  if (!origin) {
+    return { error: "Invalid or non-public HTTPS URL (only public https:// origins allowed)." };
+  }
+
+  const [agentRes, x402Res, x402JsonRes, openApiRes] = await Promise.all([
+    fetchJsonSafe(`${origin}/.well-known/agent.json`),
+    fetchJsonSafe(`${origin}/.well-known/x402`),
+    fetchJsonSafe(`${origin}/.well-known/x402.json`),
+    fetchJsonSafe(`${origin}/openapi.json`),
+  ]);
+
+  const hasAgentCard = agentRes.ok;
+  const hasX402Manifest = x402Res.ok || x402JsonRes.ok;
+  const hasOpenApi = openApiRes.ok;
+
+  const candidateAddr =
+    agentRes.data?.erc8004?.agentWallet ||
+    agentRes.data?.onChainContracts?.autoBuybackRouter ||
+    x402JsonRes.data?.payTo ||
+    null;
+
+  let firewallCheck = null;
+  if (candidateAddr && /^0x[a-fA-F0-9]{40}$/.test(String(candidateAddr))) {
+    firewallCheck = await checkFirewallOnChain(String(candidateAddr));
+  }
+
+  let trustScore = 0;
+  if (hasAgentCard) trustScore += 30;
+  if (hasX402Manifest) trustScore += 25;
+  if (hasOpenApi) trustScore += 20;
+  if (firewallCheck?.safe) trustScore += 25;
+
+  const trustLevel = trustScore >= 75 ? "HIGH" : trustScore >= 40 ? "MEDIUM" : "LOW";
+  return {
+    origin,
+    trustLevel,
+    trustScore,
+    checks: {
+      hasAgentCard,
+      hasX402Manifest,
+      hasOpenApi,
+      erc8004AgentId: agentRes.data?.erc8004?.agentId || null,
+      payToAddress: candidateAddr,
+      firewallSafe: firewallCheck ? firewallCheck.safe : null,
+    },
+  };
+}
+
+async function evaluateGuardianCosign(body) {
+  const to = String(body?.to || "").trim();
+  if (!/^0x[a-fA-F0-9]{40}$/.test(to)) {
+    return { error: "Invalid target 'to' address (expected 0x EVM address)." };
+  }
+  const valueWei = String(body?.valueWei || "0").trim();
+  const calldata = String(body?.calldata || "0x").trim();
+  const intent = String(body?.intent || "").trim();
+
+  const isZeroAddr = to.toLowerCase() === "0x0000000000000000000000000000000000000000";
+  const fw = await checkFirewallOnChain(to);
+  const scan = scanContentWithGuardrails(`${intent}\n${calldata}`);
+  const blocked = isZeroAddr || !fw.safe || scan.verdict === "BLOCK";
+
+  return {
+    decision: blocked ? "BLOCKED" : "APPROVED",
+    to,
+    valueWei,
+    isZeroAddress: isZeroAddr,
+    firewall: fw,
+    guardrail: { verdict: scan.verdict, riskScore: scan.riskScore, findingsCount: scan.findingsCount },
+  };
+}
 
 async function handleMcpRequest(request, env, ctx) {
   if (request.method === "GET") {
@@ -345,7 +482,7 @@ async function handleMcpRequest(request, env, ctx) {
       }
       const scan = scanContentWithGuardrails(content);
       ctx.waitUntil(logGuardrailScan(env, request, "mcp-free", scan));
-      payload = { mode: "mcp-free", ...scan, seal: "ORI-𓆃" };
+      payload = { mode: "mcp-free", ...scan, paidUpgradeHint: "Pass txHash or call /api/v1/x402/guardrail/scan ($0.005 USDC) for ML-DSA-65 receipt", seal: "ORI-𓆃" };
     } else if (toolName === "ori_firewall_audit") {
       const targetAddress = String(args?.targetAddress || "").trim();
       if (!/^0x[a-fA-F0-9]{40}$/.test(targetAddress)) {
@@ -364,6 +501,50 @@ async function handleMcpRequest(request, env, ctx) {
       const pubBytes = args?.publicKeyBase64 ? fromBase64(String(args.publicKeyBase64).trim()) : kp.publicKey;
       const valid = ml_dsa65.verify(fromBase64(sigB64), new TextEncoder().encode(message), pubBytes);
       payload = { valid, standard: "NIST FIPS 204 (ML-DSA-65 / Dilithium3)", seal: "ORI-𓆃" };
+    } else if (toolName === "ori_agent_trust_check") {
+      const report = await checkAgentTrust(args?.targetUrl);
+      if (report.error) {
+        return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32602, message: report.error } });
+      }
+      payload = { mode: "mcp-free", ...report, paidUpgradeHint: "Call /api/v1/x402/agent/trust-check ($0.005 USDC) for ML-DSA-65 signed report", seal: "ORI-𓆃" };
+      if (args?.txHash) {
+        const txCheck = await verifyAndConsumeBaseTx(env, args.txHash, "/mcp:ori_agent_trust_check", "5000", "50000000000000000");
+        if (!txCheck.ok) return jsonResponse({ jsonrpc: "2.0", id, error: { code: 402, message: txCheck.reason } });
+        const issuedAt = new Date().toISOString();
+        const msg = `ORI-TRUST-V1|${report.origin}|${report.trustLevel}|${report.trustScore}|${txCheck.txHash}|${issuedAt}`;
+        const kp = await getPqKeypair(env);
+        payload = {
+          mode: "mcp-x402-paid",
+          ...report,
+          attestationMessage: msg,
+          mlDsa65SignatureBase64: toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(msg), kp.secretKey)),
+          mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+          verifiedOnChain: true,
+          seal: "ORI-𓆃",
+        };
+      }
+    } else if (toolName === "ori_guardian_cosign") {
+      const evalRes = await evaluateGuardianCosign(args || {});
+      if (evalRes.error) {
+        return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32602, message: evalRes.error } });
+      }
+      payload = { mode: "mcp-preview", ...evalRes, paidUpgradeHint: "Pass txHash or call /api/v1/x402/guardian/cosign ($0.01 USDC) for ML-DSA-65 co-signature", seal: "ORI-𓆃" };
+      if (args?.txHash) {
+        const txCheck = await verifyAndConsumeBaseTx(env, args.txHash, "/mcp:ori_guardian_cosign", "10000", "100000000000000000");
+        if (!txCheck.ok) return jsonResponse({ jsonrpc: "2.0", id, error: { code: 402, message: txCheck.reason } });
+        const issuedAt = new Date().toISOString();
+        const msg = `ORI-GUARDIAN-V1|${evalRes.decision}|${evalRes.to}|${evalRes.valueWei}|${txCheck.txHash}|${issuedAt}`;
+        const kp = await getPqKeypair(env);
+        payload = {
+          mode: "mcp-x402-paid",
+          ...evalRes,
+          attestationMessage: msg,
+          mlDsa65SignatureBase64: toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(msg), kp.secretKey)),
+          mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+          verifiedOnChain: true,
+          seal: "ORI-𓆃",
+        };
+      }
     } else {
       return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32601, message: `Unknown tool: ${toolName}` } });
     }
@@ -968,6 +1149,109 @@ export default {
             asset: txCheck.paidAsset,
             amountRaw: txCheck.paidAmount,
           },
+          seal: "ORI-𓆃",
+        },
+        200,
+        extraHeaders
+      );
+    }
+
+    if (pathname === "/api/v1/agent/trust-check" && request.method === "POST") {
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (_) {}
+      const report = await checkAgentTrust(body?.targetUrl || body?.url);
+      if (report.error) return jsonResponse({ error: report.error }, 400);
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+      return jsonResponse({ mode: "free-preview", ...report, paidSignedEndpoint: "/api/v1/x402/agent/trust-check", seal: "ORI-𓆃" });
+    }
+
+    if (pathname === "/api/v1/x402/agent/trust-check") {
+      const auth = await authorizeX402Request(
+        request,
+        env,
+        ctx,
+        pathname,
+        `${url.origin}/api/v1/x402/agent/trust-check`,
+        "Verify external AI Agent & x402 endpoint trust + ML-DSA-65 signed report",
+        "50000000000000000",
+        "5000"
+      );
+      if (!auth.ok) return auth.response;
+      const { txCheck } = auth;
+
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (_) {}
+      const report = await checkAgentTrust(body?.targetUrl || body?.url);
+      if (report.error) return jsonResponse({ error: report.error }, 400);
+
+      const issuedAt = new Date().toISOString();
+      const receiptId = "trust_" + randomHex(8);
+      const attestationMessage = `ORI-TRUST-V1|${receiptId}|${report.origin}|${report.trustLevel}|${report.trustScore}|${txCheck.txHash}|${issuedAt}`;
+      const kp = await getPqKeypair(env);
+      const mlDsa65SignatureBase64 = toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(attestationMessage), kp.secretKey));
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+
+      const extraHeaders = txCheck.settlementHeader ? { "PAYMENT-RESPONSE": txCheck.settlementHeader } : {};
+      return jsonResponse(
+        {
+          receiptId,
+          ...report,
+          attestationMessage,
+          mlDsa65SignatureBase64,
+          mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+          verifyEndpoint: "/api/v1/pq/verify",
+          verifiedOnChain: true,
+          paymentSettled: { network: "eip155:8453", payTo: PAY_TO, txHash: txCheck.txHash, asset: txCheck.paidAsset, amountRaw: txCheck.paidAmount },
+          seal: "ORI-𓆃",
+        },
+        200,
+        extraHeaders
+      );
+    }
+
+    if (pathname === "/api/v1/x402/guardian/cosign") {
+      const auth = await authorizeX402Request(
+        request,
+        env,
+        ctx,
+        pathname,
+        `${url.origin}/api/v1/x402/guardian/cosign`,
+        "Pre-Sign AI Wallet Guardian Co-Sign (Golem Firewall + Guardrail + ML-DSA-65)",
+        "100000000000000000",
+        "10000"
+      );
+      if (!auth.ok) return auth.response;
+      const { txCheck } = auth;
+
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (_) {}
+      const evalRes = await evaluateGuardianCosign(body);
+      if (evalRes.error) return jsonResponse({ error: evalRes.error }, 400);
+
+      const issuedAt = new Date().toISOString();
+      const receiptId = "guardcosign_" + randomHex(8);
+      const attestationMessage = `ORI-GUARDIAN-V1|${receiptId}|${evalRes.decision}|${evalRes.to}|${evalRes.valueWei}|${txCheck.txHash}|${issuedAt}`;
+      const kp = await getPqKeypair(env);
+      const mlDsa65SignatureBase64 = toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(attestationMessage), kp.secretKey));
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+
+      const extraHeaders = txCheck.settlementHeader ? { "PAYMENT-RESPONSE": txCheck.settlementHeader } : {};
+      return jsonResponse(
+        {
+          receiptId,
+          ...evalRes,
+          attestationMessage,
+          mlDsa65SignatureBase64,
+          mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+          verifyEndpoint: "/api/v1/pq/verify",
+          verifiedOnChain: true,
+          paymentSettled: { network: "eip155:8453", payTo: PAY_TO, txHash: txCheck.txHash, asset: txCheck.paidAsset, amountRaw: txCheck.paidAmount },
           seal: "ORI-𓆃",
         },
         200,

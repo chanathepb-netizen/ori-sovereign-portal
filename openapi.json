@@ -52,6 +52,13 @@
         "responses": { "200": { "description": "Scan verdict" } }
       }
     },
+    "/api/v1/agent/trust-check": {
+      "post": {
+        "summary": "Free quick trust check of an external AI Agent HTTPS URL (agent.json, x402, openapi, firewall)",
+        "security": [],
+        "responses": { "200": { "description": "Trust report" } }
+      }
+    },
     "/api/v1/x402/firewall/audit": {
       "post": {
         "summary": "Audit an EVM address via Golem Autoimmune Firewall (x402 paid)",
@@ -302,6 +309,99 @@
                     "redactedText": { "type": "string" },
                     "mlDsa65SignatureBase64": { "type": "string" },
                     "seal": { "type": "string" }
+                  }
+                }
+              }
+            }
+          },
+          "402": { "description": "Payment Required (x402)" }
+        }
+      }
+    },
+    "/api/v1/x402/agent/trust-check": {
+      "post": {
+        "summary": "Verify external AI Agent & x402 endpoint trust + ML-DSA-65 signed report (x402 paid)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["targetUrl"],
+                "properties": {
+                  "targetUrl": { "type": "string", "example": "https://ori-sovereign-portal.chanathep-b.workers.dev" }
+                }
+              }
+            }
+          }
+        },
+        "x-payment-info": {
+          "protocols": ["x402"],
+          "pricingMode": "fixed",
+          "price": { "currency": "USDC", "amount": "0.005", "atomicAmount": "5000" },
+          "network": "eip155:8453",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
+        },
+        "responses": {
+          "200": {
+            "description": "Trust report and ML-DSA-65 receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "receiptId": { "type": "string" },
+                    "trustLevel": { "type": "string" },
+                    "trustScore": { "type": "integer" },
+                    "mlDsa65SignatureBase64": { "type": "string" }
+                  }
+                }
+              }
+            }
+          },
+          "402": { "description": "Payment Required (x402)" }
+        }
+      }
+    },
+    "/api/v1/x402/guardian/cosign": {
+      "post": {
+        "summary": "Pre-Sign AI Wallet Guardian Co-Sign (Golem Firewall + Guardrail + ML-DSA-65) (x402 paid)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["to"],
+                "properties": {
+                  "to": { "type": "string", "example": "0x140A34794519C9dD52538345c1A6BC4779dd38C5" },
+                  "valueWei": { "type": "string", "default": "0" },
+                  "intent": { "type": "string", "default": "Safe transfer" }
+                }
+              }
+            }
+          }
+        },
+        "x-payment-info": {
+          "protocols": ["x402"],
+          "pricingMode": "fixed",
+          "price": { "currency": "USDC", "amount": "0.01", "atomicAmount": "10000" },
+          "network": "eip155:8453",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
+        },
+        "responses": {
+          "200": {
+            "description": "Guardian decision and ML-DSA-65 co-signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "receiptId": { "type": "string" },
+                    "decision": { "type": "string", "enum": ["APPROVED", "BLOCKED"] },
+                    "mlDsa65SignatureBase64": { "type": "string" }
                   }
                 }
               }

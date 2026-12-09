@@ -9,6 +9,8 @@
     "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/firewall/audit",
     "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/depin/quote",
     "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/pq/attest",
-    "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/guardrail/scan"
+    "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/guardrail/scan",
+    "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/agent/trust-check",
+    "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/guardian/cosign"
   ]
 }

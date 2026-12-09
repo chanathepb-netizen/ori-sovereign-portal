@@ -1,5 +1,6 @@
 api/
 scripts/
+bin/
 src/
 package.json
 package-lock.json
