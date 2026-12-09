@@ -314,8 +314,14 @@ const MCP_TOOLS = [
   },
 ];
 
-async function fetchJsonSafe(targetUrl) {
+async function fetchJsonSafe(targetUrl, env = null, selfOrigin = null) {
   try {
+    if (selfOrigin && env?.ASSETS && targetUrl.startsWith(selfOrigin + "/")) {
+      const res = await env.ASSETS.fetch(new Request(targetUrl, { headers: { Accept: "application/json" } }));
+      if (!res.ok) return { ok: false, status: res.status, data: null };
+      const data = await res.json().catch(() => null);
+      return { ok: Boolean(data), status: res.status, data };
+    }
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 4000);
     const res = await fetch(targetUrl, { signal: ctrl.signal, headers: { Accept: "application/json" } });
@@ -370,7 +376,7 @@ async function resolveErc8004AgentUri(agentIdRaw) {
   }
 }
 
-async function checkAgentTrust(inputRaw) {
+async function checkAgentTrust(inputRaw, env = null, selfOrigin = null) {
   const params = typeof inputRaw === "string" ? { targetUrl: inputRaw } : inputRaw || {};
   let origin = params.targetUrl ? isSafePublicHttpsUrl(params.targetUrl) : null;
   let resolvedAgentUri = null;
@@ -397,10 +403,10 @@ async function checkAgentTrust(inputRaw) {
 
   if (origin) {
     [agentRes, x402Res, x402JsonRes, openApiRes] = await Promise.all([
-      fetchJsonSafe(`${origin}/.well-known/agent.json`),
-      fetchJsonSafe(`${origin}/.well-known/x402`),
-      fetchJsonSafe(`${origin}/.well-known/x402.json`),
-      fetchJsonSafe(`${origin}/openapi.json`),
+      fetchJsonSafe(`${origin}/.well-known/agent.json`, env, selfOrigin),
+      fetchJsonSafe(`${origin}/.well-known/x402`, env, selfOrigin),
+      fetchJsonSafe(`${origin}/.well-known/x402.json`, env, selfOrigin),
+      fetchJsonSafe(`${origin}/openapi.json`, env, selfOrigin),
     ]);
   }
 
@@ -567,7 +573,7 @@ async function handleMcpRequest(request, env, ctx) {
       const valid = ml_dsa65.verify(fromBase64(sigB64), new TextEncoder().encode(message), pubBytes);
       payload = { valid, standard: "NIST FIPS 204 (ML-DSA-65 / Dilithium3)", seal: "ORI-𓆃" };
     } else if (toolName === "ori_agent_trust_check") {
-      const report = await checkAgentTrust({ targetUrl: args?.targetUrl, address: args?.address, erc8004Id: args?.erc8004Id });
+      const report = await checkAgentTrust({ targetUrl: args?.targetUrl, address: args?.address, erc8004Id: args?.erc8004Id }, env, new URL(request.url).origin);
       if (report.error) {
         return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32602, message: report.error } });
       }
@@ -1238,7 +1244,7 @@ export default {
       try {
         body = await request.json();
       } catch (_) {}
-      const report = await checkAgentTrust({ targetUrl: body?.targetUrl || body?.url, address: body?.address, erc8004Id: body?.erc8004Id });
+      const report = await checkAgentTrust({ targetUrl: body?.targetUrl || body?.url, address: body?.address, erc8004Id: body?.erc8004Id }, env, url.origin);
       if (report.error) return jsonResponse({ error: report.error }, 400);
       ctx.waitUntil(logVisit(env, request, pathname, 200));
       return jsonResponse({ mode: "free-preview", ...report, paidSignedEndpoint: "/api/v1/x402/agent/trust-check", seal: "ORI-𓆃" });
@@ -1262,7 +1268,7 @@ export default {
       try {
         body = await request.json();
       } catch (_) {}
-      const report = await checkAgentTrust({ targetUrl: body?.targetUrl || body?.url, address: body?.address, erc8004Id: body?.erc8004Id });
+      const report = await checkAgentTrust({ targetUrl: body?.targetUrl || body?.url, address: body?.address, erc8004Id: body?.erc8004Id }, env, url.origin);
       if (report.error) return jsonResponse({ error: report.error }, 400);
 
       const issuedAt = new Date().toISOString();
