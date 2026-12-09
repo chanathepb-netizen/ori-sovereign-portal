@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ORI Sovereign Garden | Live Threat &amp; x402 Telemetry Dashboard</title>
+  <link rel="icon" type="image/png" href="/ori-logo-32.png" />
+  <style>
+    :root { --bg:#0b0f19; --card:#131a2a; --border:#25314d; --text:#e8eefc; --muted:#93a4c8; --blue:#60a5fa; --green:#4ade80; --gold:#fbbf24; --red:#f87171; --purple:#c084fc; }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--text); line-height:1.6; padding:28px 18px; }
+    .wrap { max-width:1040px; margin:0 auto; }
+    header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:14px; margin-bottom:24px; border-bottom:1px solid var(--border); padding-bottom:16px; }
+    .brand { display:flex; align-items:center; gap:12px; }
+    .brand img { width:44px; height:44px; border-radius:10px; }
+    h1 { font-size:1.35rem; }
+    .sub { color:var(--muted); font-size:.9rem; }
+    .pill { background:#102a1d; color:var(--green); border:1px solid #1f5136; padding:6px 12px; border-radius:999px; font-size:.8rem; font-weight:600; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:14px; margin-bottom:24px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:16px; }
+    .label { color:var(--muted); font-size:.82rem; margin-bottom:4px; }
+    .val { font-size:1.45rem; font-weight:700; }
+    .section { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:18px; margin-bottom:20px; }
+    .section h2 { font-size:1.05rem; margin-bottom:12px; display:flex; align-items:center; justify-content:space-between; }
+    table { width:100%; border-collapse:collapse; font-size:.88rem; }
+    th, td { text-align:left; padding:10px 8px; border-bottom:1px solid var(--border); word-break:break-all; }
+    th { color:var(--muted); font-weight:600; }
+    .badge { display:inline-block; padding:2px 8px; border-radius:6px; font-size:.75rem; font-weight:700; }
+    .CRITICAL { background:#3b1219; color:var(--red); border:1px solid #7f1d1d; }
+    .HIGH { background:#3b2712; color:var(--gold); border:1px solid #78350f; }
+    a { color:var(--blue); text-decoration:none; }
+    a:hover { text-decoration:underline; }
+    .btn { display:inline-block; background:#1e293b; color:var(--text); border:1px solid var(--border); padding:8px 14px; border-radius:8px; font-size:.85rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <img src="/ori-logo.png" alt="ORI Logo" />
+        <div>
+          <h1>🦌 ORI Sovereign Garden — Live Threat &amp; x402 Dashboard</h1>
+          <div class="sub">Cloudflare D1 Edge Telemetry + Firebase Hosting Mirror (<code>ori-sovereign-garden-ac954</code>)</div>
+        </div>
+      </div>
+      <div style="display:flex; gap:10px; align-items:center;">
+        <span class="pill" id="sync-status">● LIVE EDGE SYNC</span>
+        <a class="btn" href="/">← Portal Home</a>
+      </div>
+    </header>
+
+    <div class="grid">
+      <div class="card">
+        <div class="label">Verified x402 Paid Receipts</div>
+        <div class="val" id="paid-count" style="color:var(--green);">—</div>
+      </div>
+      <div class="card">
+        <div class="label">Total Edge Requests (D1)</div>
+        <div class="val" id="total-req" style="color:var(--blue);">—</div>
+      </div>
+      <div class="card">
+        <div class="label">Threat Indicators Recorded</div>
+        <div class="val" id="threat-count" style="color:var(--red);">—</div>
+      </div>
+      <div class="card">
+        <div class="label">ERC-8004 Trust Score</div>
+        <div class="val" style="color:var(--purple);">100 / 100</div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>
+        <span>🛡️ Global Agent Threat Intelligence Feed ("Agent Interpol")</span>
+        <a href="https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/threat-feed" target="_blank" style="font-size:.82rem;">JSON API ↗</a>
+      </h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Severity</th>
+            <th>Threat Type</th>
+            <th>Indicator (Address / Origin)</th>
+            <th>Source</th>
+            <th>Hits</th>
+            <th>Last Seen (UTC)</th>
+          </tr>
+        </thead>
+        <tbody id="threat-rows">
+          <tr><td colspan="6" style="color:var(--muted);">Loading live threat feed...</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="section">
+      <h2><span>🧾 First Settled On-Chain Proof (Base Mainnet USDC)</span></h2>
+      <p style="font-size:.9rem; color:var(--muted);">
+        TxHash: <a href="https://basescan.org/tx/0xf98033456e11ec4bc20c91752eb4be367717f1ea04f4dd73dffc5ed0bcf811b7" target="_blank">0xf98033456e11ec4bc20c91752eb4be367717f1ea04f4dd73dffc5ed0bcf811b7 ↗</a>
+        • Receipt: <code>trust_1073130ad54c213a</code> (NIST FIPS 204 ML-DSA-65)
+      </p>
+    </div>
+  </div>
+
+  <script>
+    const EDGE_BASE = "https://ori-sovereign-portal.chanathep-b.workers.dev";
+
+    async function refreshEdge() {
+      try {
+        const [summaryRes, feedRes] = await Promise.all([
+          fetch(`${EDGE_BASE}/api/v1/telemetry/summary`),
+          fetch(`${EDGE_BASE}/api/v1/threat-feed?limit=25`)
+        ]);
+        const summary = await summaryRes.json();
+        const feed = await feedRes.json();
+
+        document.getElementById("paid-count").textContent = summary.verifiedPaidReceipts ?? 0;
+        document.getElementById("total-req").textContent = summary.totalLoggedRequests ?? 0;
+        document.getElementById("threat-count").textContent = feed.totalIndicators ?? 0;
+
+        const tbody = document.getElementById("threat-rows");
+        const items = feed.indicators || [];
+        if (!items.length) {
+          tbody.innerHTML = '<tr><td colspan="6" style="color:var(--muted);">No threat indicators recorded yet.</td></tr>';
+        } else {
+          tbody.innerHTML = items.map((row) => `
+            <tr>
+              <td><span class="badge ${row.severity === "CRITICAL" ? "CRITICAL" : "HIGH"}">${row.severity}</span></td>
+              <td><code>${row.threat_type}</code></td>
+              <td><code>${row.indicator}</code></td>
+              <td>${row.source_tool}</td>
+              <td>${row.hits}</td>
+              <td>${row.ts}</td>
+            </tr>
+          `).join("");
+        }
+      } catch (err) {
+        document.getElementById("sync-status").textContent = "● RETRYING";
+      }
+    }
+
+    refreshEdge();
+    setInterval(refreshEdge, 15000);
+  </script>
+</body>
+</html>

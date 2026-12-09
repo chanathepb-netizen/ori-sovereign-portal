@@ -1,0 +1,115 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Project: ori-sovereign-garden-ac954
+//
+// Collection: threat_intel/{docId}
+//   Public read-only threat intelligence & telemetry feed for the
+//   Realtime Threat & Telemetry Dashboard. Written exclusively by
+//   trusted backend / Firebase Admin SDK (bypasses rules).
+//   Fields: managed server-side; all client writes are denied.
+//
+// Collection: public_stats/{docId}
+//   Public read-only aggregate telemetry counters and dashboard
+//   statistics. Written exclusively by trusted backend / Admin SDK.
+//   Fields: managed server-side; all client writes are denied.
+//
+// Collection: user_watchlists/{uid}/items/{itemId}
+//   Authenticated user-scoped watchlist items for human dashboard users.
+//   Document ID: itemId (client or auto-generated)
+//   Fields:
+//     - target: string (required, 1..200 chars) - watched indicator/target
+//     - label: string (required, 1..100 chars) - human-readable label
+//     - createdAt: timestamp (required, immutable on update) - creation time
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the resource path
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Validate that the document contains only the allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate that all required fields exist
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate string type and length bounds
+    function validStringLength(field, minLen, maxLen) {
+      return request.resource.data[field] is string &&
+        request.resource.data[field].size() >= minLen &&
+        request.resource.data[field].size() <= maxLen;
+    }
+
+    // Validate that immutable fields have not changed on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    // Validate watchlist item schema, types, and size bounds
+    function isValidWatchlistItem(data) {
+      return hasOnlyAllowedFields(['target', 'label', 'createdAt']) &&
+        hasRequiredFields(['target', 'label', 'createdAt']) &&
+        validStringLength('target', 1, 200) &&
+        validStringLength('label', 1, 100) &&
+        data.createdAt is timestamp;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Public read-only threat intelligence feed (Admin SDK writes only)
+    match /threat_intel/{docId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Public read-only aggregate telemetry stats (Admin SDK writes only)
+    match /public_stats/{docId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Strictly scoped per-user watchlist items
+    match /user_watchlists/{uid}/items/{itemId} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid) && isValidWatchlistItem(request.resource.data);
+      allow update: if isOwner(uid) &&
+        isValidWatchlistItem(request.resource.data) &&
+        areImmutableFieldsUnchanged(['createdAt']);
+      allow delete: if isOwner(uid);
+    }
+
+    // ===============================================================
+    // Default Deny-All Fallback
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
