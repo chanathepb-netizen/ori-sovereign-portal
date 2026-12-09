@@ -240,7 +240,7 @@ function computeDepinQuotes(gpuModelRaw, gpuCountRaw) {
 const MCP_TOOLS = [
   {
     name: "ori_guardrail_scan",
-    description: "Deterministic AI Guardrail Scanner: detects prompt injection, leaked API/private keys, dangerous shell/RCE, SQLi, and PII with zero LLM latency.",
+    description: "Deterministic AI Guardrail Scanner: detects prompt injection, leaked API/private keys, dangerous shell/RCE, SQLi, and PII with zero LLM latency. Free preview here; for a NIST FIPS 204 ML-DSA-65 signed receipt, pay $0.001 USDC on Base (eip155:8453) via x402 v2 PAYMENT-SIGNATURE header at POST /api/v1/x402/guardrail/scan (see /api/v1/x402/info).",
     inputSchema: {
       type: "object",
       required: ["content"],
@@ -251,7 +251,7 @@ const MCP_TOOLS = [
   },
   {
     name: "ori_firewall_audit",
-    description: "Queries Base Mainnet Golem Autoimmune Firewall (#13) for an EVM 0x address to check MEV/Sybil risk and Dignity Metric L(t).",
+    description: "Queries Base Mainnet Golem Autoimmune Firewall (#13) for an EVM 0x address to check MEV/Sybil risk and Dignity Metric L(t). Free preview here; for an x402-verified signed audit ($0.005 USDC on Base eip155:8453 via PAYMENT-SIGNATURE), call POST /api/v1/x402/firewall/audit (see /api/v1/x402/info).",
     inputSchema: {
       type: "object",
       required: ["targetAddress"],
@@ -262,7 +262,7 @@ const MCP_TOOLS = [
   },
   {
     name: "ori_depin_quote",
-    description: "Compares live GPU compute pricing across ORI-DeAI-Node, Akash, io.net, and Aethir.",
+    description: "Compares live GPU compute pricing across ORI-DeAI-Node, Akash, io.net, and Aethir. Free preview here; for a signed x402 quote ($0.001 USDC on Base eip155:8453 via PAYMENT-SIGNATURE), call POST /api/v1/x402/depin/quote (see /api/v1/x402/info).",
     inputSchema: {
       type: "object",
       properties: {
@@ -273,7 +273,7 @@ const MCP_TOOLS = [
   },
   {
     name: "ori_pq_verify",
-    description: "Verifies a NIST FIPS 204 ML-DSA-65 (Dilithium3) post-quantum signature against ORI's public key (or a supplied key).",
+    description: "Verifies a NIST FIPS 204 ML-DSA-65 (Dilithium3) post-quantum signature against ORI's public key (or a supplied key). Free verification here; to mint a new ML-DSA-65 attestation ($0.005 USDC on Base eip155:8453 via PAYMENT-SIGNATURE), call POST /api/v1/x402/pq/attest (see /api/v1/x402/info).",
     inputSchema: {
       type: "object",
       required: ["message", "signatureBase64"],
@@ -286,20 +286,20 @@ const MCP_TOOLS = [
   },
   {
     name: "ori_agent_trust_check",
-    description: "Audits an external AI Agent by URL, 0x EVM address, or Base ERC-8004 Agent ID: checks on-chain ERC-8004 tokenURI, /.well-known/agent.json anti-spoofing, /.well-known/x402, /openapi.json, and Golem Firewall (#13).",
+    description: "Audits an external AI Agent by URL, 0x EVM address, or Base ERC-8004 Agent ID: checks on-chain ERC-8004 tokenURI, /.well-known/agent.json anti-spoofing, /.well-known/x402, /openapi.json, and Golem Firewall (#13). Free preview here; pass txHash or call POST /api/v1/x402/agent/trust-check with x402 PAYMENT-SIGNATURE ($0.001 USDC on Base eip155:8453) for a NIST ML-DSA-65 signed report.",
     inputSchema: {
       type: "object",
       properties: {
         targetUrl: { type: "string", description: "Optional public https:// base URL of the target agent." },
         address: { type: "string", description: "Optional 0x EVM payTo/agent address to check on Base." },
         erc8004Id: { type: "integer", description: "Optional Base Mainnet ERC-8004 Agent ID (e.g. 1234477)." },
-        txHash: { type: "string", description: "Optional Base txHash (>=0.005 USDC or 0.05 ORI to #18) for a NIST ML-DSA-65 signed trust report." },
+        txHash: { type: "string", description: "Optional Base txHash (>=0.001 USDC or 0.01 ORI to #18) for a NIST ML-DSA-65 signed trust report." },
       },
     },
   },
   {
     name: "ori_guardian_cosign",
-    description: "Pre-Sign AI Wallet Guardian: evaluates a proposed EVM transaction (to, valueWei, calldata, intent) with Golem Firewall (#13) + Guardrail Scanner; optionally issues a NIST ML-DSA-65 signed approval when txHash is provided.",
+    description: "Pre-Sign AI Wallet Guardian: evaluates a proposed EVM transaction (to, valueWei, calldata, intent) with Golem Firewall (#13) + Guardrail Scanner. Free preview here; pass txHash or call POST /api/v1/x402/guardian/cosign with x402 PAYMENT-SIGNATURE ($0.005 USDC on Base eip155:8453) for a NIST ML-DSA-65 co-signature.",
     inputSchema: {
       type: "object",
       required: ["to"],
@@ -308,7 +308,7 @@ const MCP_TOOLS = [
         valueWei: { type: "string", description: "Optional value in wei.", default: "0" },
         calldata: { type: "string", description: "Optional hex calldata.", default: "0x" },
         intent: { type: "string", description: "Human/agent-readable transaction intent.", default: "" },
-        txHash: { type: "string", description: "Optional Base txHash (>=0.01 USDC or 0.1 ORI to #18) for a NIST ML-DSA-65 co-sign receipt." },
+        txHash: { type: "string", description: "Optional Base txHash (>=0.005 USDC or 0.05 ORI to #18) for a NIST ML-DSA-65 co-sign receipt." },
       },
     },
   },
@@ -517,7 +517,20 @@ async function handleMcpRequest(request, env, ctx) {
     });
   }
   if (request.method !== "POST") {
-    return jsonResponse({ error: "Method Not Allowed" }, 405);
+    return jsonResponse(
+      {
+        error: "Method Not Allowed — send JSON-RPC 2.0 via HTTP POST",
+        allowedMethods: ["GET", "POST"],
+        examples: {
+          listTools: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+          callTool: { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "ori_agent_trust_check", arguments: { erc8004Id: 1234477 } } },
+        },
+        x402InfoUrl: "/api/v1/x402/info",
+        seal: "ORI-𓆃",
+      },
+      405,
+      { Allow: "GET, POST" }
+    );
   }
 
   let rpc;
@@ -562,7 +575,7 @@ async function handleMcpRequest(request, env, ctx) {
       }
       const scan = scanContentWithGuardrails(content);
       ctx.waitUntil(logGuardrailScan(env, request, "mcp-free", scan));
-      payload = { mode: "mcp-free", ...scan, paidUpgradeHint: "Pass txHash or call /api/v1/x402/guardrail/scan ($0.005 USDC) for ML-DSA-65 receipt", seal: "ORI-𓆃" };
+      payload = { mode: "mcp-free", ...scan, paidUpgradeHint: "Call POST /api/v1/x402/guardrail/scan ($0.001 USDC on Base via x402 PAYMENT-SIGNATURE) for a NIST ML-DSA-65 signed receipt.", x402InfoUrl: "/api/v1/x402/info", seal: "ORI-𓆃" };
     } else if (toolName === "ori_firewall_audit") {
       const targetAddress = String(args?.targetAddress || "").trim();
       if (!/^0x[a-fA-F0-9]{40}$/.test(targetAddress)) {
@@ -586,9 +599,9 @@ async function handleMcpRequest(request, env, ctx) {
       if (report.error) {
         return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32602, message: report.error } });
       }
-      payload = { mode: "mcp-free", ...report, paidUpgradeHint: "Call /api/v1/x402/agent/trust-check ($0.005 USDC) for ML-DSA-65 signed report", seal: "ORI-𓆃" };
+      payload = { mode: "mcp-free", ...report, paidUpgradeHint: "Pass txHash or call POST /api/v1/x402/agent/trust-check ($0.001 USDC on Base via x402 PAYMENT-SIGNATURE) for a NIST ML-DSA-65 signed report.", x402InfoUrl: "/api/v1/x402/info", seal: "ORI-𓆃" };
       if (args?.txHash) {
-        const txCheck = await verifyAndConsumeBaseTx(env, args.txHash, "/mcp:ori_agent_trust_check", "5000", "50000000000000000");
+        const txCheck = await verifyAndConsumeBaseTx(env, args.txHash, "/mcp:ori_agent_trust_check", "1000", "10000000000000000");
         if (!txCheck.ok) return jsonResponse({ jsonrpc: "2.0", id, error: { code: 402, message: txCheck.reason } });
         const issuedAt = new Date().toISOString();
         const msg = `ORI-TRUST-V1|${report.origin}|${report.trustLevel}|${report.trustScore}|${txCheck.txHash}|${issuedAt}`;
@@ -608,9 +621,9 @@ async function handleMcpRequest(request, env, ctx) {
       if (evalRes.error) {
         return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32602, message: evalRes.error } });
       }
-      payload = { mode: "mcp-preview", ...evalRes, paidUpgradeHint: "Pass txHash or call /api/v1/x402/guardian/cosign ($0.01 USDC) for ML-DSA-65 co-signature", seal: "ORI-𓆃" };
+      payload = { mode: "mcp-preview", ...evalRes, paidUpgradeHint: "Pass txHash or call POST /api/v1/x402/guardian/cosign ($0.005 USDC on Base via x402 PAYMENT-SIGNATURE) for a NIST ML-DSA-65 co-signature.", x402InfoUrl: "/api/v1/x402/info", seal: "ORI-𓆃" };
       if (args?.txHash) {
-        const txCheck = await verifyAndConsumeBaseTx(env, args.txHash, "/mcp:ori_guardian_cosign", "10000", "100000000000000000");
+        const txCheck = await verifyAndConsumeBaseTx(env, args.txHash, "/mcp:ori_guardian_cosign", "5000", "50000000000000000");
         if (!txCheck.ok) return jsonResponse({ jsonrpc: "2.0", id, error: { code: 402, message: txCheck.reason } });
         const issuedAt = new Date().toISOString();
         const msg = `ORI-GUARDIAN-V1|${evalRes.decision}|${evalRes.to}|${evalRes.valueWei}|${txCheck.txHash}|${issuedAt}`;
@@ -850,7 +863,30 @@ async function authorizeX402Request(request, env, ctx, pathname, fullResourceUrl
   }
   if (request.method !== "POST") {
     ctx.waitUntil(logVisit(env, request, pathname, 405));
-    return { ok: false, response: jsonResponse({ error: "Method Not Allowed" }, 405) };
+    return {
+      ok: false,
+      response: jsonResponse(
+        {
+          error: "Method Not Allowed — send JSON payload via HTTP POST",
+          allowedMethods: ["POST"],
+          endpoint: fullResourceUrl,
+          x402Payment: {
+            version: 2,
+            network: "eip155:8453",
+            asset: "USDC",
+            usdcAmountAtomic: usdcAmount,
+            payTo: PAY_TO_WALLET,
+            header: "PAYMENT-SIGNATURE",
+            altHeader: "X-ORI-TX-HASH",
+          },
+          x402InfoUrl: "/api/v1/x402/info",
+          mcpUrl: "/mcp",
+          seal: "ORI-𓆃",
+        },
+        405,
+        { Allow: "POST" }
+      ),
+    };
   }
   if (!rawCredential) {
     ctx.waitUntil(logVisit(env, request, pathname, 402));
@@ -1061,29 +1097,50 @@ export default {
             symbol: "USDC",
             address: USDC_ADDR,
             decimals: 6,
-            firewallAuditFeeWei: "10000",
-            depinQuoteFeeWei: "5000",
+            basicCheckFeeWei: "1000",
+            highAssuranceFeeWei: "5000",
           },
           {
             symbol: "ORI-COUNCIL",
             address: ORI_ADDR,
             decimals: 18,
-            firewallAuditFeeWei: "100000000000000000",
-            depinQuoteFeeWei: "50000000000000000",
+            basicCheckFeeWei: "10000000000000000",
+            highAssuranceFeeWei: "50000000000000000",
           },
         ],
         endpoints: [
           {
             method: "POST",
-            path: "/api/v1/x402/firewall/audit",
-            description: "Golem Autoimmune Firewall MEV & Threat Intelligence Audit",
-            priceUsdc: "0.01 USDC",
-            priceOri: "0.1 $ORI-COUNCIL",
+            path: "/api/v1/x402/guardrail/scan",
+            description: "Deterministic Prompt, Secret-Leak & Dangerous Code Guardrail Scan + ML-DSA-65 Receipt",
+            priceUsdc: "0.001 USDC",
+            priceOri: "0.01 $ORI-COUNCIL",
+          },
+          {
+            method: "POST",
+            path: "/api/v1/x402/agent/trust-check",
+            description: "Verify external AI Agent & x402 endpoint trust (ERC-8004 + Golem Firewall) + ML-DSA-65 signed report",
+            priceUsdc: "0.001 USDC",
+            priceOri: "0.01 $ORI-COUNCIL",
           },
           {
             method: "POST",
             path: "/api/v1/x402/depin/quote",
             description: "Cross-DePIN GPU Compute Arbitrage Quote (Akash, Aethir, io.net, Render)",
+            priceUsdc: "0.001 USDC",
+            priceOri: "0.01 $ORI-COUNCIL",
+          },
+          {
+            method: "POST",
+            path: "/api/v1/x402/guardian/cosign",
+            description: "Pre-Sign AI Wallet Guardian Co-Sign (Golem Firewall + Guardrail + ML-DSA-65)",
+            priceUsdc: "0.005 USDC",
+            priceOri: "0.05 $ORI-COUNCIL",
+          },
+          {
+            method: "POST",
+            path: "/api/v1/x402/firewall/audit",
+            description: "Golem Autoimmune Firewall MEV & Threat Intelligence Audit",
             priceUsdc: "0.005 USDC",
             priceOri: "0.05 $ORI-COUNCIL",
           },
@@ -1091,13 +1148,6 @@ export default {
             method: "POST",
             path: "/api/v1/x402/pq/attest",
             description: "Post-Quantum A2A Payload Attestation & Verifiable Receipt (Vault #15)",
-            priceUsdc: "0.01 USDC",
-            priceOri: "0.1 $ORI-COUNCIL",
-          },
-          {
-            method: "POST",
-            path: "/api/v1/x402/guardrail/scan",
-            description: "Deterministic Prompt, Secret-Leak & Dangerous Code Guardrail Scan + ML-DSA-65 Receipt",
             priceUsdc: "0.005 USDC",
             priceOri: "0.05 $ORI-COUNCIL",
           },
@@ -1189,8 +1239,8 @@ export default {
         pathname,
         `${url.origin}/api/v1/x402/guardrail/scan`,
         "Deterministic Prompt, Secret-Leak & Dangerous Code Guardrail Scan + ML-DSA-65 Receipt",
-        "50000000000000000",
-        "5000"
+        "10000000000000000",
+        "1000"
       );
       if (!auth.ok) return auth.response;
       const { txCheck } = auth;
@@ -1267,8 +1317,8 @@ export default {
         pathname,
         `${url.origin}/api/v1/x402/agent/trust-check`,
         "Verify external AI Agent & x402 endpoint trust + ML-DSA-65 signed report",
-        "50000000000000000",
-        "5000"
+        "10000000000000000",
+        "1000"
       );
       if (!auth.ok) return auth.response;
       const { txCheck } = auth;
@@ -1313,8 +1363,8 @@ export default {
         pathname,
         `${url.origin}/api/v1/x402/guardian/cosign`,
         "Pre-Sign AI Wallet Guardian Co-Sign (Golem Firewall + Guardrail + ML-DSA-65)",
-        "100000000000000000",
-        "10000"
+        "50000000000000000",
+        "5000"
       );
       if (!auth.ok) return auth.response;
       const { txCheck } = auth;
@@ -1359,8 +1409,8 @@ export default {
         pathname,
         `${url.origin}/api/v1/x402/firewall/audit`,
         "Golem Autoimmune Firewall on-chain threat & MEV audit",
-        "100000000000000000",
-        "10000"
+        "50000000000000000",
+        "5000"
       );
       if (!auth.ok) return auth.response;
       const { txCheck } = auth;
@@ -1425,8 +1475,8 @@ export default {
         pathname,
         `${url.origin}/api/v1/x402/depin/quote`,
         "Cross-DePIN GPU Compute Arbitrage Quote (Akash, Aethir, io.net, Render)",
-        "50000000000000000",
-        "5000"
+        "10000000000000000",
+        "1000"
       );
       if (!auth.ok) return auth.response;
       const { txCheck } = auth;
@@ -1478,8 +1528,8 @@ export default {
         pathname,
         `${url.origin}/api/v1/x402/pq/attest`,
         "Post-Quantum A2A Payload Attestation & Verifiable Receipt (Vault #15)",
-        "100000000000000000",
-        "10000"
+        "50000000000000000",
+        "5000"
       );
       if (!auth.ok) return auth.response;
       const { txCheck } = auth;

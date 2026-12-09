@@ -74,7 +74,7 @@
       "description": "Evaluates any Base/EVM address for MEV sandwich bots, Sybil risk, and Dignity Metric L(t) compliance.",
       "endpoint": "/api/v1/x402/firewall/audit",
       "method": "POST",
-      "pricing": "0.1 ORI-COUNCIL or 0.01 USDC (x402)"
+      "pricing": "0.05 ORI-COUNCIL or 0.005 USDC (x402)"
     },
     {
       "id": "depin-gpu-arbitrage-quote",
@@ -82,7 +82,7 @@
       "description": "Fetches real-time GPU compute quotes across Akash, io.net, Aethir, and ORI-DeAI-Node.",
       "endpoint": "/api/v1/x402/depin/quote",
       "method": "POST",
-      "pricing": "0.05 ORI-COUNCIL or 0.005 USDC (x402)"
+      "pricing": "0.01 ORI-COUNCIL or 0.001 USDC (x402)"
     },
     {
       "id": "pq-notary-attest",
@@ -90,7 +90,7 @@
       "description": "Notarizes any A2A payload or transaction intent with a Post-Quantum Vault (#15) verifiable receipt.",
       "endpoint": "/api/v1/x402/pq/attest",
       "method": "POST",
-      "pricing": "0.1 ORI-COUNCIL or 0.01 USDC (x402)"
+      "pricing": "0.05 ORI-COUNCIL or 0.005 USDC (x402)"
     }
   ],
   "seal": "ORI-𓆃"
