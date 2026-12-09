@@ -410,6 +410,44 @@
           "402": { "description": "Payment Required (x402)" }
         }
       }
+    },
+    "/api/v1/x402/guardian/full-check": {
+      "post": {
+        "summary": "Bundled Peer Agent Trust (ERC-8004 + x402) & Pre-Sign Wallet Guardian (x402)",
+        "description": "Verifies both peer agent identity (targetUrl / erc8004Id) and proposed EVM transaction (to, valueWei, calldata/tx_data) in a single call, returning unified riskScore, ERC-8004 trust, and a NIST ML-DSA-65 Co-Sign Certificate.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "targetUrl": { "type": "string", "example": "https://ori-sovereign-portal.chanathep-b.workers.dev" },
+                  "erc8004Id": { "type": "integer", "example": 1234477 },
+                  "to": { "type": "string", "example": "0x140A34794519C9dD52538345c1A6BC4779dd38C5" },
+                  "valueWei": { "type": "string", "default": "0" },
+                  "calldata": { "type": "string", "default": "0x" },
+                  "intent": { "type": "string", "default": "Peer x402 payment" }
+                }
+              }
+            }
+          }
+        },
+        "x-payment-info": {
+          "protocols": ["x402"],
+          "pricingMode": "fixed",
+          "price": { "currency": "USDC", "amount": "0.005", "atomicAmount": "5000" },
+          "network": "eip155:8453",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
+        },
+        "responses": {
+          "200": {
+            "description": "Bundled riskScore, ERC-8004 trust report, txGuardian decision, and ML-DSA-65 certificate"
+          },
+          "402": { "description": "Payment Required (x402)" }
+        }
+      }
     }
   }
 }

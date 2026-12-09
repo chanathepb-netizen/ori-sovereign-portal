@@ -318,6 +318,22 @@ const MCP_TOOLS = [
       },
     },
   },
+  {
+    name: "ori_guardian_full_check",
+    description: "Bundled A2A Scam Checker + Pre-Sign Wallet Guardian in 1 call: verifies peer agent (targetUrl / ERC-8004 ID) AND proposed tx (to, valueWei, calldata/tx_data, intent), returning unified riskScore, ERC-8004 trust, and Golem Firewall decision. Free preview here; pass txHash or call POST /api/v1/x402/guardian/full-check with x402 PAYMENT-SIGNATURE ($0.005 USDC on Base eip155:8453) for a NIST ML-DSA-65 Co-Sign Certificate.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        targetUrl: { type: "string", description: "Optional peer agent https:// URL." },
+        erc8004Id: { type: "integer", description: "Optional Base Mainnet ERC-8004 Agent ID (e.g. 1234477)." },
+        to: { type: "string", description: "0x target contract or recipient address." },
+        valueWei: { type: "string", description: "Optional value in wei.", default: "0" },
+        calldata: { type: "string", description: "Optional hex calldata (alias: tx_data).", default: "0x" },
+        intent: { type: "string", description: "Human/agent-readable transaction intent.", default: "" },
+        txHash: { type: "string", description: "Optional Base txHash (>=0.005 USDC or 0.05 ORI to #18) for a NIST ML-DSA-65 Co-Sign Certificate." },
+      },
+    },
+  },
 ];
 
 async function fetchJsonSafe(targetUrl, env = null, selfOrigin = null) {
@@ -509,6 +525,57 @@ async function evaluateGuardianCosign(body) {
   };
 }
 
+async function evaluateGuardianFullCheck(params, env = null, selfOrigin = null) {
+  const targetUrl = params?.targetUrl || params?.target_url;
+  const erc8004Id = params?.erc8004Id ?? params?.erc8004_id;
+  const address = params?.address;
+  const hasAgentInput = Boolean(targetUrl || address || (erc8004Id !== undefined && erc8004Id !== null && String(erc8004Id).trim() !== ""));
+
+  const rawTo = params?.to || address;
+  if (!hasAgentInput && !rawTo) {
+    return { error: "Provide peer agent identity (targetUrl / erc8004Id) and/or transaction target (to, calldata)." };
+  }
+
+  const agentPromise = hasAgentInput
+    ? checkAgentTrust({ targetUrl, address, erc8004Id }, env, selfOrigin)
+    : Promise.resolve(null);
+  const txPromise = rawTo
+    ? evaluateGuardianCosign({
+        to: rawTo,
+        valueWei: params?.valueWei ?? params?.value_wei ?? "0",
+        calldata: params?.calldata ?? params?.tx_data ?? "0x",
+        intent: params?.intent ?? "",
+      })
+    : Promise.resolve(null);
+
+  const [agentReport, txEval] = await Promise.all([agentPromise, txPromise]);
+  if (agentReport?.error && !txEval) return { error: agentReport.error };
+  if (txEval?.error && !agentReport) return { error: txEval.error };
+
+  const agentRisk = agentReport && !agentReport.error ? Math.round((100 - agentReport.trustScore) * 0.5) : 0;
+  const txRisk = txEval && !txEval.error
+    ? Math.min(100, (txEval.decision === "BLOCKED" ? 60 : 0) + (txEval.calldataWarnings?.length || 0) * 20 + Math.round((txEval.guardrail?.riskScore || 0) * 0.4))
+    : 0;
+  const riskScore = Math.min(100, Math.max(agentRisk, txRisk));
+  const blocked = Boolean(txEval?.decision === "BLOCKED" || (agentReport && !agentReport.error && agentReport.trustLevel === "LOW"));
+
+  return {
+    decision: blocked ? "BLOCKED" : "APPROVED",
+    riskScore,
+    erc8004: agentReport && !agentReport.error
+      ? {
+          agentId: agentReport.checks?.erc8004AgentId ?? null,
+          resolvedUri: agentReport.checks?.resolvedErc8004Uri ?? null,
+          origin: agentReport.origin ?? null,
+          trustLevel: agentReport.trustLevel,
+          trustScore: agentReport.trustScore,
+          checks: agentReport.checks,
+        }
+      : null,
+    txGuardian: txEval && !txEval.error ? txEval : null,
+  };
+}
+
 async function handleMcpRequest(request, env, ctx) {
   if (request.method === "GET") {
     ctx.waitUntil(logVisit(env, request, "/mcp", 200));
@@ -637,6 +704,34 @@ async function handleMcpRequest(request, env, ctx) {
         payload = {
           mode: "mcp-x402-paid",
           ...evalRes,
+          attestationMessage: msg,
+          mlDsa65SignatureBase64: toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(msg), kp.secretKey)),
+          mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+          verifiedOnChain: true,
+          seal: "ORI-𓆃",
+        };
+      }
+    } else if (toolName === "ori_guardian_full_check") {
+      const fullRes = await evaluateGuardianFullCheck(args || {}, env, new URL(request.url).origin);
+      if (fullRes.error) {
+        return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32602, message: fullRes.error } });
+      }
+      payload = {
+        mode: "mcp-preview",
+        ...fullRes,
+        paidUpgradeHint: "Pass txHash or call POST /api/v1/x402/guardian/full-check ($0.005 USDC on Base via x402 PAYMENT-SIGNATURE) for a bundled NIST ML-DSA-65 Co-Sign Certificate.",
+        x402InfoUrl: "/api/v1/x402/info",
+        seal: "ORI-𓆃",
+      };
+      if (args?.txHash) {
+        const txCheck = await verifyAndConsumeBaseTx(env, args.txHash, "/mcp:ori_guardian_full_check", "5000", "50000000000000000");
+        if (!txCheck.ok) return jsonResponse({ jsonrpc: "2.0", id, error: { code: 402, message: txCheck.reason } });
+        const issuedAt = new Date().toISOString();
+        const msg = `ORI-FULLCHECK-V1|${fullRes.decision}|${fullRes.riskScore}|${fullRes.erc8004?.agentId ?? "none"}|${fullRes.txGuardian?.to ?? "none"}|${txCheck.txHash}|${issuedAt}`;
+        const kp = await getPqKeypair(env);
+        payload = {
+          mode: "mcp-x402-paid",
+          ...fullRes,
           attestationMessage: msg,
           mlDsa65SignatureBase64: toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(msg), kp.secretKey)),
           mlDsa65PublicKeyBase64: kp.publicKeyBase64,
@@ -1154,6 +1249,13 @@ export default {
           },
           {
             method: "POST",
+            path: "/api/v1/x402/guardian/full-check",
+            description: "Bundled Peer Agent Trust (ERC-8004 + x402) & Pre-Sign Wallet Guardian + ML-DSA-65 Certificate",
+            priceUsdc: "0.005 USDC",
+            priceOri: "0.05 $ORI-COUNCIL",
+          },
+          {
+            method: "POST",
             path: "/api/v1/x402/guardian/cosign",
             description: "Pre-Sign AI Wallet Guardian Co-Sign (Golem Firewall + Guardrail + ML-DSA-65)",
             priceUsdc: "0.005 USDC",
@@ -1364,6 +1466,69 @@ export default {
         {
           receiptId,
           ...report,
+          attestationMessage,
+          mlDsa65SignatureBase64,
+          mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+          verifyEndpoint: "/api/v1/pq/verify",
+          verifiedOnChain: true,
+          paymentSettled: { network: "eip155:8453", payTo: PAY_TO, txHash: txCheck.txHash, asset: txCheck.paidAsset, amountRaw: txCheck.paidAmount },
+          seal: "ORI-𓆃",
+        },
+        200,
+        extraHeaders
+      );
+    }
+
+    if (pathname === "/api/v1/guardian/full-check" && request.method === "POST") {
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (_) {}
+      const fullRes = await evaluateGuardianFullCheck(body, env, url.origin);
+      if (fullRes.error) return jsonResponse({ error: fullRes.error }, 400);
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+      return jsonResponse({
+        mode: "free-preview",
+        ...fullRes,
+        paidSignedEndpoint: "/api/v1/x402/guardian/full-check",
+        x402InfoUrl: "/api/v1/x402/info",
+        seal: "ORI-𓆃",
+      });
+    }
+
+    if (pathname === "/api/v1/x402/guardian/full-check") {
+      const auth = await authorizeX402Request(
+        request,
+        env,
+        ctx,
+        pathname,
+        `${url.origin}/api/v1/x402/guardian/full-check`,
+        "Bundled Agent Trust (ERC-8004) + Pre-Sign Wallet Guardian + ML-DSA-65 Certificate",
+        "50000000000000000",
+        "5000"
+      );
+      if (!auth.ok) return auth.response;
+      const { txCheck } = auth;
+
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (_) {}
+      const fullRes = await evaluateGuardianFullCheck(body, env, url.origin);
+      if (fullRes.error) return jsonResponse({ error: fullRes.error }, 400);
+
+      const issuedAt = new Date().toISOString();
+      const receiptId = "full_" + randomHex(8);
+      const attestationMessage = `ORI-FULLCHECK-V1|${receiptId}|${fullRes.decision}|${fullRes.riskScore}|${fullRes.erc8004?.agentId ?? "none"}|${fullRes.txGuardian?.to ?? "none"}|${txCheck.txHash}|${issuedAt}`;
+      const kp = await getPqKeypair(env);
+      const mlDsa65SignatureBase64 = toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(attestationMessage), kp.secretKey));
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+
+      const extraHeaders = txCheck.settlementHeader ? { "PAYMENT-RESPONSE": txCheck.settlementHeader } : {};
+      return jsonResponse(
+        {
+          receiptId,
+          ...fullRes,
           attestationMessage,
           mlDsa65SignatureBase64,
           mlDsa65PublicKeyBase64: kp.publicKeyBase64,
