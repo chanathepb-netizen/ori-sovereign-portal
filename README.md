@@ -14,6 +14,7 @@
   <a href="https://app.uniswap.org/swap?outputCurrency=0x7B8602484F2CeBc89c9fC8e1EAC85BA4be1c8686&chain=base">🔄 Swap wORI on Uniswap</a> •
   <a href="https://dexscreener.com/base/0x098ba83c244d355774c6984df61df8d9b7607398">📈 DEXScreener Chart</a> •
   <a href="https://basescan.org/address/0x2CeeD8A498e710c649Da245d6E92ef9c0DB2b8aA">🤖 Olas Mech #789</a> •
+  <a href="https://app.virtuals.io/acp/agents/01a25cb8-d99e-7a46-82b6-036c806a91ca">🛡️ Virtuals ACP: ORI Guardian</a> •
   <a href="https://ori-sovereign-portal.chanathep-b.workers.dev/.well-known/agent.json">🪪 A2A Card</a>
 </p>
 
