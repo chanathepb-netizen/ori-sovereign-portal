@@ -68,6 +68,16 @@ Run local integrity & schema checks:
 npm test
 ```
 
+### 🧾 Live On-Chain x402 + ML-DSA-65 Proof
+* **First Settled Base Mainnet USDC Payment:** [`0xf98033456e11ec4bc20c91752eb4be367717f1ea04f4dd73dffc5ed0bcf811b7`](https://basescan.org/tx/0xf98033456e11ec4bc20c91752eb4be367717f1ea04f4dd73dffc5ed0bcf811b7) (`0.001 USDC` -> `#18 OriAutoBuybackRouter`)
+* **Issued Receipt ID:** `trust_1073130ad54c213a` (`ERC-8004 #1234477` -> `HIGH 100/100`, signed with NIST FIPS 204 ML-DSA-65)
+* **Live D1 Telemetry:** [`/api/v1/telemetry/summary`](https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/telemetry/summary)
+
+### 🤖 Agent Framework Examples
+* [`examples/x402-fetch-quickstart.mjs`](./examples/x402-fetch-quickstart.mjs) — Pay `$0.001–$0.005 USDC` on Base via `x402` or `X-ORI-TX-HASH`
+* [`examples/coinbase-agentkit-guardian.mjs`](./examples/coinbase-agentkit-guardian.mjs) — Pre-Sign Wallet Guardian & ERC-8004 Trust Check for AgentKit
+* [`examples/elizaos-ori-plugin.mjs`](./examples/elizaos-ori-plugin.mjs) — Drop-in ElizaOS action for Trust Check & Guardrail Scan
+
 See [SECURITY.md](./SECURITY.md) for our One-Way Edge DMZ isolation model and [LICENSE](./LICENSE) (MIT).
 
 ---

@@ -691,6 +691,16 @@ function x402ChallengeResponse(resource, description, oriAmount, usdcAmount, ext
       description,
       mimeType: "application/json",
     },
+    extensions: {
+      bazaar: {
+        discoverable: true,
+        category: "ai-security",
+        info: {
+          input: { type: "http", method: "POST" },
+          output: { type: "json" },
+        },
+      },
+    },
     accepts: [
       {
         scheme: "exact",
@@ -1034,6 +1044,10 @@ export default {
       }
       await ensureDb(env.DB);
       const totalHits = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM visitor_logs").first();
+      const paidReceipts = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM used_x402_payments").first();
+      const latestPaid = await env.DB.prepare(
+        "SELECT resource, first_seen FROM used_x402_payments ORDER BY first_seen DESC LIMIT 1"
+      ).first();
       const pendingJobs = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM job_queue WHERE status = 'PENDING'").first();
       const byPath = await env.DB.prepare(
         "SELECT path, status, COUNT(*) AS hits FROM visitor_logs GROUP BY path, status ORDER BY hits DESC LIMIT 10"
@@ -1044,6 +1058,8 @@ export default {
       return jsonResponse({
         service: "ORI Deer Garden Edge Telemetry (D1)",
         totalLoggedRequests: totalHits?.cnt || 0,
+        verifiedPaidReceipts: paidReceipts?.cnt || 0,
+        latestPaidReceipt: latestPaid || null,
         pendingOneWayJobs: pendingJobs?.cnt || 0,
         topPaths: byPath?.results || [],
         topCountries: byCountry?.results || [],

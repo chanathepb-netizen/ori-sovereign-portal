@@ -179,12 +179,17 @@
         <div class="stat-val" style="color: #4ade80;">Mech #789 • Akash</div>
         <div class="stat-note">Base Mech (0x2Cee...8aA) + 24/7 Worker</div>
       </div>
+      <div class="stat-card">
+        <div class="stat-label">Verified x402 Paid Receipts</div>
+        <div class="stat-val" id="live-paid-receipts" style="color: var(--purple);">1+ Settled</div>
+        <div class="stat-note" id="live-paid-note"><a href="https://basescan.org/tx/0xf98033456e11ec4bc20c91752eb4be367717f1ea04f4dd73dffc5ed0bcf811b7" target="_blank" style="color: var(--blue-light);">First Base USDC Proof ↗</a></div>
+      </div>
     </div>
 
     <h2 class="section-title">🛡️ Live AI Guardrail Scanner (Free Human Demo • x402 API)</h2>
     <div class="gateway-card">
       <p class="gateway-desc">
-        Test our deterministic <strong>Prompt Injection, Secret Leak &amp; Dangerous Code Scanner</strong> live. For autonomous agents requiring <strong>NIST ML-DSA-65</strong> signed receipts, call <code>POST /api/v1/x402/guardrail/scan</code> ($0.005 USDC).
+        Test our deterministic <strong>Prompt Injection, Secret Leak &amp; Dangerous Code Scanner</strong> live. For autonomous agents requiring <strong>NIST ML-DSA-65</strong> signed receipts, call <code>POST /api/v1/x402/guardrail/scan</code> ($0.001 USDC).
       </p>
       <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
         <button class="copy-btn" onclick="fillGuardSample('injection')">Sample: Prompt Injection</button>
@@ -384,6 +389,19 @@
     if (location.hostname.endsWith("workers.dev")) {
       fetch("/api/v1/telemetry/ping", { method: "POST" }).catch(() => {});
     }
+    fetch("https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/telemetry/summary")
+      .then((r) => r.json())
+      .then((d) => {
+        if (typeof d.verifiedPaidReceipts === "number") {
+          const el = document.getElementById("live-paid-receipts");
+          const note = document.getElementById("live-paid-note");
+          if (el) el.textContent = `${d.verifiedPaidReceipts} Paid • ${d.totalLoggedRequests || 0} Req`;
+          if (note && d.latestPaidReceipt?.resource) {
+            note.innerHTML = `<a href="https://basescan.org/tx/0xf98033456e11ec4bc20c91752eb4be367717f1ea04f4dd73dffc5ed0bcf811b7" target="_blank" style="color: var(--blue-light);">Latest: ${d.latestPaidReceipt.resource} ↗</a>`;
+          }
+        }
+      })
+      .catch(() => {});
   </script>
 </body>
 </html>
