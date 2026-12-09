@@ -286,12 +286,13 @@ const MCP_TOOLS = [
   },
   {
     name: "ori_agent_trust_check",
-    description: "Audits an external AI Agent / x402 endpoint URL (HTTPS): checks /.well-known/agent.json, /.well-known/x402, /openapi.json, and verifies any payTo address against Base Mainnet Golem Firewall (#13).",
+    description: "Audits an external AI Agent by URL, 0x EVM address, or Base ERC-8004 Agent ID: checks on-chain ERC-8004 tokenURI, /.well-known/agent.json anti-spoofing, /.well-known/x402, /openapi.json, and Golem Firewall (#13).",
     inputSchema: {
       type: "object",
-      required: ["targetUrl"],
       properties: {
-        targetUrl: { type: "string", description: "Public https:// base URL of the target agent or x402 server." },
+        targetUrl: { type: "string", description: "Optional public https:// base URL of the target agent." },
+        address: { type: "string", description: "Optional 0x EVM payTo/agent address to check on Base." },
+        erc8004Id: { type: "integer", description: "Optional Base Mainnet ERC-8004 Agent ID (e.g. 1234477)." },
         txHash: { type: "string", description: "Optional Base txHash (>=0.005 USDC or 0.05 ORI to #18) for a NIST ML-DSA-65 signed trust report." },
       },
     },
@@ -349,24 +350,68 @@ function isSafePublicHttpsUrl(rawUrl) {
   }
 }
 
-async function checkAgentTrust(targetUrlRaw) {
-  const origin = isSafePublicHttpsUrl(targetUrlRaw);
-  if (!origin) {
-    return { error: "Invalid or non-public HTTPS URL (only public https:// origins allowed)." };
+const ERC8004_REGISTRY = "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432";
+
+async function resolveErc8004AgentUri(agentIdRaw) {
+  try {
+    const idBig = BigInt(agentIdRaw);
+    if (idBig < 0n) return null;
+    const data = "0xc87b56dd" + idBig.toString(16).padStart(64, "0"); // tokenURI(uint256)
+    const rpcJson = await rpcCall("eth_call", [{ to: ERC8004_REGISTRY, data }, "latest"]);
+    const hex = String(rpcJson?.result || "");
+    if (!hex.startsWith("0x") || hex.length < 130) return null;
+    const len = parseInt(hex.slice(66, 130), 16);
+    if (!len || len > 1024) return null;
+    const strHex = hex.slice(130, 130 + len * 2);
+    const bytes = new Uint8Array(strHex.match(/.{1,2}/g).map((b) => parseInt(b, 16)));
+    return new TextDecoder().decode(bytes);
+  } catch (_) {
+    return null;
+  }
+}
+
+async function checkAgentTrust(inputRaw) {
+  const params = typeof inputRaw === "string" ? { targetUrl: inputRaw } : inputRaw || {};
+  let origin = params.targetUrl ? isSafePublicHttpsUrl(params.targetUrl) : null;
+  let resolvedAgentUri = null;
+
+  if (params.erc8004Id !== undefined && params.erc8004Id !== null && String(params.erc8004Id).trim() !== "") {
+    resolvedAgentUri = await resolveErc8004AgentUri(String(params.erc8004Id).trim());
+    if (resolvedAgentUri && !origin) {
+      origin = isSafePublicHttpsUrl(resolvedAgentUri);
+    }
   }
 
-  const [agentRes, x402Res, x402JsonRes, openApiRes] = await Promise.all([
-    fetchJsonSafe(`${origin}/.well-known/agent.json`),
-    fetchJsonSafe(`${origin}/.well-known/x402`),
-    fetchJsonSafe(`${origin}/.well-known/x402.json`),
-    fetchJsonSafe(`${origin}/openapi.json`),
-  ]);
+  const standaloneAddr = params.address && /^0x[a-fA-F0-9]{40}$/.test(String(params.address).trim())
+    ? String(params.address).trim()
+    : null;
+
+  if (!origin && !standaloneAddr && !resolvedAgentUri) {
+    return { error: "Provide a valid public https:// targetUrl, 0x address, or Base ERC-8004 agentId." };
+  }
+
+  let agentRes = { ok: false, data: null };
+  let x402Res = { ok: false, data: null };
+  let x402JsonRes = { ok: false, data: null };
+  let openApiRes = { ok: false, data: null };
+
+  if (origin) {
+    [agentRes, x402Res, x402JsonRes, openApiRes] = await Promise.all([
+      fetchJsonSafe(`${origin}/.well-known/agent.json`),
+      fetchJsonSafe(`${origin}/.well-known/x402`),
+      fetchJsonSafe(`${origin}/.well-known/x402.json`),
+      fetchJsonSafe(`${origin}/openapi.json`),
+    ]);
+  }
 
   const hasAgentCard = agentRes.ok;
   const hasX402Manifest = x402Res.ok || x402JsonRes.ok;
   const hasOpenApi = openApiRes.ok;
+  const declaredUrl = agentRes.data?.url ? isSafePublicHttpsUrl(agentRes.data.url) : null;
+  const domainMatchesAgentCard = !origin || !declaredUrl || declaredUrl === origin;
 
   const candidateAddr =
+    standaloneAddr ||
     agentRes.data?.erc8004?.agentWallet ||
     agentRes.data?.onChainContracts?.autoBuybackRouter ||
     x402JsonRes.data?.payTo ||
@@ -378,25 +423,43 @@ async function checkAgentTrust(targetUrlRaw) {
   }
 
   let trustScore = 0;
-  if (hasAgentCard) trustScore += 30;
+  if (hasAgentCard && domainMatchesAgentCard) trustScore += 30;
   if (hasX402Manifest) trustScore += 25;
   if (hasOpenApi) trustScore += 20;
   if (firewallCheck?.safe) trustScore += 25;
+  if (!domainMatchesAgentCard) trustScore = Math.max(0, trustScore - 30);
 
   const trustLevel = trustScore >= 75 ? "HIGH" : trustScore >= 40 ? "MEDIUM" : "LOW";
   return {
-    origin,
+    origin: origin || candidateAddr,
     trustLevel,
     trustScore,
     checks: {
       hasAgentCard,
+      domainMatchesAgentCard,
       hasX402Manifest,
       hasOpenApi,
-      erc8004AgentId: agentRes.data?.erc8004?.agentId || null,
+      erc8004AgentId: params.erc8004Id || agentRes.data?.erc8004?.agentId || null,
+      resolvedErc8004Uri: resolvedAgentUri,
       payToAddress: candidateAddr,
       firewallSafe: firewallCheck ? firewallCheck.safe : null,
     },
   };
+}
+
+function inspectCalldataRisk(calldataRaw) {
+  const hex = String(calldataRaw || "0x").toLowerCase().trim();
+  const warnings = [];
+  if (hex.startsWith("0x095ea7b3") && hex.includes("ffffffffffffffff")) {
+    warnings.push("UNLIMITED_ERC20_APPROVE");
+  }
+  if (hex.startsWith("0xa22cb465")) {
+    warnings.push("SET_APPROVAL_FOR_ALL");
+  }
+  if (hex.startsWith("0xf2fde38b")) {
+    warnings.push("TRANSFER_OWNERSHIP");
+  }
+  return warnings;
 }
 
 async function evaluateGuardianCosign(body) {
@@ -411,13 +474,15 @@ async function evaluateGuardianCosign(body) {
   const isZeroAddr = to.toLowerCase() === "0x0000000000000000000000000000000000000000";
   const fw = await checkFirewallOnChain(to);
   const scan = scanContentWithGuardrails(`${intent}\n${calldata}`);
-  const blocked = isZeroAddr || !fw.safe || scan.verdict === "BLOCK";
+  const calldataWarnings = inspectCalldataRisk(calldata);
+  const blocked = isZeroAddr || !fw.safe || scan.verdict === "BLOCK" || calldataWarnings.length > 0;
 
   return {
     decision: blocked ? "BLOCKED" : "APPROVED",
     to,
     valueWei,
     isZeroAddress: isZeroAddr,
+    calldataWarnings,
     firewall: fw,
     guardrail: { verdict: scan.verdict, riskScore: scan.riskScore, findingsCount: scan.findingsCount },
   };
@@ -502,7 +567,7 @@ async function handleMcpRequest(request, env, ctx) {
       const valid = ml_dsa65.verify(fromBase64(sigB64), new TextEncoder().encode(message), pubBytes);
       payload = { valid, standard: "NIST FIPS 204 (ML-DSA-65 / Dilithium3)", seal: "ORI-𓆃" };
     } else if (toolName === "ori_agent_trust_check") {
-      const report = await checkAgentTrust(args?.targetUrl);
+      const report = await checkAgentTrust({ targetUrl: args?.targetUrl, address: args?.address, erc8004Id: args?.erc8004Id });
       if (report.error) {
         return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32602, message: report.error } });
       }
@@ -1161,7 +1226,7 @@ export default {
       try {
         body = await request.json();
       } catch (_) {}
-      const report = await checkAgentTrust(body?.targetUrl || body?.url);
+      const report = await checkAgentTrust({ targetUrl: body?.targetUrl || body?.url, address: body?.address, erc8004Id: body?.erc8004Id });
       if (report.error) return jsonResponse({ error: report.error }, 400);
       ctx.waitUntil(logVisit(env, request, pathname, 200));
       return jsonResponse({ mode: "free-preview", ...report, paidSignedEndpoint: "/api/v1/x402/agent/trust-check", seal: "ORI-𓆃" });
@@ -1185,7 +1250,7 @@ export default {
       try {
         body = await request.json();
       } catch (_) {}
-      const report = await checkAgentTrust(body?.targetUrl || body?.url);
+      const report = await checkAgentTrust({ targetUrl: body?.targetUrl || body?.url, address: body?.address, erc8004Id: body?.erc8004Id });
       if (report.error) return jsonResponse({ error: report.error }, 400);
 
       const issuedAt = new Date().toISOString();
