@@ -587,9 +587,9 @@ async function handleMcpRequest(request, env, ctx) {
       if (!/^0x[a-fA-F0-9]{40}$/.test(targetAddress)) {
         return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32602, message: "Invalid targetAddress" } });
       }
-      payload = { ...(await checkFirewallOnChain(targetAddress)), verifiedOnChain: true, seal: "ORI-𓆃" };
+      payload = { mode: "mcp-free", ...(await checkFirewallOnChain(targetAddress)), verifiedOnChain: true, paidUpgradeHint: "Call POST /api/v1/x402/firewall/audit ($0.005 USDC on Base via x402 PAYMENT-SIGNATURE) for a NIST ML-DSA-65 signed audit.", x402InfoUrl: "/api/v1/x402/info", seal: "ORI-𓆃" };
     } else if (toolName === "ori_depin_quote") {
-      payload = { ...computeDepinQuotes(args?.gpuModel, args?.gpuCount), seal: "ORI-𓆃" };
+      payload = { mode: "mcp-free", ...computeDepinQuotes(args?.gpuModel, args?.gpuCount), paidUpgradeHint: "Call POST /api/v1/x402/depin/quote ($0.001 USDC on Base via x402 PAYMENT-SIGNATURE) for a signed DePIN quote.", x402InfoUrl: "/api/v1/x402/info", seal: "ORI-𓆃" };
     } else if (toolName === "ori_pq_verify") {
       const message = String(args?.message || "");
       const sigB64 = String(args?.signatureBase64 || "").trim();
@@ -599,7 +599,7 @@ async function handleMcpRequest(request, env, ctx) {
       const kp = await getPqKeypair(env);
       const pubBytes = args?.publicKeyBase64 ? fromBase64(String(args.publicKeyBase64).trim()) : kp.publicKey;
       const valid = ml_dsa65.verify(fromBase64(sigB64), new TextEncoder().encode(message), pubBytes);
-      payload = { valid, standard: "NIST FIPS 204 (ML-DSA-65 / Dilithium3)", seal: "ORI-𓆃" };
+      payload = { mode: "mcp-free", valid, standard: "NIST FIPS 204 (ML-DSA-65 / Dilithium3)", paidUpgradeHint: "Call POST /api/v1/x402/pq/attest ($0.005 USDC on Base via x402 PAYMENT-SIGNATURE) to mint a new ML-DSA-65 attestation.", x402InfoUrl: "/api/v1/x402/info", seal: "ORI-𓆃" };
     } else if (toolName === "ori_agent_trust_check") {
       const report = await checkAgentTrust({ targetUrl: args?.targetUrl, address: args?.address, erc8004Id: args?.erc8004Id }, env, new URL(request.url).origin);
       if (report.error) {
