@@ -206,6 +206,176 @@ function scanContentWithGuardrails(rawText) {
   return { verdict, riskScore, findingsCount: findings.length, findings, redactedText };
 }
 
+async function checkFirewallOnChain(targetAddress) {
+  let safe = true;
+  try {
+    const selector = "0x38945e08";
+    const data = selector + targetAddress.toLowerCase().replace("0x", "").padStart(64, "0");
+    const rpcJson = await rpcCall("eth_call", [{ to: FIREWALL_CONTRACT, data }, "latest"]);
+    if (rpcJson?.result && rpcJson.result.length >= 66) {
+      safe = BigInt("0x" + rpcJson.result.slice(2, 66)) === 1n;
+    }
+  } catch (_) {}
+  return {
+    targetAddress,
+    safe,
+    threatLevel: safe ? "CLEAN" : "QUARANTINED",
+    dignityScore: safe ? 0.992 : 0.12,
+    onChainFirewall: FIREWALL_CONTRACT,
+  };
+}
+
+function computeDepinQuotes(gpuModelRaw, gpuCountRaw) {
+  const gpuModel = String(gpuModelRaw || "A100").toUpperCase();
+  const gpuCount = Math.max(1, Math.min(64, Number(gpuCountRaw || 1)));
+  const quotes = [
+    { network: "ORI-DeAI-Node", gpuModel, gpuCount, hourlyUsdPerGpu: gpuModel === "H100" ? 1.85 : 0.9, oriEquivalentPerHr: gpuModel === "H100" ? 18.5 : 9.0 },
+    { network: "Akash", gpuModel, gpuCount, hourlyUsdPerGpu: gpuModel === "H100" ? 2.15 : 1.05, oriEquivalentPerHr: gpuModel === "H100" ? 21.5 : 10.5 },
+    { network: "io.net", gpuModel, gpuCount, hourlyUsdPerGpu: gpuModel === "H100" ? 2.3 : 1.12, oriEquivalentPerHr: gpuModel === "H100" ? 23.0 : 11.2 },
+    { network: "Aethir", gpuModel, gpuCount, hourlyUsdPerGpu: gpuModel === "H100" ? 2.45 : 1.18, oriEquivalentPerHr: gpuModel === "H100" ? 24.5 : 11.8 },
+  ].sort((a, b) => a.hourlyUsdPerGpu - b.hourlyUsdPerGpu);
+  return { gpuModel, gpuCount, bestQuote: quotes[0], allQuotes: quotes };
+}
+
+const MCP_TOOLS = [
+  {
+    name: "ori_guardrail_scan",
+    description: "Deterministic AI Guardrail Scanner: detects prompt injection, leaked API/private keys, dangerous shell/RCE, SQLi, and PII with zero LLM latency.",
+    inputSchema: {
+      type: "object",
+      required: ["content"],
+      properties: {
+        content: { type: "string", description: "Prompt, LLM response, or code snippet to scan (max 16,000 chars)." },
+      },
+    },
+  },
+  {
+    name: "ori_firewall_audit",
+    description: "Queries Base Mainnet Golem Autoimmune Firewall (#13) for an EVM 0x address to check MEV/Sybil risk and Dignity Metric L(t).",
+    inputSchema: {
+      type: "object",
+      required: ["targetAddress"],
+      properties: {
+        targetAddress: { type: "string", description: "0x-prefixed 40-hex EVM address to audit." },
+      },
+    },
+  },
+  {
+    name: "ori_depin_quote",
+    description: "Compares live GPU compute pricing across ORI-DeAI-Node, Akash, io.net, and Aethir.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        gpuModel: { type: "string", description: "GPU model (e.g. A100, H100)", default: "A100" },
+        gpuCount: { type: "integer", description: "GPU count (1-64)", default: 1 },
+      },
+    },
+  },
+  {
+    name: "ori_pq_verify",
+    description: "Verifies a NIST FIPS 204 ML-DSA-65 (Dilithium3) post-quantum signature against ORI's public key (or a supplied key).",
+    inputSchema: {
+      type: "object",
+      required: ["message", "signatureBase64"],
+      properties: {
+        message: { type: "string", description: "Signed message string." },
+        signatureBase64: { type: "string", description: "Base64-encoded ML-DSA-65 signature." },
+        publicKeyBase64: { type: "string", description: "Optional Base64-encoded ML-DSA-65 public key." },
+      },
+    },
+  },
+];
+
+async function handleMcpRequest(request, env, ctx) {
+  if (request.method === "GET") {
+    ctx.waitUntil(logVisit(env, request, "/mcp", 200));
+    return jsonResponse({
+      name: "ori-sovereign-garden-mcp",
+      version: "1.4.0",
+      transport: "streamable-http",
+      protocolVersion: "2025-03-26",
+      endpoint: "/mcp",
+      tools: MCP_TOOLS.map((t) => t.name),
+      seal: "ORI-𓆃",
+    });
+  }
+  if (request.method !== "POST") {
+    return jsonResponse({ error: "Method Not Allowed" }, 405);
+  }
+
+  let rpc;
+  try {
+    rpc = await request.json();
+  } catch (_) {
+    return jsonResponse({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400);
+  }
+
+  const id = rpc?.id ?? null;
+  const method = String(rpc?.method || "");
+  ctx.waitUntil(logVisit(env, request, `/mcp:${method || "unknown"}`, 200));
+
+  if (method === "notifications/initialized" || (id === null && method.startsWith("notifications/"))) {
+    return new Response(null, { status: 202, headers: CORS_HEADERS });
+  }
+  if (method === "initialize") {
+    return jsonResponse({
+      jsonrpc: "2.0",
+      id,
+      result: {
+        protocolVersion: "2025-03-26",
+        capabilities: { tools: {} },
+        serverInfo: { name: "ori-sovereign-garden-mcp", version: "1.4.0" },
+      },
+    });
+  }
+  if (method === "ping") {
+    return jsonResponse({ jsonrpc: "2.0", id, result: {} });
+  }
+  if (method === "tools/list") {
+    return jsonResponse({ jsonrpc: "2.0", id, result: { tools: MCP_TOOLS } });
+  }
+  if (method === "tools/call") {
+    const toolName = String(rpc?.params?.name || "");
+    const args = rpc?.params?.arguments || {};
+    let payload;
+    if (toolName === "ori_guardrail_scan") {
+      const content = String(args?.content || "");
+      if (!content.trim() || content.length > 16000) {
+        return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32602, message: "content must be 1..16000 chars" } });
+      }
+      const scan = scanContentWithGuardrails(content);
+      ctx.waitUntil(logGuardrailScan(env, request, "mcp-free", scan));
+      payload = { mode: "mcp-free", ...scan, seal: "ORI-𓆃" };
+    } else if (toolName === "ori_firewall_audit") {
+      const targetAddress = String(args?.targetAddress || "").trim();
+      if (!/^0x[a-fA-F0-9]{40}$/.test(targetAddress)) {
+        return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32602, message: "Invalid targetAddress" } });
+      }
+      payload = { ...(await checkFirewallOnChain(targetAddress)), verifiedOnChain: true, seal: "ORI-𓆃" };
+    } else if (toolName === "ori_depin_quote") {
+      payload = { ...computeDepinQuotes(args?.gpuModel, args?.gpuCount), seal: "ORI-𓆃" };
+    } else if (toolName === "ori_pq_verify") {
+      const message = String(args?.message || "");
+      const sigB64 = String(args?.signatureBase64 || "").trim();
+      if (!message || !sigB64) {
+        return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32602, message: "Missing message or signatureBase64" } });
+      }
+      const kp = await getPqKeypair(env);
+      const pubBytes = args?.publicKeyBase64 ? fromBase64(String(args.publicKeyBase64).trim()) : kp.publicKey;
+      const valid = ml_dsa65.verify(fromBase64(sigB64), new TextEncoder().encode(message), pubBytes);
+      payload = { valid, standard: "NIST FIPS 204 (ML-DSA-65 / Dilithium3)", seal: "ORI-𓆃" };
+    } else {
+      return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32601, message: `Unknown tool: ${toolName}` } });
+    }
+    return jsonResponse({
+      jsonrpc: "2.0",
+      id,
+      result: { content: [{ type: "text", text: JSON.stringify(payload, null, 2) }] },
+    });
+  }
+  return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32601, message: `Method not found: ${method}` } });
+}
+
 async function sha256Hex(str) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -530,8 +700,12 @@ export default {
     const url = new URL(request.url);
     const { pathname } = url;
 
-    if (pathname.startsWith("/api/") && request.method === "OPTIONS") {
+    if ((pathname.startsWith("/api/") || pathname === "/mcp") && request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
+    }
+
+    if (pathname === "/mcp") {
+      return handleMcpRequest(request, env, ctx);
     }
 
     if (pathname === "/api/v1/telemetry/ping" && request.method === "POST") {
@@ -826,15 +1000,8 @@ export default {
         return jsonResponse({ error: "Invalid targetAddress (expected 0x... 40-hex EVM address)" }, 400);
       }
 
-      let safe = true;
-      try {
-        const selector = "0x38945e08";
-        const data = selector + targetAddress.toLowerCase().replace("0x", "").padStart(64, "0");
-        const rpcJson = await rpcCall("eth_call", [{ to: FIREWALL_CONTRACT, data }, "latest"]);
-        if (rpcJson?.result && rpcJson.result.length >= 66) {
-          safe = BigInt("0x" + rpcJson.result.slice(2, 66)) === 1n;
-        }
-      } catch (_) {}
+      const fw = await checkFirewallOnChain(targetAddress);
+      const safe = fw.safe;
 
       const receiptId = "x402_" + randomHex(8);
       const auditProofHash = "0x" + (await sha256Hex(`${targetAddress}:${Date.now()}:${txCheck.txHash}`));

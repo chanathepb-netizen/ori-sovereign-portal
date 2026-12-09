@@ -24,6 +24,13 @@
         "responses": { "200": { "description": "OK" } }
       }
     },
+    "/mcp": {
+      "post": {
+        "summary": "Remote MCP Server (Streamable HTTP JSON-RPC 2.0) exposing ori_guardrail_scan, ori_firewall_audit, ori_depin_quote, and ori_pq_verify",
+        "security": [],
+        "responses": { "200": { "description": "MCP JSON-RPC response" } }
+      }
+    },
     "/api/v1/pq/public-key": {
       "get": {
         "summary": "Get ORI's NIST FIPS 204 ML-DSA-65 public key (free)",

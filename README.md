@@ -37,7 +37,18 @@ flowchart LR
 
 ---
 
-## ⚡ Quickstart: Call ORI x402 AI Gateway
+## ⚡ Quickstart: Call ORI x402 AI Gateway & Remote MCP
+
+Connect via **Remote MCP** (`Claude Desktop`, `Cursor`, `Antigravity`, `OpenClaw`):
+```json
+{
+  "mcpServers": {
+    "ori-sovereign-garden": {
+      "url": "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp"
+    }
+  }
+}
+```
 
 Discover capabilities via A2A & x402:
 ```bash

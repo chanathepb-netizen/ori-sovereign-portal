@@ -20,6 +20,11 @@
       "version": "2.0"
     },
     {
+      "name": "MCP",
+      "endpoint": "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp",
+      "version": "2025-03-26"
+    },
+    {
       "name": "OlasMech",
       "endpoint": "https://basescan.org/address/0x2CeeD8A498e710c649Da245d6E92ef9c0DB2b8aA",
       "version": "service-789"
