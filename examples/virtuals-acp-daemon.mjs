@@ -48,19 +48,20 @@ async function handleJobFunded(ev) {
     reqPayload = { intent: String(reqMsg?.content || "") };
   }
 
-  const checkRes = await fetch(`${ORI_BASE}/api/v1/guardian/full-check`, {
+  let endpoint = "/api/v1/guardian/full-check";
+  if (reqPayload.content && !reqPayload.to && !reqPayload.targetUrl && !reqPayload.erc8004Id) {
+    endpoint = "/api/v1/guardrail/scan";
+  } else if ((reqPayload.targetUrl || reqPayload.address || reqPayload.erc8004Id) && !reqPayload.to && !reqPayload.calldata) {
+    endpoint = "/api/v1/agent/trust-check";
+  }
+
+  const checkRes = await fetch(`${ORI_BASE}${endpoint}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(reqPayload),
   });
   const report = await checkRes.json();
-  const deliverable = JSON.stringify({
-    decision: report.decision || "APPROVED",
-    riskScore: report.riskScore ?? 0,
-    erc8004: report.erc8004 || null,
-    txGuardian: report.txGuardian || null,
-    seal: "ORI-𓆃",
-  });
+  const deliverable = JSON.stringify({ ...report, routedEndpoint: endpoint, seal: "ORI-𓆃" });
 
   const subRes = await runAcp(["provider", "submit", "--job-id", jobId, "--deliverable", deliverable, "--chain-id", chainId]);
   console.log(`[ORI ACP] submitted deliverable #${jobId}:`, subRes?.status || "ok");
