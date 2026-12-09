@@ -628,12 +628,24 @@ async function sha256Hex(str) {
 }
 
 async function rpcCall(method, params) {
-  const res = await fetch(BASE_RPC, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-  });
-  return res.json();
+  const endpoints = [BASE_RPC, "https://base-rpc.publicnode.com"];
+  let lastErr;
+  for (const rpcUrl of endpoints) {
+    try {
+      const res = await fetch(rpcUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      });
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (data && !data.error && data.result !== undefined) return data;
+      lastErr = data;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  return lastErr || {};
 }
 
 function x402ChallengeResponse(resource, description, oriAmount, usdcAmount, extraReason = null) {
