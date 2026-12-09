@@ -875,7 +875,7 @@ async function authorizeX402Request(request, env, ctx, pathname, fullResourceUrl
             network: "eip155:8453",
             asset: "USDC",
             usdcAmountAtomic: usdcAmount,
-            payTo: PAY_TO_WALLET,
+            payTo: PAY_TO,
             header: "PAYMENT-SIGNATURE",
             altHeader: "X-ORI-TX-HASH",
           },
