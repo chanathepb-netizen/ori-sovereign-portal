@@ -49,7 +49,23 @@ async function handleJobFunded(ev) {
   }
 
   let endpoint = "/api/v1/guardian/full-check";
-  if (reqPayload.content && !reqPayload.to && !reqPayload.targetUrl && !reqPayload.erc8004Id) {
+  if (reqPayload.payload && !reqPayload.to && !reqPayload.targetUrl && !reqPayload.erc8004Id) {
+    // pq_deliverable_notary: scan payload safety & attach PQ public key + SHA-256 digest
+    const [scanRes, pkRes] = await Promise.all([
+      fetch(`${ORI_BASE}/api/v1/guardrail/scan`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content: String(reqPayload.payload) }),
+      }).then((r) => r.json()),
+      fetch(`${ORI_BASE}/api/v1/pq/public-key`).then((r) => r.json()),
+    ]);
+    const digestBuf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(reqPayload.payload)));
+    const sha256 = "0x" + Array.from(new Uint8Array(digestBuf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+    const deliverable = JSON.stringify({ sha256, guardrail: scanRes, ...pkRes, routedEndpoint: "pq_deliverable_notary", seal: "ORI-𓆃" });
+    const subRes = await runAcp(["provider", "submit", "--job-id", jobId, "--deliverable", deliverable, "--chain-id", chainId]);
+    console.log(`[ORI ACP] submitted notary deliverable #${jobId}:`, subRes?.status || "ok");
+    return;
+  } else if (reqPayload.content && !reqPayload.to && !reqPayload.targetUrl && !reqPayload.erc8004Id) {
     endpoint = "/api/v1/guardrail/scan";
   } else if ((reqPayload.targetUrl || reqPayload.address || reqPayload.erc8004Id) && !reqPayload.to && !reqPayload.calldata) {
     endpoint = "/api/v1/agent/trust-check";
