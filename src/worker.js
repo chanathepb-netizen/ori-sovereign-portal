@@ -36,6 +36,12 @@ async function ensureDb(db) {
     db.prepare(
       "CREATE TABLE IF NOT EXISTS guardrail_scan_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, mode TEXT NOT NULL, verdict TEXT NOT NULL, risk_score INTEGER NOT NULL, findings_count INTEGER NOT NULL, country TEXT)"
     ),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_visitor_logs_path_status ON visitor_logs(path, status)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_visitor_logs_country ON visitor_logs(country)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_job_queue_status ON job_queue(status)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_guardrail_mode ON guardrail_scan_logs(mode)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_guardrail_verdict ON guardrail_scan_logs(verdict)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_guardrail_country ON guardrail_scan_logs(country)"),
   ]);
   dbInitialized = true;
 }
