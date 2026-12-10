@@ -51,6 +51,16 @@ Connect via **Remote MCP** (`Claude Desktop`, `Cursor`, `Antigravity`, `OpenClaw
 }
 ```
 
+Or run the bundled **local stdio MCP server** (`bin/ori-mcp.mjs` / `Dockerfile`):
+```bash
+npx ori-sovereign-portal
+```
+
+### 🧩 MCP Server Implementation (8 Tools)
+* **Streamable HTTP MCP Handler:** Implemented in [`src/worker.js`](./src/worker.js) (`MCP_TOOLS` + `handleMcpRequest` handling JSON-RPC 2.0 `initialize`, `tools/list`, `tools/call`).
+* **Local Stdio MCP Server:** Implemented in [`bin/ori-mcp.mjs`](./bin/ori-mcp.mjs) and packaged via [`Dockerfile`](./Dockerfile) for Docker/Glama introspection.
+* **Registered Tools (`8`):** `ori_guardrail_scan`, `ori_firewall_audit`, `ori_depin_quote`, `ori_pq_verify`, `ori_agent_trust_check`, `ori_guardian_cosign`, `ori_guardian_full_check`, `ori_threat_feed`.
+
 Discover capabilities via A2A & x402:
 ```bash
 curl -s https://ori-sovereign-portal.vercel.app/.well-known/agent.json
