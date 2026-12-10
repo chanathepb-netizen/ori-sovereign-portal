@@ -56,10 +56,12 @@ Or run the bundled **local stdio MCP server** (`bin/ori-mcp.mjs` / `Dockerfile`)
 npx ori-sovereign-portal
 ```
 
-### 🧩 MCP Server Implementation (8 Tools)
-* **Streamable HTTP MCP Handler:** Implemented in [`src/worker.js`](./src/worker.js) (`MCP_TOOLS` + `handleMcpRequest` handling JSON-RPC 2.0 `initialize`, `tools/list`, `tools/call`).
-* **Local Stdio MCP Server:** Implemented in [`bin/ori-mcp.mjs`](./bin/ori-mcp.mjs) and packaged via [`Dockerfile`](./Dockerfile) for Docker/Glama introspection.
+### 🧩 MCP Server Implementation (8 Tools, 2 Resources, 1 Prompt)
+* **Official MCP SDK Stdio Server:** Implemented in [`bin/ori-mcp.mjs`](./bin/ori-mcp.mjs) using `@modelcontextprotocol/sdk` (`McpServer`, `StdioServerTransport`) + `zod` (`server.tool`, `server.resource`, `server.prompt`), packaged in [`Dockerfile`](./Dockerfile) for Docker/Glama introspection.
+* **Streamable HTTP MCP Endpoint:** Implemented in [`src/worker.js`](./src/worker.js) (`MCP_TOOLS` + `handleMcpRequest` handling JSON-RPC 2.0 `initialize`, `tools/list`, `tools/call`).
 * **Registered Tools (`8`):** `ori_guardrail_scan`, `ori_firewall_audit`, `ori_depin_quote`, `ori_pq_verify`, `ori_agent_trust_check`, `ori_guardian_cosign`, `ori_guardian_full_check`, `ori_threat_feed`.
+* **Resources (`2`) & Prompts (`1`):** `ori://threat-feed/latest`, `ori://pq/public-key`, and prompt `audit-before-payment`.
+* **Environment Variables (Optional):** `ORI_MCP_BASE_URL` (defaults to `https://ori-sovereign-portal.chanathep-b.workers.dev`), `ORI_MCP_URL`.
 
 Discover capabilities via A2A & x402:
 ```bash
