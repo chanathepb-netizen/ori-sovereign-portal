@@ -8,6 +8,8 @@ const BASE_RPC = "https://mainnet.base.org";
 const ORI_ADDR = "0xa8Ca1BfBBca1a803a9400f7D74529f79538DF473";
 const USDC_ADDR = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const FIREWALL_CONTRACT = "0xb5Af7f0FC9659B034361C5F5B940c3e8E617DD4F";
+const SOUL_PASS_CONTRACT = "0xb17410A849911B75A97D9aC884DA2410E0511a4d"; // #10 ZKIdentitySoulPass
+const ANCHOR_REGISTRY_CONTRACT = "0x25dEF2F5c57606B95088A93501d1c0cAf27C9fd0"; // #02 AnchorRegistry
 const ERC20_TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 const CDP_FACILITATOR_HOST = "api.cdp.coinbase.com";
 const CDP_FACILITATOR_BASE = `https://${CDP_FACILITATOR_HOST}/platform/v2/x402`;
@@ -288,6 +290,23 @@ async function checkFirewallOnChain(targetAddress) {
   };
 }
 
+async function checkSoulPassOnChain(targetAddress) {
+  let balance = 0n;
+  try {
+    const selector = "0x70a08231"; // balanceOf(address)
+    const data = selector + targetAddress.toLowerCase().replace("0x", "").padStart(64, "0");
+    const rpcJson = await rpcCall("eth_call", [{ to: SOUL_PASS_CONTRACT, data }, "latest"]);
+    if (rpcJson?.result && rpcJson.result.length >= 66) {
+      balance = BigInt("0x" + rpcJson.result.slice(2, 66));
+    }
+  } catch (_) {}
+  return {
+    hasSoulPass: balance > 0n,
+    soulPassBalance: balance.toString(),
+    soulPassContract: SOUL_PASS_CONTRACT,
+  };
+}
+
 function computeDepinQuotes(gpuModelRaw, gpuCountRaw) {
   const gpuModel = String(gpuModelRaw || "A100").toUpperCase();
   const gpuCount = Math.max(1, Math.min(64, Number(gpuCountRaw || 1)));
@@ -421,6 +440,20 @@ const MCP_TOOLS = [
       },
     },
   },
+  {
+    name: "ori_soulpass_certify",
+    description: "Evaluates an AI agent for $ORI-SOUL Verified License eligibility (#10 ZKIdentitySoulPass + #13 Golem Firewall + #02 AnchorRegistry + #18 BuybackRouter). Provide at least one of targetUrl, address, or erc8004Id. Returns eligibility verdict, current on-chain $ORI-SOUL balance, and fast-track status; pass txHash or pay $2.50 USDC via POST /api/v1/x402/soulpass/certify for an ML-DSA-65 SoulPass Verification Certificate.",
+    annotations: { title: "Certify AI Agent for ORI-SOUL Verified License", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      properties: {
+        targetUrl: { type: "string", description: "Public https:// base URL of the agent to certify (e.g. https://ori-sovereign-portal.chanathep-b.workers.dev)." },
+        address: { type: "string", description: "0x-prefixed 40-hexadecimal EVM wallet address of the agent on Base." },
+        erc8004Id: { type: "integer", description: "Base Mainnet ERC-8004 Agent ID integer (e.g. 1234477)." },
+        txHash: { type: "string", description: "Optional 0x-prefixed 64-hex Base payment txHash (>=2.50 USDC or 25 ORI) for an ML-DSA-65 SoulPass Certificate." },
+      },
+    },
+  },
 ];
 
 async function fetchJsonSafe(targetUrl, env = null, selfOrigin = null) {
@@ -542,8 +575,12 @@ async function checkAgentTrust(inputRaw, env = null, selfOrigin = null) {
     null;
 
   let firewallCheck = null;
+  let soulPassCheck = null;
   if (candidateAddr && /^0x[a-fA-F0-9]{40}$/.test(String(candidateAddr))) {
-    firewallCheck = await checkFirewallOnChain(String(candidateAddr));
+    [firewallCheck, soulPassCheck] = await Promise.all([
+      checkFirewallOnChain(String(candidateAddr)),
+      checkSoulPassOnChain(String(candidateAddr)),
+    ]);
   }
 
   let trustScore = 0;
@@ -551,6 +588,7 @@ async function checkAgentTrust(inputRaw, env = null, selfOrigin = null) {
   if (hasX402Manifest) trustScore += 25;
   if (hasOpenApi) trustScore += 20;
   if (firewallCheck?.safe) trustScore += 25;
+  if (soulPassCheck?.hasSoulPass) trustScore = Math.min(100, trustScore + 15);
   if (!domainMatchesAgentCard) trustScore = Math.max(0, trustScore - 30);
 
   const trustLevel = trustScore >= 75 ? "HIGH" : trustScore >= 40 ? "MEDIUM" : "LOW";
@@ -567,7 +605,34 @@ async function checkAgentTrust(inputRaw, env = null, selfOrigin = null) {
       resolvedErc8004Uri: resolvedAgentUri,
       payToAddress: candidateAddr,
       firewallSafe: firewallCheck ? firewallCheck.safe : null,
+      soulPassVerified: soulPassCheck ? soulPassCheck.hasSoulPass : false,
+      soulPassBalance: soulPassCheck ? soulPassCheck.soulPassBalance : "0",
+      soulPassContract: SOUL_PASS_CONTRACT,
+      fastTrackEligible: Boolean(firewallCheck?.safe && soulPassCheck?.hasSoulPass),
     },
+  };
+}
+
+async function evaluateSoulPassCertification(inputRaw, env = null, selfOrigin = null) {
+  const report = await checkAgentTrust(inputRaw, env, selfOrigin);
+  if (report.error) return report;
+
+  const firewallOk = report.checks.firewallSafe !== false;
+  const domainOk = report.checks.domainMatchesAgentCard !== false;
+  const eligible = firewallOk && domainOk && report.trustScore >= 25;
+
+  return {
+    eligible,
+    verdict: eligible ? "CERTIFIED_ELIGIBLE" : "DENIED",
+    combo: "ORI-SOUL-LICENSE-COMBO-1 (#10 + #13 + #02 + #18)",
+    ...report,
+    onChainContracts: {
+      soulPass: SOUL_PASS_CONTRACT,
+      golemFirewall: FIREWALL_CONTRACT,
+      anchorRegistry: ANCHOR_REGISTRY_CONTRACT,
+      autoBuybackRouter: PAY_TO,
+    },
+    feeUsdc: "2.50",
   };
 }
 
@@ -905,6 +970,34 @@ async function handleMcpRequest(request, env, ctx) {
         },
         seal: "ORI-𓆃",
       };
+    } else if (toolName === "ori_soulpass_certify") {
+      const certEval = await evaluateSoulPassCertification({ targetUrl: args?.targetUrl, address: args?.address, erc8004Id: args?.erc8004Id }, env, new URL(request.url).origin);
+      if (certEval.error) {
+        return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32602, message: certEval.error } });
+      }
+      payload = {
+        mode: "mcp-free",
+        ...certEval,
+        paidUpgradeHint: "Pass txHash or call POST /api/v1/x402/soulpass/certify ($2.50 USDC on Base via x402 PAYMENT-SIGNATURE) for a NIST ML-DSA-65 SoulPass Verification Certificate.",
+        x402InfoUrl: "/api/v1/x402/info",
+        seal: "ORI-𓆃",
+      };
+      if (args?.txHash) {
+        const txCheck = await verifyAndConsumeBaseTx(env, args.txHash, "/mcp:ori_soulpass_certify", "2500000", "25000000000000000000");
+        if (!txCheck.ok) return jsonResponse({ jsonrpc: "2.0", id, error: { code: 402, message: txCheck.reason } });
+        const issuedAt = new Date().toISOString();
+        const msg = `ORI-SOULPASS-V1|${certEval.origin}|${certEval.verdict}|${certEval.trustScore}|${txCheck.txHash}|${issuedAt}`;
+        const kp = await getPqKeypair(env);
+        payload = {
+          mode: "mcp-x402-paid",
+          ...certEval,
+          attestationMessage: msg,
+          mlDsa65SignatureBase64: toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(msg), kp.secretKey)),
+          mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+          verifiedOnChain: true,
+          seal: "ORI-𓆃",
+        };
+      }
     } else {
       return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32601, message: `Unknown tool: ${toolName}` } });
     }
@@ -1698,6 +1791,63 @@ export default {
         {
           receiptId,
           ...report,
+          attestationMessage,
+          mlDsa65SignatureBase64,
+          mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+          verifyEndpoint: "/api/v1/pq/verify",
+          verifiedOnChain: true,
+          paymentSettled: { network: "eip155:8453", payTo: PAY_TO, txHash: txCheck.txHash, asset: txCheck.paidAsset, amountRaw: txCheck.paidAmount },
+          seal: "ORI-𓆃",
+        },
+        200,
+        extraHeaders
+      );
+    }
+
+    if (pathname === "/api/v1/soulpass/certify" && request.method === "POST") {
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (_) {}
+      const certEval = await evaluateSoulPassCertification({ targetUrl: body?.targetUrl || body?.url, address: body?.address, erc8004Id: body?.erc8004Id }, env, url.origin);
+      if (certEval.error) return jsonResponse({ error: certEval.error }, 400);
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+      return jsonResponse({ mode: "free-preview", ...certEval, paidSignedEndpoint: "/api/v1/x402/soulpass/certify", seal: "ORI-𓆃" });
+    }
+
+    if (pathname === "/api/v1/x402/soulpass/certify") {
+      const auth = await authorizeX402Request(
+        request,
+        env,
+        ctx,
+        pathname,
+        `${url.origin}/api/v1/x402/soulpass/certify`,
+        "Combo #1: $ORI-SOUL Verified Agent License (#10 + #13 + #02 + #18) with ML-DSA-65 Certificate",
+        "25000000000000000000",
+        "2500000"
+      );
+      if (!auth.ok) return auth.response;
+      const { txCheck } = auth;
+
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (_) {}
+      const certEval = await evaluateSoulPassCertification({ targetUrl: body?.targetUrl || body?.url, address: body?.address, erc8004Id: body?.erc8004Id }, env, url.origin);
+      if (certEval.error) return jsonResponse({ error: certEval.error }, 400);
+
+      const issuedAt = new Date().toISOString();
+      const certId = "soul_" + randomHex(8);
+      const attestationMessage = `ORI-SOULPASS-V1|${certId}|${certEval.origin}|${certEval.verdict}|${certEval.trustScore}|${txCheck.txHash}|${issuedAt}`;
+      const kp = await getPqKeypair(env);
+      const mlDsa65SignatureBase64 = toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(attestationMessage), kp.secretKey));
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+
+      const extraHeaders = txCheck.settlementHeader ? { "PAYMENT-RESPONSE": txCheck.settlementHeader } : {};
+      return jsonResponse(
+        {
+          certId,
+          ...certEval,
           attestationMessage,
           mlDsa65SignatureBase64,
           mlDsa65PublicKeyBase64: kp.publicKeyBase64,

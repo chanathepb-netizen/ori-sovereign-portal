@@ -74,7 +74,7 @@ const toolsRes = msgs.find((m) => m.id === 2);
 const resourcesRes = msgs.find((m) => m.id === 3);
 const promptsRes = msgs.find((m) => m.id === 4);
 
-assert.equal(toolsRes?.result?.tools?.length, 9, "Expected 9 MCP tools");
+assert.equal(toolsRes?.result?.tools?.length, 10, "Expected 10 MCP tools");
 assert.equal(resourcesRes?.result?.resources?.length, 3, "Expected 3 MCP resources");
 assert.equal(promptsRes?.result?.prompts?.length, 2, "Expected 2 MCP prompts");
-console.log("OK MCP Introspection: 9 tools, 3 resources, 2 prompts verified.");
+console.log("OK MCP Introspection: 10 tools, 3 resources, 2 prompts verified.");

@@ -346,6 +346,46 @@ server.registerTool(
   async (args) => callRemoteMcpTool("ori_get_node_blueprint", args)
 );
 
+server.registerTool(
+  "ori_soulpass_certify",
+  {
+    title: "Certify AI Agent for ORI-SOUL Verified License",
+    description:
+      "Evaluates an AI agent for $ORI-SOUL Verified License eligibility (#10 ZKIdentitySoulPass, #13 Golem Firewall, #02 AnchorRegistry, #18 BuybackRouter). Provide at least one of targetUrl, address, or erc8004Id. Returns eligibility verdict, on-chain $ORI-SOUL balance, and fast-track status; omit txHash for a free preview or supply a Base payment txHash (>=2.50 USDC) for an ML-DSA-65 SoulPass Certificate.",
+    inputSchema: {
+      targetUrl: z
+        .string()
+        .url()
+        .optional()
+        .describe("Public https:// base URL of the agent to certify (e.g. https://ori-sovereign-portal.chanathep-b.workers.dev)."),
+      address: z
+        .string()
+        .regex(EVM_ADDRESS_RE)
+        .optional()
+        .describe("0x-prefixed 40-hexadecimal EVM wallet address of the agent on Base."),
+      erc8004Id: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe("Base Mainnet ERC-8004 Agent ID integer (e.g. 1234477)."),
+      txHash: z
+        .string()
+        .regex(EVM_TX_HASH_RE)
+        .optional()
+        .describe("Optional 0x-prefixed 64-hex Base payment txHash (>=2.50 USDC) for an ML-DSA-65 SoulPass Certificate."),
+    },
+    annotations: {
+      title: "Certify AI Agent for ORI-SOUL Verified License",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+  },
+  async (args) => callRemoteMcpTool("ori_soulpass_certify", args)
+);
+
 server.resource(
   "ori-live-metrics",
   "guardian://network/live-metrics",

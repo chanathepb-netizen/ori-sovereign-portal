@@ -8,6 +8,7 @@
     "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/agent/trust-check",
     "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/guardian/cosign",
     "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/guardian/full-check",
-    "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/threat-feed"
+    "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/threat-feed",
+    "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/soulpass/certify"
   ]
 }
