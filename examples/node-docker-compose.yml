@@ -1,0 +1,11 @@
+services:
+  ori-guardian-mcp:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    container_name: ori-guardian-mcp
+    restart: unless-stopped
+    stdin_open: true
+    environment:
+      - ORI_MCP_BASE_URL=https://ori-sovereign-portal.chanathep-b.workers.dev
+      - OPERATOR_WALLET=${OPERATOR_WALLET:-0xfa73bbc991238dcfbb4796e4f170a97e32625dfd}

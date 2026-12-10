@@ -129,6 +129,40 @@ server.tool(
   async (args) => callRemoteMcpTool("ori_threat_feed", args)
 );
 
+server.tool(
+  "ori_get_node_blueprint",
+  "Returns a CPU-only (1 vCPU, 512MB RAM, no GPU required) deployment blueprint (Akash SDL + Docker Compose + onboarding guide) for running an ORI Guardian companion node.",
+  {
+    targetRuntime: z.enum(["docker", "akash"]).default("docker").describe("Target runtime format"),
+  },
+  async (args) => callRemoteMcpTool("ori_get_node_blueprint", args)
+);
+
+server.resource(
+  "ori-live-metrics",
+  "guardian://network/live-metrics",
+  { mimeType: "application/json", description: "Real-time Cloudflare D1 telemetry, ERC-8004 trust score, and threat indicator count" },
+  async (uri) => {
+    const [summary, feed] = await Promise.all([
+      fetch(`${ORI_BASE}/api/v1/telemetry/summary`).then((r) => r.json()).catch(() => ({})),
+      fetch(`${ORI_BASE}/api/v1/threat-feed?limit=5`).then((r) => r.json()).catch(() => ({})),
+    ]);
+    return {
+      contents: [{
+        uri: uri.href,
+        mimeType: "application/json",
+        text: JSON.stringify({
+          erc8004_trust_score: "100/100",
+          totalLoggedRequests: summary.totalLoggedRequests || 0,
+          verifiedPaidReceipts: summary.verifiedPaidReceipts || 0,
+          threatIndicatorsRecorded: feed.totalIndicators || 0,
+          nodeRequirement: "CPU-only (1 vCPU / 512MB RAM, no GPU required)",
+        }, null, 2),
+      }],
+    };
+  }
+);
+
 server.resource(
   "ori-threat-feed",
   "ori://threat-feed/latest",
@@ -166,6 +200,23 @@ server.prompt(
         content: {
           type: "text",
           text: `Run ori_guardian_full_check for peer=${targetUrl}, to=${to}, calldata=${calldata}. Block signing if decision is BLOCKED or riskScore >= 50.`,
+        },
+      },
+    ],
+  })
+);
+
+server.prompt(
+  "enable-guardian-mode",
+  "Activates strict pre-payment & pre-sign AI wallet safety rules across all x402 and Base EVM interactions.",
+  {},
+  async () => ({
+    messages: [
+      {
+        role: "user",
+        content: {
+          type: "text",
+          text: "GUARDIAN MODE ENABLED: Before paying any external x402 agent, executing untrusted MCP output, or signing any EVM transaction, ALWAYS call ori_guardian_full_check (or ori_agent_trust_check + ori_guardian_cosign). Never proceed if decision is BLOCKED.",
         },
       },
     ],

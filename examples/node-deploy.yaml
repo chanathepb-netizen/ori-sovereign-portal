@@ -1,0 +1,41 @@
+---
+version: "2.0"
+
+services:
+  ori-guardian-node:
+    image: node:22-alpine
+    command:
+      - "sh"
+      - "-c"
+      - "npx -y ori-sovereign-portal"
+    env:
+      - ORI_MCP_BASE_URL=https://ori-sovereign-portal.chanathep-b.workers.dev
+      - OPERATOR_WALLET=0xfa73bbc991238dcfbb4796e4f170a97e32625dfd
+    expose:
+      - port: 8080
+        as: 80
+        to:
+          - global: true
+
+profiles:
+  compute:
+    ori-guardian-node:
+      resources:
+        cpu:
+          units: 1.0
+        memory:
+          size: 512Mi
+        storage:
+          size: 512Mi
+  placement:
+    dcloud:
+      pricing:
+        ori-guardian-node:
+          denom: uakt
+          amount: 1000
+
+deployment:
+  ori-guardian-node:
+    dcloud:
+      profile: ori-guardian-node
+      count: 1
