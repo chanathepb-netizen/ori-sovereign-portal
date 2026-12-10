@@ -40,100 +40,308 @@ export const server = new McpServer({
   version: "1.4.0",
 });
 
-server.tool(
+const EVM_ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/;
+const EVM_TX_HASH_RE = /^0x[a-fA-F0-9]{64}$/;
+
+server.registerTool(
   "ori_guardrail_scan",
-  "Deterministic AI Guardrail Scanner: detects prompt injection, leaked API/private keys, dangerous shell/RCE, SQLi, and PII with zero LLM latency. Paid ML-DSA-65 receipt via x402 ($0.001 USDC).",
   {
-    content: z.string().min(1).max(16000).describe("Prompt, LLM response, or code snippet to scan"),
+    title: "Scan Text or Code for Prompt Injection and Secrets",
+    description:
+      "Scans untrusted prompts, LLM outputs, or code snippets for prompt injection, leaked API/private keys, remote code execution (RCE), SQL injection, and PII without LLM latency. Call before executing untrusted agent text or code. Returns verdict (ALLOW or BLOCK), riskScore (0-100), findings list, and redactedText; omit payment for a free preview or use the x402 endpoint for an ML-DSA-65 signed receipt.",
+    inputSchema: {
+      content: z
+        .string()
+        .min(1)
+        .max(16000)
+        .describe("Untrusted prompt, LLM output, or code snippet to scan (1 to 16,000 characters)."),
+    },
+    annotations: {
+      title: "Scan Text or Code for Prompt Injection and Secrets",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
   },
   async (args) => callRemoteMcpTool("ori_guardrail_scan", args)
 );
 
-server.tool(
+server.registerTool(
   "ori_firewall_audit",
-  "Queries Base Mainnet Golem Autoimmune Firewall (#13) for an EVM 0x address to check MEV/Sybil risk and Dignity Metric L(t).",
   {
-    targetAddress: z.string().regex(/^0x[a-fA-F0-9]{40}$/).describe("0x-prefixed 40-hex EVM address to audit"),
+    title: "Audit EVM Address on Golem Autoimmune Firewall",
+    description:
+      "Queries the Base Mainnet Golem Autoimmune Firewall contract to check whether an EVM address is flagged for MEV, Sybil, or drainer activity. Returns safety status, risk score, and Dignity Metric L(t) for the given address.",
+    inputSchema: {
+      targetAddress: z
+        .string()
+        .regex(EVM_ADDRESS_RE)
+        .describe("0x-prefixed 40-hexadecimal EVM address to audit (e.g. 0xfa73bbc991238dcfbb4796e4f170a97e32625dfd)."),
+    },
+    annotations: {
+      title: "Audit EVM Address on Golem Autoimmune Firewall",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
   },
   async (args) => callRemoteMcpTool("ori_firewall_audit", args)
 );
 
-server.tool(
+server.registerTool(
   "ori_depin_quote",
-  "Compares live GPU compute pricing across ORI-DeAI-Node, Akash, io.net, and Aethir.",
   {
-    gpuModel: z.string().default("A100").describe("GPU model (e.g. A100, H100)"),
-    gpuCount: z.number().int().min(1).max(64).default(1).describe("GPU count (1-64)"),
+    title: "Compare Decentralized GPU Compute Pricing",
+    description:
+      "Compares live hourly GPU compute pricing across ORI-DeAI-Node, Akash, io.net, and Aethir for a requested GPU model and count. Returns the lowest-cost provider alongside the full sorted quote comparison.",
+    inputSchema: {
+      gpuModel: z
+        .string()
+        .min(1)
+        .max(32)
+        .default("A100")
+        .describe("GPU model identifier (e.g. 'A100', 'H100', 'L40S')."),
+      gpuCount: z
+        .number()
+        .int()
+        .min(1)
+        .max(64)
+        .default(1)
+        .describe("Number of GPUs requested (integer from 1 to 64)."),
+    },
+    annotations: {
+      title: "Compare Decentralized GPU Compute Pricing",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
   },
   async (args) => callRemoteMcpTool("ori_depin_quote", args)
 );
 
-server.tool(
+server.registerTool(
   "ori_pq_verify",
-  "Verifies a NIST FIPS 204 ML-DSA-65 (Dilithium3) post-quantum signature against ORI's public key or a supplied key.",
   {
-    message: z.string().describe("Signed message string"),
-    signatureBase64: z.string().describe("Base64-encoded ML-DSA-65 signature"),
-    publicKeyBase64: z.string().optional().describe("Optional Base64-encoded ML-DSA-65 public key"),
+    title: "Verify Post-Quantum ML-DSA-65 Signature",
+    description:
+      "Verifies a NIST FIPS 204 ML-DSA-65 (Dilithium3) post-quantum cryptographic signature against ORI's public key or a caller-supplied Base64 public key. Returns a boolean validity result and key fingerprint.",
+    inputSchema: {
+      message: z
+        .string()
+        .min(1)
+        .describe("Exact UTF-8 message string that was signed."),
+      signatureBase64: z
+        .string()
+        .min(1)
+        .describe("Base64-encoded NIST FIPS 204 ML-DSA-65 signature."),
+      publicKeyBase64: z
+        .string()
+        .min(1)
+        .optional()
+        .describe("Optional Base64-encoded ML-DSA-65 public key; defaults to ORI's official public key if omitted."),
+    },
+    annotations: {
+      title: "Verify Post-Quantum ML-DSA-65 Signature",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
   },
   async (args) => callRemoteMcpTool("ori_pq_verify", args)
 );
 
-server.tool(
+server.registerTool(
   "ori_agent_trust_check",
-  "Audits an external AI Agent by URL, 0x address, or Base ERC-8004 Agent ID: checks ERC-8004 tokenURI, /.well-known/agent.json anti-spoofing, x402 manifest, and Golem Firewall (#13).",
   {
-    targetUrl: z.string().optional().describe("Optional public https:// base URL of target agent"),
-    address: z.string().optional().describe("Optional 0x EVM payTo/agent address on Base"),
-    erc8004Id: z.number().int().optional().describe("Optional Base Mainnet ERC-8004 Agent ID"),
-    txHash: z.string().optional().describe("Optional Base txHash (>=0.001 USDC) for ML-DSA-65 signed report"),
+    title: "Audit External AI Agent Identity and Endpoints",
+    description:
+      "Audits an external AI agent before sending x402 payments or interacting with its API. Provide at least one of targetUrl, address, or erc8004Id. Checks /.well-known/agent.json anti-spoofing, x402 payment manifest, ERC-8004 identity on Base Mainnet, and Golem Firewall status; returns trustLevel, trustScore (0-100), and detailed check flags.",
+    inputSchema: {
+      targetUrl: z
+        .string()
+        .url()
+        .optional()
+        .describe("Public https:// base URL of the target agent (e.g. https://ori-sovereign-portal.chanathep-b.workers.dev)."),
+      address: z
+        .string()
+        .regex(EVM_ADDRESS_RE)
+        .optional()
+        .describe("0x-prefixed 40-hexadecimal EVM payTo or agent wallet address on Base."),
+      erc8004Id: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe("Base Mainnet ERC-8004 Agent ID integer (e.g. 1234477)."),
+      txHash: z
+        .string()
+        .regex(EVM_TX_HASH_RE)
+        .optional()
+        .describe("Optional 0x-prefixed 64-hex Base payment txHash (>=0.001 USDC) to receive an ML-DSA-65 signed report."),
+    },
+    annotations: {
+      title: "Audit External AI Agent Identity and Endpoints",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
   },
   async (args) => callRemoteMcpTool("ori_agent_trust_check", args)
 );
 
-server.tool(
+server.registerTool(
   "ori_guardian_cosign",
-  "Pre-Sign AI Wallet Guardian: evaluates a proposed EVM transaction (to, valueWei, calldata, intent) with Golem Firewall (#13) + Guardrail Scanner.",
   {
-    to: z.string().describe("0x-prefixed target contract or recipient address"),
-    valueWei: z.string().default("0").describe("Optional value in wei"),
-    calldata: z.string().default("0x").describe("Optional hex calldata"),
-    intent: z.string().default("").describe("Human/agent-readable transaction intent"),
-    txHash: z.string().optional().describe("Optional Base txHash (>=0.005 USDC) for ML-DSA-65 co-sign receipt"),
+    title: "Screen EVM Transaction Before Wallet Signing",
+    description:
+      "Pre-sign wallet guardrail for EVM transactions. Evaluates recipient address, value in wei, calldata (detecting unlimited ERC-20 approve and setApprovalForAll drainers), and human intent against Golem Firewall and Guardrail Scanner. Returns ALLOW or BLOCK verdict, riskScore, and warnings; omit txHash for a free preview or supply a Base payment txHash for an ML-DSA-65 co-signature.",
+    inputSchema: {
+      to: z
+        .string()
+        .regex(EVM_ADDRESS_RE)
+        .describe("0x-prefixed 40-hexadecimal target contract or recipient EVM address."),
+      valueWei: z
+        .string()
+        .regex(/^[0-9]+$/)
+        .default("0")
+        .describe("Native ETH value to transfer in wei as a base-10 integer string (default '0')."),
+      calldata: z
+        .string()
+        .regex(/^0x([a-fA-F0-9]{2})*$/)
+        .default("0x")
+        .describe("Hex-encoded EVM transaction calldata starting with 0x (default '0x')."),
+      intent: z
+        .string()
+        .max(1000)
+        .default("")
+        .describe("Human or agent-readable description of the intended transaction action."),
+      txHash: z
+        .string()
+        .regex(EVM_TX_HASH_RE)
+        .optional()
+        .describe("Optional 0x-prefixed 64-hex Base payment txHash (>=0.005 USDC) to issue an ML-DSA-65 co-sign receipt."),
+    },
+    annotations: {
+      title: "Screen EVM Transaction Before Wallet Signing",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
   },
   async (args) => callRemoteMcpTool("ori_guardian_cosign", args)
 );
 
-server.tool(
+server.registerTool(
   "ori_guardian_full_check",
-  "Bundled A2A Scam Checker + Pre-Sign Wallet Guardian in 1 call: verifies peer agent AND proposed tx, returning unified riskScore, ERC-8004 trust, and Golem Firewall decision.",
   {
-    targetUrl: z.string().optional().describe("Optional peer agent https:// URL"),
-    erc8004Id: z.number().int().optional().describe("Optional Base Mainnet ERC-8004 Agent ID"),
-    to: z.string().optional().describe("0x target contract or recipient address"),
-    valueWei: z.string().default("0").describe("Optional value in wei"),
-    calldata: z.string().default("0x").describe("Optional hex calldata"),
-    intent: z.string().default("").describe("Human/agent-readable transaction intent"),
-    txHash: z.string().optional().describe("Optional Base txHash (>=0.005 USDC) for ML-DSA-65 Co-Sign Certificate"),
+    title: "Run Combined Agent Trust and Transaction Safety Audit",
+    description:
+      "Combines external AI agent verification and pre-sign EVM transaction screening in a single call. Provide at least one agent identifier (targetUrl or erc8004Id) or transaction target (to). Returns unified riskScore, agent trust checks, Golem Firewall status, and ALLOW/BLOCK decision; omit txHash for a free preview.",
+    inputSchema: {
+      targetUrl: z
+        .string()
+        .url()
+        .optional()
+        .describe("Optional peer agent https:// base URL (e.g. https://example-agent.com)."),
+      erc8004Id: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe("Optional Base Mainnet ERC-8004 Agent ID integer (e.g. 1234477)."),
+      to: z
+        .string()
+        .regex(EVM_ADDRESS_RE)
+        .optional()
+        .describe("Optional 0x-prefixed 40-hexadecimal target contract or recipient address."),
+      valueWei: z
+        .string()
+        .regex(/^[0-9]+$/)
+        .default("0")
+        .describe("Native ETH value in wei as a base-10 integer string (default '0')."),
+      calldata: z
+        .string()
+        .regex(/^0x([a-fA-F0-9]{2})*$/)
+        .default("0x")
+        .describe("Hex-encoded EVM calldata starting with 0x (default '0x')."),
+      intent: z
+        .string()
+        .max(1000)
+        .default("")
+        .describe("Human or agent-readable transaction intent for policy alignment."),
+      txHash: z
+        .string()
+        .regex(EVM_TX_HASH_RE)
+        .optional()
+        .describe("Optional 0x-prefixed 64-hex Base payment txHash (>=0.005 USDC) for an ML-DSA-65 Co-Sign Certificate."),
+    },
+    annotations: {
+      title: "Run Combined Agent Trust and Transaction Safety Audit",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
   },
   async (args) => callRemoteMcpTool("ori_guardian_full_check", args)
 );
 
-server.tool(
+server.registerTool(
   "ori_threat_feed",
-  "Real-time Global Agent Threat Intelligence Feed ('Agent Interpol'): returns verified blocked 0x addresses, scam agent origins, and calldata threat patterns from D1.",
   {
-    limit: z.number().int().min(1).max(100).default(25).describe("Max threat indicators to return (1-100)"),
-    txHash: z.string().optional().describe("Optional Base txHash (>=0.001 USDC) for ML-DSA-65 signed feed"),
+    title: "Fetch Verified AI Agent Threat Intelligence Feed",
+    description:
+      "Retrieves recent verified threat indicators detected by ORI Guardian, including blocked 0x addresses, malicious agent URLs, and risky calldata patterns. Returns totalIndicators and an array of timestamped threat entries; omit txHash for a free preview or supply a Base payment txHash for an ML-DSA-65 signed feed.",
+    inputSchema: {
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .max(100)
+        .default(25)
+        .describe("Maximum number of recent threat indicators to return (integer from 1 to 100, default 25)."),
+      txHash: z
+        .string()
+        .regex(EVM_TX_HASH_RE)
+        .optional()
+        .describe("Optional 0x-prefixed 64-hex Base payment txHash (>=0.001 USDC) for an ML-DSA-65 signed threat feed."),
+    },
+    annotations: {
+      title: "Fetch Verified AI Agent Threat Intelligence Feed",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
   },
   async (args) => callRemoteMcpTool("ori_threat_feed", args)
 );
 
-server.tool(
+server.registerTool(
   "ori_get_node_blueprint",
-  "Returns a CPU-only (1 vCPU, 512MB RAM, no GPU required) deployment blueprint (Akash SDL + Docker Compose + onboarding guide) for running an ORI Guardian companion node.",
   {
-    targetRuntime: z.enum(["docker", "akash"]).default("docker").describe("Target runtime format"),
+    title: "Get Companion Node Deployment Blueprint",
+    description:
+      "Returns a CPU-only (1 vCPU, 512 MB RAM, no GPU required) deployment blueprint with Docker Compose or Akash SDL configuration URLs, onboarding guide, and settlement endpoints for running an ORI Guardian companion node.",
+    inputSchema: {
+      targetRuntime: z
+        .enum(["docker", "akash"])
+        .default("docker")
+        .describe("Deployment runtime format: 'docker' for Docker Compose or 'akash' for Akash SDL."),
+    },
+    annotations: {
+      title: "Get Companion Node Deployment Blueprint",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
   },
   async (args) => callRemoteMcpTool("ori_get_node_blueprint", args)
 );
