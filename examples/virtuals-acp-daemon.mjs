@@ -9,16 +9,63 @@
  */
 
 import { spawn, execFile } from "node:child_process";
+import fs from "node:fs";
 import http from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import readline from "node:readline";
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+function loadLocalEnv() {
+  const envPath = path.join(__dirname, ".env");
+  if (!fs.existsSync(envPath)) return;
+  for (const rawLine of fs.readFileSync(envPath, "utf8").split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    const eq = line.indexOf("=");
+    if (eq <= 0) continue;
+    const key = line.slice(0, eq).trim();
+    const val = line.slice(eq + 1).trim();
+    if (!(key in process.env) && val) process.env[key] = val;
+  }
+}
+loadLocalEnv();
+
 const execFileAsync = promisify(execFile);
 const ORI_BASE = process.env.ORI_BASE_URL || "https://ori-sovereign-portal.chanathep-b.workers.dev";
+const NVIDIA_API_KEY = process.env.NVIDIA_API_KEY || "";
+const NVIDIA_SAFETY_MODEL = process.env.NVIDIA_SAFETY_MODEL || "nvidia/llama-3.1-nemotron-safety-guard-8b-v3";
 const HEALTH_PORT = Number.parseInt(process.env.PORT || "8080", 10);
 const DEFAULT_CHAIN_ID = "8453";
 const DEFAULT_PRICE = "0.01";
 let listenerState = "starting";
+
+async function runNvidiaSafetySecondOpinion(payload) {
+  if (!NVIDIA_API_KEY) return null;
+  try {
+    const res = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
+      method: "POST",
+      signal: AbortSignal.timeout(6000),
+      headers: {
+        Authorization: `Bearer ${NVIDIA_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: NVIDIA_SAFETY_MODEL,
+        temperature: 0,
+        max_tokens: 200,
+        messages: [{ role: "user", content: JSON.stringify(payload).slice(0, 3000) }],
+      }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const review = data?.choices?.[0]?.message?.content?.trim() || null;
+    return review ? { model: NVIDIA_SAFETY_MODEL, review } : null;
+  } catch (_) {
+    return null;
+  }
+}
 
 async function runAcp(args) {
   const { stdout } = await execFileAsync("npx", ["-y", "@virtuals-protocol/acp-cli", ...args, "--json"], {
@@ -84,13 +131,21 @@ async function handleJobFunded(ev) {
     endpoint = "/api/v1/agent/trust-check";
   }
 
-  const checkRes = await fetch(`${ORI_BASE}${endpoint}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(reqPayload),
-  });
+  const [checkRes, nvidiaSafetyReview] = await Promise.all([
+    fetch(`${ORI_BASE}${endpoint}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(reqPayload),
+    }),
+    runNvidiaSafetySecondOpinion(reqPayload),
+  ]);
   const report = await checkRes.json();
-  const deliverable = JSON.stringify({ ...report, routedEndpoint: endpoint, seal: "ORI-𓆃" });
+  const deliverable = JSON.stringify({
+    ...report,
+    ...(nvidiaSafetyReview ? { nvidiaSafetyReview } : {}),
+    routedEndpoint: endpoint,
+    seal: "ORI-𓆃",
+  });
 
   const subRes = await runAcp(["provider", "submit", "--job-id", jobId, "--deliverable", deliverable, "--chain-id", chainId]);
   console.log(`[ORI ACP] submitted deliverable #${jobId}:`, subRes?.status || "ok");
