@@ -31,8 +31,15 @@ async function handleJobCreated(ev) {
   const jobId = String(ev.jobId || ev.job_id || "");
   const chainId = String(ev.chainId || ev.chain_id || DEFAULT_CHAIN_ID);
   if (!jobId) return;
-  console.log(`[ORI ACP] job.created #${jobId} (chain ${chainId}) -> setting budget ${DEFAULT_PRICE}`);
-  const res = await runAcp(["provider", "set-budget", "--job-id", jobId, "--amount", DEFAULT_PRICE, "--chain-id", chainId]);
+  const offeringName = String(ev.offeringName || ev.jobName || ev.name || "");
+  const budget =
+    offeringName === "ori_soulpass_certify"
+      ? "2.50"
+      : offeringName === "pq_deliverable_notary"
+        ? "0.02"
+        : DEFAULT_PRICE;
+  console.log(`[ORI ACP] job.created #${jobId} (${offeringName || "default"}, chain ${chainId}) -> setting budget ${budget}`);
+  const res = await runAcp(["provider", "set-budget", "--job-id", jobId, "--amount", budget, "--chain-id", chainId]);
   console.log(`[ORI ACP] set-budget #${jobId}:`, res?.status || "ok");
 }
 
@@ -51,8 +58,11 @@ async function handleJobFunded(ev) {
     reqPayload = { intent: String(reqMsg?.content || "") };
   }
 
+  const offeringName = String(ev.offeringName || ev.jobName || ev.name || "");
   let endpoint = "/api/v1/guardian/full-check";
-  if (reqPayload.payload && !reqPayload.to && !reqPayload.targetUrl && !reqPayload.erc8004Id) {
+  if (offeringName === "ori_soulpass_certify" || reqPayload.certifySoulPass) {
+    endpoint = "/api/v1/soulpass/certify";
+  } else if (reqPayload.payload && !reqPayload.to && !reqPayload.targetUrl && !reqPayload.erc8004Id) {
     // pq_deliverable_notary: scan payload safety & attach PQ public key + SHA-256 digest
     const [scanRes, pkRes] = await Promise.all([
       fetch(`${ORI_BASE}/api/v1/guardrail/scan`, {
