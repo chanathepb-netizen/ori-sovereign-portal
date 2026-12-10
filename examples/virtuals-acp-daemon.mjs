@@ -114,6 +114,9 @@ function startHealthServer() {
     res.writeHead(404);
     res.end("Not Found");
   });
+  server.on("error", (err) => {
+    console.warn(`[ORI ACP] Health server skipped (${err.code || err.message}); daemon continues.`);
+  });
   server.listen(HEALTH_PORT, "0.0.0.0", () => {
     console.log(`[ORI ACP] Health server listening on 0.0.0.0:${HEALTH_PORT}/health`);
   });
