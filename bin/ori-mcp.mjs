@@ -163,7 +163,7 @@ server.registerTool(
   {
     title: "Verify Post-Quantum ML-DSA-65 Signature",
     description:
-      "Use ONLY for verifying an existing NIST FIPS 204 ML-DSA-65 (Dilithium3) post-quantum cryptographic signature against ORI's public key or a caller-supplied Base64 key. Returns boolean validity and standard identifier.",
+      "Use ONLY for verifying an existing NIST FIPS 204 ML-DSA-65 (Dilithium3) post-quantum cryptographic signature against ORI's public key or a caller-supplied Base64 key. Do NOT use to mint new attestations (use POST /api/v1/x402/pq/attest). Read-only and free: returns valid=true if authentic, valid=false on signature mismatch, or -32602 if required fields are missing or malformed.",
     inputSchema: {
       message: z
         .string()
@@ -403,7 +403,7 @@ server.registerTool(
   {
     title: "Get Companion Node Deployment Blueprint",
     description:
-      "Use ONLY for retrieving CPU-only (1 vCPU, 512 MB RAM, no GPU) deployment templates (Docker Compose or Akash SDL) and onboarding docs to run an ORI Guardian companion node. Do NOT use for GPU price quotes (use ori_depin_quote).",
+      "Use ONLY for retrieving CPU-only (1 vCPU, 512 MB RAM, no GPU) deployment templates (Docker Compose or Akash SDL) and onboarding docs to run an ORI Guardian companion node. Do NOT use for GPU price quotes (use ori_depin_quote) or security audits. Read-only, side-effect free, and requires no API key or setup.",
     inputSchema: {
       targetRuntime: z
         .enum(["docker", "akash"])
