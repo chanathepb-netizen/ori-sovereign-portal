@@ -9,13 +9,16 @@
  */
 
 import { spawn, execFile } from "node:child_process";
+import http from "node:http";
 import { promisify } from "node:util";
 import readline from "node:readline";
 
 const execFileAsync = promisify(execFile);
 const ORI_BASE = process.env.ORI_BASE_URL || "https://ori-sovereign-portal.chanathep-b.workers.dev";
+const HEALTH_PORT = Number.parseInt(process.env.PORT || "8080", 10);
 const DEFAULT_CHAIN_ID = "8453";
 const DEFAULT_PRICE = "0.01";
+let listenerState = "starting";
 
 async function runAcp(args) {
   const { stdout } = await execFileAsync("npx", ["-y", "@virtuals-protocol/acp-cli", ...args, "--json"], {
@@ -83,8 +86,32 @@ async function handleJobFunded(ev) {
   console.log(`[ORI ACP] submitted deliverable #${jobId}:`, subRes?.status || "ok");
 }
 
+function startHealthServer() {
+  const server = http.createServer((req, res) => {
+    if (req.url === "/health" || req.url === "/") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          ok: true,
+          service: "ori-virtuals-acp-daemon",
+          status: listenerState,
+          oriBase: ORI_BASE,
+          seal: "ORI-𓆃",
+        })
+      );
+      return;
+    }
+    res.writeHead(404);
+    res.end("Not Found");
+  });
+  server.listen(HEALTH_PORT, "0.0.0.0", () => {
+    console.log(`[ORI ACP] Health server listening on 0.0.0.0:${HEALTH_PORT}/health`);
+  });
+}
+
 function startListener() {
   console.log("🦌 Starting ORI Guardian Virtuals ACP Event Daemon...");
+  listenerState = "connecting";
   const child = spawn("npx", ["-y", "@virtuals-protocol/acp-cli", "events", "listen", "--all"], {
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -105,13 +132,18 @@ function startListener() {
 
   child.stderr.on("data", (d) => {
     const msg = d.toString().trim();
-    if (msg) console.error("[ORI ACP stderr]", msg);
+    if (msg) {
+      if (msg.includes("connected")) listenerState = "connected";
+      console.error("[ORI ACP stderr]", msg);
+    }
   });
 
   child.on("exit", (code) => {
+    listenerState = "restarting";
     console.warn(`[ORI ACP] listener exited (${code}), restarting in 5s...`);
     setTimeout(startListener, 5000);
   });
 }
 
+startHealthServer();
 startListener();
