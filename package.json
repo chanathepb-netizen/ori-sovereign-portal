@@ -13,8 +13,8 @@
     "url": "https://github.com/chanathepb-netizen/ori-sovereign-portal.git"
   },
   "scripts": {
-    "check": "node scripts/smoke_check.mjs",
-    "test": "node scripts/smoke_check.mjs"
+    "check": "node scripts/smoke_check.mjs && node scripts/agentshield_check.mjs",
+    "test": "node scripts/smoke_check.mjs && node scripts/agentshield_check.mjs"
   },
   "keywords": [
     "base",
