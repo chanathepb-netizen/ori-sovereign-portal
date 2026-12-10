@@ -8,3 +8,10 @@ node_modules/
 wrangler.jsonc
 vercel.json
 .git/
+.wrangler/
+.firebase/
+crystals/
+.env
+.env.*
+**/.env
+**/.env.*
