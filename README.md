@@ -41,7 +41,13 @@ flowchart LR
 
 ## ⚡ Quickstart: Call ORI x402 AI Gateway & Remote MCP
 
-Connect via **Remote MCP** (`Claude Desktop`, `Cursor`, `Antigravity`, `OpenClaw`):
+Connect via **Remote MCP** (`Claude Desktop`, `Cursor`, `Antigravity`, `OpenClaw`, `OpenCode`, `Pi`):
+```bash
+# OpenCode (opencode.ai)
+opencode mcp add ori-sovereign --url https://ori-sovereign-portal.chanathep-b.workers.dev/mcp
+# Pi Coding Agent (pi.dev)
+pi install npm:pi-mcp-adapter
+```
 ```json
 {
   "mcpServers": {
@@ -56,6 +62,7 @@ Or run the bundled **local stdio MCP server** (`bin/ori-mcp.mjs` / `Dockerfile`)
 ```bash
 npx ori-sovereign-portal
 npx skills add chanathepb-netizen/ori-sovereign-portal
+pi install git:github.com/chanathepb-netizen/ori-pre-sign-guardrail
 ```
 
 ### 🧩 MCP Server Implementation (10 Tools, 3 Resources, 2 Prompts)
