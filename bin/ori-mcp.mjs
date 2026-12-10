@@ -123,7 +123,7 @@ server.registerTool(
   {
     title: "Compare Decentralized GPU Compute Pricing",
     description:
-      "Use ONLY for comparing hourly GPU compute pricing across ORI-DeAI-Node, Akash, io.net, and Aethir. Do NOT use for security audits or node deployment templates (use ori_get_node_blueprint). Returns bestQuote and sorted allQuotes list.",
+      "Use ONLY for comparing hourly GPU compute pricing across ORI-DeAI-Node, Akash, io.net, and Aethir. Computed deterministically in-memory with sub-millisecond latency and no external provider network failures. Do NOT use for security audits or node deployment templates (use ori_get_node_blueprint). Returns bestQuote and sorted allQuotes list.",
     inputSchema: {
       gpuModel: z
         .string()
@@ -249,7 +249,7 @@ server.registerTool(
   {
     title: "Screen EVM Transaction Before Wallet Signing",
     description:
-      "Use ONLY for pre-sign screening of a standalone EVM transaction (recipient address, wei value, calldata, and intent) when no external AI agent URL/ERC-8004 audit is needed. Do NOT use when also verifying a peer AI agent (use ori_guardian_full_check) or for address-only checks (use ori_firewall_audit). Omit txHash for a free preview or pass a Base txHash (>=0.005 USDC) for an ML-DSA-65 co-sign receipt.",
+      "Use ONLY for pre-sign screening of a standalone EVM transaction (recipient address, wei value, calldata, and intent) when no external AI agent URL/ERC-8004 audit is needed. Do NOT use when also verifying a peer AI agent (use ori_guardian_full_check) or for address-only checks (use ori_firewall_audit). Read-only: returns decision (APPROVED to proceed, or BLOCKED meaning do NOT sign/broadcast due to firewall, guardrail, or drainer risk), risk warnings, and firewall status; invalid addresses throw -32602. Omit txHash for a free preview or pass a Base txHash (>=0.005 USDC) for an ML-DSA-65 co-sign receipt.",
     inputSchema: {
       to: z
         .string()
@@ -301,7 +301,7 @@ server.registerTool(
   {
     title: "Run Combined Agent Trust and Transaction Safety Audit",
     description:
-      "Use ONLY when you need BOTH peer AI agent verification (targetUrl or erc8004Id) AND pre-sign EVM transaction screening (to, valueWei, calldata) in a single atomic call. For agent-only checks use ori_agent_trust_check; for transaction-only screening use ori_guardian_cosign. Omit txHash for a free preview or pass a Base txHash (>=0.005 USDC) for an ML-DSA-65 Co-Sign Certificate.",
+      "Use ONLY when you need BOTH peer AI agent verification (targetUrl or erc8004Id) AND pre-sign EVM transaction screening (to, valueWei, calldata) in a single atomic call. For agent-only checks use ori_agent_trust_check; for transaction-only screening use ori_guardian_cosign. At least one of targetUrl, erc8004Id, or to must be supplied (otherwise returns -32602). Read-only and free by default; pass a Base txHash (>=0.005 USDC) for an ML-DSA-65 Co-Sign Certificate.",
     inputSchema: {
       targetUrl: z
         .string()
