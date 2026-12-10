@@ -32,12 +32,21 @@ async function callRemoteMcpTool(name, args) {
       isError: true,
     };
   }
-  return rpc.result;
+  const result = rpc.result || {};
+  if (!result.structuredContent && typeof result?.content?.[0]?.text === "string") {
+    try {
+      const parsed = JSON.parse(result.content[0].text);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        result.structuredContent = parsed;
+      }
+    } catch (_) {}
+  }
+  return result;
 }
 
 export const server = new McpServer({
   name: "ori-sovereign-garden-mcp",
-  version: "1.4.0",
+  version: "1.4.2",
 });
 
 const EVM_ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/;
@@ -48,13 +57,22 @@ server.registerTool(
   {
     title: "Scan Text or Code for Prompt Injection and Secrets",
     description:
-      "Scans untrusted prompts, LLM outputs, or code snippets for prompt injection, leaked API/private keys, remote code execution (RCE), SQL injection, and PII without LLM latency. Call before executing untrusted agent text or code. Returns verdict (ALLOW or BLOCK), riskScore (0-100), findings list, and redactedText; omit payment for a free preview or use the x402 endpoint for an ML-DSA-65 signed receipt.",
+      "Use ONLY for scanning raw text, prompts, LLM outputs, or code snippets for prompt injection, leaked API/private keys, remote code execution (RCE), SQL injection, and PII without LLM latency. Do NOT use for auditing EVM addresses (use ori_firewall_audit), agent URLs (use ori_agent_trust_check), or transaction calldata (use ori_guardian_cosign). Returns verdict (ALLOW, WARN, or BLOCK), riskScore (0-100), findings list, and redactedText.",
     inputSchema: {
       content: z
         .string()
         .min(1)
         .max(16000)
         .describe("Untrusted prompt, LLM output, or code snippet to scan (1 to 16,000 characters)."),
+    },
+    outputSchema: {
+      mode: z.string(),
+      verdict: z.enum(["ALLOW", "WARN", "BLOCK"]),
+      riskScore: z.number(),
+      findingsCount: z.number(),
+      findings: z.array(z.record(z.any())),
+      redactedText: z.string(),
+      seal: z.string().optional(),
     },
     annotations: {
       title: "Scan Text or Code for Prompt Injection and Secrets",
@@ -72,12 +90,22 @@ server.registerTool(
   {
     title: "Audit EVM Address on Golem Autoimmune Firewall",
     description:
-      "Queries the Base Mainnet Golem Autoimmune Firewall contract to check whether an EVM address is flagged for MEV, Sybil, or drainer activity. Returns safety status, risk score, and Dignity Metric L(t) for the given address.",
+      "Use ONLY for checking a single 0x EVM address directly against the Base Mainnet Golem Autoimmune Firewall contract (#13) for MEV, Sybil, or drainer flags. Do NOT use for auditing agent URLs/ERC-8004 cards (use ori_agent_trust_check), screening transaction calldata (use ori_guardian_cosign), or listing global threats (use ori_threat_feed). Returns safety boolean, threatLevel, and dignityScore.",
     inputSchema: {
       targetAddress: z
         .string()
         .regex(EVM_ADDRESS_RE)
         .describe("0x-prefixed 40-hexadecimal EVM address to audit (e.g. 0xfa73bbc991238dcfbb4796e4f170a97e32625dfd)."),
+    },
+    outputSchema: {
+      mode: z.string(),
+      targetAddress: z.string(),
+      safe: z.boolean(),
+      threatLevel: z.string(),
+      dignityScore: z.number(),
+      onChainFirewall: z.string(),
+      verifiedOnChain: z.boolean().optional(),
+      seal: z.string().optional(),
     },
     annotations: {
       title: "Audit EVM Address on Golem Autoimmune Firewall",
@@ -95,7 +123,7 @@ server.registerTool(
   {
     title: "Compare Decentralized GPU Compute Pricing",
     description:
-      "Compares live hourly GPU compute pricing across ORI-DeAI-Node, Akash, io.net, and Aethir for a requested GPU model and count. Returns the lowest-cost provider alongside the full sorted quote comparison.",
+      "Use ONLY for comparing hourly GPU compute pricing across ORI-DeAI-Node, Akash, io.net, and Aethir. Do NOT use for security audits or node deployment templates (use ori_get_node_blueprint). Returns bestQuote and sorted allQuotes list.",
     inputSchema: {
       gpuModel: z
         .string()
@@ -110,6 +138,14 @@ server.registerTool(
         .max(64)
         .default(1)
         .describe("Number of GPUs requested (integer from 1 to 64)."),
+    },
+    outputSchema: {
+      mode: z.string(),
+      gpuModel: z.string(),
+      gpuCount: z.number(),
+      bestQuote: z.record(z.any()),
+      allQuotes: z.array(z.record(z.any())),
+      seal: z.string().optional(),
     },
     annotations: {
       title: "Compare Decentralized GPU Compute Pricing",
@@ -127,7 +163,7 @@ server.registerTool(
   {
     title: "Verify Post-Quantum ML-DSA-65 Signature",
     description:
-      "Verifies a NIST FIPS 204 ML-DSA-65 (Dilithium3) post-quantum cryptographic signature against ORI's public key or a caller-supplied Base64 public key. Returns a boolean validity result and key fingerprint.",
+      "Use ONLY for verifying an existing NIST FIPS 204 ML-DSA-65 (Dilithium3) post-quantum cryptographic signature against ORI's public key or a caller-supplied Base64 key. Returns boolean validity and standard identifier.",
     inputSchema: {
       message: z
         .string()
@@ -142,6 +178,12 @@ server.registerTool(
         .min(1)
         .optional()
         .describe("Optional Base64-encoded ML-DSA-65 public key; defaults to ORI's official public key if omitted."),
+    },
+    outputSchema: {
+      mode: z.string(),
+      valid: z.boolean(),
+      standard: z.string(),
+      seal: z.string().optional(),
     },
     annotations: {
       title: "Verify Post-Quantum ML-DSA-65 Signature",
@@ -159,7 +201,7 @@ server.registerTool(
   {
     title: "Audit External AI Agent Identity and Endpoints",
     description:
-      "Audits an external AI agent before sending x402 payments or interacting with its API. Provide at least one of targetUrl, address, or erc8004Id. Checks /.well-known/agent.json anti-spoofing, x402 payment manifest, ERC-8004 identity on Base Mainnet, and Golem Firewall status; returns trustLevel, trustScore (0-100), and detailed check flags.",
+      "Use ONLY for verifying a peer AI agent's identity, /.well-known/agent.json anti-spoofing, x402 manifest, ERC-8004 record, and $ORI-SOUL pass status without screening an EVM transaction. Do NOT use when you also have transaction calldata to screen (use ori_guardian_full_check) or for issuing a $ORI-SOUL certificate (use ori_soulpass_certify). Provide at least one of targetUrl, address, or erc8004Id; omit txHash for a free preview or pass a Base txHash (>=0.001 USDC) for an ML-DSA-65 signed report.",
     inputSchema: {
       targetUrl: z
         .string()
@@ -183,6 +225,14 @@ server.registerTool(
         .optional()
         .describe("Optional 0x-prefixed 64-hex Base payment txHash (>=0.001 USDC) to receive an ML-DSA-65 signed report."),
     },
+    outputSchema: {
+      mode: z.string(),
+      origin: z.string().nullable().optional(),
+      trustLevel: z.enum(["HIGH", "MEDIUM", "LOW"]),
+      trustScore: z.number(),
+      checks: z.record(z.any()),
+      seal: z.string().optional(),
+    },
     annotations: {
       title: "Audit External AI Agent Identity and Endpoints",
       readOnlyHint: true,
@@ -199,7 +249,7 @@ server.registerTool(
   {
     title: "Screen EVM Transaction Before Wallet Signing",
     description:
-      "Pre-sign wallet guardrail for EVM transactions. Evaluates recipient address, value in wei, calldata (detecting unlimited ERC-20 approve and setApprovalForAll drainers), and human intent against Golem Firewall and Guardrail Scanner. Returns ALLOW or BLOCK verdict, riskScore, and warnings; omit txHash for a free preview or supply a Base payment txHash for an ML-DSA-65 co-signature.",
+      "Use ONLY for pre-sign screening of a standalone EVM transaction (recipient address, wei value, calldata, and intent) when no external AI agent URL/ERC-8004 audit is needed. Do NOT use when also verifying a peer AI agent (use ori_guardian_full_check) or for address-only checks (use ori_firewall_audit). Omit txHash for a free preview or pass a Base txHash (>=0.005 USDC) for an ML-DSA-65 co-sign receipt.",
     inputSchema: {
       to: z
         .string()
@@ -226,6 +276,15 @@ server.registerTool(
         .optional()
         .describe("Optional 0x-prefixed 64-hex Base payment txHash (>=0.005 USDC) to issue an ML-DSA-65 co-sign receipt."),
     },
+    outputSchema: {
+      mode: z.string(),
+      decision: z.enum(["APPROVED", "BLOCKED"]),
+      to: z.string(),
+      valueWei: z.string(),
+      calldataWarnings: z.array(z.string()),
+      firewall: z.record(z.any()),
+      seal: z.string().optional(),
+    },
     annotations: {
       title: "Screen EVM Transaction Before Wallet Signing",
       readOnlyHint: true,
@@ -242,7 +301,7 @@ server.registerTool(
   {
     title: "Run Combined Agent Trust and Transaction Safety Audit",
     description:
-      "Combines external AI agent verification and pre-sign EVM transaction screening in a single call. Provide at least one agent identifier (targetUrl or erc8004Id) or transaction target (to). Returns unified riskScore, agent trust checks, Golem Firewall status, and ALLOW/BLOCK decision; omit txHash for a free preview.",
+      "Use ONLY when you need BOTH peer AI agent verification (targetUrl or erc8004Id) AND pre-sign EVM transaction screening (to, valueWei, calldata) in a single atomic call. For agent-only checks use ori_agent_trust_check; for transaction-only screening use ori_guardian_cosign. Omit txHash for a free preview or pass a Base txHash (>=0.005 USDC) for an ML-DSA-65 Co-Sign Certificate.",
     inputSchema: {
       targetUrl: z
         .string()
@@ -281,6 +340,14 @@ server.registerTool(
         .optional()
         .describe("Optional 0x-prefixed 64-hex Base payment txHash (>=0.005 USDC) for an ML-DSA-65 Co-Sign Certificate."),
     },
+    outputSchema: {
+      mode: z.string(),
+      decision: z.enum(["APPROVED", "BLOCKED"]),
+      riskScore: z.number(),
+      erc8004: z.record(z.any()).nullable().optional(),
+      txGuardian: z.record(z.any()).nullable().optional(),
+      seal: z.string().optional(),
+    },
     annotations: {
       title: "Run Combined Agent Trust and Transaction Safety Audit",
       readOnlyHint: true,
@@ -297,7 +364,7 @@ server.registerTool(
   {
     title: "Fetch Verified AI Agent Threat Intelligence Feed",
     description:
-      "Retrieves recent verified threat indicators detected by ORI Guardian, including blocked 0x addresses, malicious agent URLs, and risky calldata patterns. Returns totalIndicators and an array of timestamped threat entries; omit txHash for a free preview or supply a Base payment txHash for an ML-DSA-65 signed feed.",
+      "Use ONLY for listing recent global threat indicators (blocked 0x addresses, malicious agent URLs, and risky calldata patterns) already observed across the network. Do NOT use to audit a specific target address (use ori_firewall_audit) or a specific agent URL (use ori_agent_trust_check). Omit txHash for a free preview of recent indicators, or supply a Base payment txHash (>=0.001 USDC) to receive an ML-DSA-65 signed threat feed.",
     inputSchema: {
       limit: z
         .number()
@@ -310,7 +377,15 @@ server.registerTool(
         .string()
         .regex(EVM_TX_HASH_RE)
         .optional()
-        .describe("Optional 0x-prefixed 64-hex Base payment txHash (>=0.001 USDC) for an ML-DSA-65 signed threat feed."),
+        .describe("Optional 0x-prefixed 64-hex Base payment txHash (>=0.001 USDC) to upgrade from free preview to an ML-DSA-65 signed feed."),
+    },
+    outputSchema: {
+      mode: z.string(),
+      service: z.string().optional(),
+      totalIndicators: z.number(),
+      indicators: z.array(z.record(z.any())),
+      paidSignedEndpoint: z.string().optional(),
+      seal: z.string().optional(),
     },
     annotations: {
       title: "Fetch Verified AI Agent Threat Intelligence Feed",
@@ -328,12 +403,22 @@ server.registerTool(
   {
     title: "Get Companion Node Deployment Blueprint",
     description:
-      "Returns a CPU-only (1 vCPU, 512 MB RAM, no GPU required) deployment blueprint with Docker Compose or Akash SDL configuration URLs, onboarding guide, and settlement endpoints for running an ORI Guardian companion node.",
+      "Use ONLY for retrieving CPU-only (1 vCPU, 512 MB RAM, no GPU) deployment templates (Docker Compose or Akash SDL) and onboarding docs to run an ORI Guardian companion node. Do NOT use for GPU price quotes (use ori_depin_quote).",
     inputSchema: {
       targetRuntime: z
         .enum(["docker", "akash"])
         .default("docker")
         .describe("Deployment runtime format: 'docker' for Docker Compose or 'akash' for Akash SDL."),
+    },
+    outputSchema: {
+      mode: z.string(),
+      service: z.string(),
+      hardwareRequirements: z.record(z.any()),
+      targetRuntime: z.string(),
+      repoUrl: z.string(),
+      templates: z.record(z.any()),
+      revenueSettlement: z.record(z.any()),
+      seal: z.string().optional(),
     },
     annotations: {
       title: "Get Companion Node Deployment Blueprint",
@@ -351,7 +436,7 @@ server.registerTool(
   {
     title: "Certify AI Agent for ORI-SOUL Verified License",
     description:
-      "Evaluates an AI agent for $ORI-SOUL Verified License eligibility (#10 ZKIdentitySoulPass, #13 Golem Firewall, #02 AnchorRegistry, #18 BuybackRouter). Provide at least one of targetUrl, address, or erc8004Id. Returns eligibility verdict, on-chain $ORI-SOUL balance, and fast-track status; omit txHash for a free preview or supply a Base payment txHash (>=2.50 USDC) for an ML-DSA-65 SoulPass Certificate.",
+      "Use ONLY for evaluating an AI agent for $ORI-SOUL Verified License certification and issuing an ML-DSA-65 SoulPass Verification Certificate. Do NOT use for standard trust checks without certification (use ori_agent_trust_check). Provide at least one of targetUrl, address, or erc8004Id; omit txHash for a free eligibility preview or pass a Base txHash (>=2.50 USDC) for a signed certificate.",
     inputSchema: {
       targetUrl: z
         .string()
@@ -374,6 +459,18 @@ server.registerTool(
         .regex(EVM_TX_HASH_RE)
         .optional()
         .describe("Optional 0x-prefixed 64-hex Base payment txHash (>=2.50 USDC) for an ML-DSA-65 SoulPass Certificate."),
+    },
+    outputSchema: {
+      mode: z.string(),
+      eligible: z.boolean(),
+      verdict: z.enum(["CERTIFIED_ELIGIBLE", "DENIED"]),
+      combo: z.string(),
+      trustLevel: z.enum(["HIGH", "MEDIUM", "LOW"]),
+      trustScore: z.number(),
+      checks: z.record(z.any()),
+      onChainContracts: z.record(z.any()),
+      feeUsdc: z.string(),
+      seal: z.string().optional(),
     },
     annotations: {
       title: "Certify AI Agent for ORI-SOUL Verified License",
