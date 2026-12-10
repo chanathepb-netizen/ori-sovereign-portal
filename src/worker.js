@@ -7,6 +7,7 @@ const PAY_TO = BUYBACK_ROUTER;
 const BASE_RPC = "https://mainnet.base.org";
 const ORI_ADDR = "0xa8Ca1BfBBca1a803a9400f7D74529f79538DF473";
 const USDC_ADDR = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+const VIRTUAL_ADDR = "0x0b3e328455c4059EEb9e3f84b5543F74E24e7E1b"; // $VIRTUAL on Base Mainnet
 const FIREWALL_CONTRACT = "0xb5Af7f0FC9659B034361C5F5B940c3e8E617DD4F";
 const SOUL_PASS_CONTRACT = "0xb17410A849911B75A97D9aC884DA2410E0511a4d"; // #10 ZKIdentitySoulPass
 const ANCHOR_REGISTRY_CONTRACT = "0x25dEF2F5c57606B95088A93501d1c0cAf27C9fd0"; // #02 AnchorRegistry
@@ -1322,6 +1323,7 @@ async function verifyAndConsumeBaseTx(env, txHashRaw, resource, minUsdcRaw, minO
   let paidAmount = "0";
 
   // Check ERC-20 Transfer logs to PAY_TO (#18 OriAutoBuybackRouter)
+  const minVirtualWei = (BigInt(minUsdcRaw) * 1000000000000000n) / 1000n;
   for (const log of receipt.logs || []) {
     const tokenAddr = (log.address || "").toLowerCase();
     const topics = log.topics || [];
@@ -1341,15 +1343,22 @@ async function verifyAndConsumeBaseTx(env, txHashRaw, resource, minUsdcRaw, minO
         paidAmount = value.toString();
         break;
       }
+      if (tokenAddr === VIRTUAL_ADDR.toLowerCase() && value >= minVirtualWei) {
+        paidAsset = "VIRTUAL";
+        paidAmount = value.toString();
+        break;
+      }
     }
   }
 
-  // Fallback: check native ETH transfer to PAY_TO (>= 0.000002 ETH)
+  // Fallback: check native ETH transfer to PAY_TO (scaled to tier, minimum 0.000002 ETH)
   if (!paidAsset) {
     try {
+      const scaledEthWei = (BigInt(minUsdcRaw) * 400000000000n) / 1000n;
+      const minEthWei = scaledEthWei > 2000000000000n ? scaledEthWei : 2000000000000n;
       const txJson = await rpcCall("eth_getTransactionByHash", [txHash]);
       const tx = txJson?.result;
-      if (tx && (tx.to || "").toLowerCase() === payToLower && BigInt(tx.value || "0x0") >= 2000000000000n) {
+      if (tx && (tx.to || "").toLowerCase() === payToLower && BigInt(tx.value || "0x0") >= minEthWei) {
         paidAsset = "ETH";
         paidAmount = BigInt(tx.value).toString();
       }
@@ -1360,7 +1369,7 @@ async function verifyAndConsumeBaseTx(env, txHashRaw, resource, minUsdcRaw, minO
     return {
       ok: false,
       status: 402,
-      reason: `Confirmed tx did not transfer required USDC/ETH/ORI to ${PAY_TO}.`,
+      reason: `Confirmed tx did not transfer required USDC/ETH/ORI/VIRTUAL to ${PAY_TO}.`,
     };
   }
 
@@ -1541,6 +1550,22 @@ export default {
             decimals: 18,
             basicCheckFeeWei: "10000000000000000",
             highAssuranceFeeWei: "50000000000000000",
+          },
+          {
+            symbol: "VIRTUAL",
+            address: VIRTUAL_ADDR,
+            decimals: 18,
+            note: "Direct Base txHash (X-ORI-TX-HASH / MCP txHash)",
+            basicCheckFeeWei: "1000000000000000",
+            highAssuranceFeeWei: "5000000000000000",
+          },
+          {
+            symbol: "ETH",
+            address: "native",
+            decimals: 18,
+            note: "Direct Base txHash (X-ORI-TX-HASH / MCP txHash)",
+            basicCheckFeeWei: "2000000000000",
+            highAssuranceFeeWei: "2000000000000",
           },
         ],
         endpoints: [
