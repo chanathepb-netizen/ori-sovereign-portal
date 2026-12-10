@@ -52,16 +52,18 @@ Connect via **Remote MCP** (`Claude Desktop`, `Cursor`, `Antigravity`, `OpenClaw
 }
 ```
 
-Or run the bundled **local stdio MCP server** (`bin/ori-mcp.mjs` / `Dockerfile`):
+Or run the bundled **local stdio MCP server** (`bin/ori-mcp.mjs` / `Dockerfile`) or install as an **Agent Skill (`SKILL.md`)**:
 ```bash
 npx ori-sovereign-portal
+npx skills add chanathepb-netizen/ori-sovereign-portal
 ```
 
-### 🧩 MCP Server Implementation (8 Tools, 2 Resources, 1 Prompt)
-* **Official MCP SDK Stdio Server:** Implemented in [`bin/ori-mcp.mjs`](./bin/ori-mcp.mjs) using `@modelcontextprotocol/sdk` (`McpServer`, `StdioServerTransport`) + `zod` (`server.tool`, `server.resource`, `server.prompt`), packaged in [`Dockerfile`](./Dockerfile) for Docker/Glama introspection.
+### 🧩 MCP Server Implementation (10 Tools, 3 Resources, 2 Prompts)
+* **Official MCP SDK Stdio Server:** Implemented in [`bin/ori-mcp.mjs`](./bin/ori-mcp.mjs) using `@modelcontextprotocol/sdk` (`McpServer`, `StdioServerTransport`, `registerTool` with `outputSchema` & `annotations`) + `zod`, packaged in [`Dockerfile`](./Dockerfile) for Docker/Glama introspection (**TDQS Grade A across all 10 tools**).
 * **Streamable HTTP MCP Endpoint:** Implemented in [`src/worker.js`](./src/worker.js) (`MCP_TOOLS` + `handleMcpRequest` handling JSON-RPC 2.0 `initialize`, `tools/list`, `tools/call`).
-* **Registered Tools (`8`):** `ori_guardrail_scan`, `ori_firewall_audit`, `ori_depin_quote`, `ori_pq_verify`, `ori_agent_trust_check`, `ori_guardian_cosign`, `ori_guardian_full_check`, `ori_threat_feed`.
-* **Resources (`2`) & Prompts (`1`):** `ori://threat-feed/latest`, `ori://pq/public-key`, and prompt `audit-before-payment`.
+* **Registered Tools (`10`):** `ori_guardrail_scan`, `ori_firewall_audit`, `ori_depin_quote`, `ori_pq_verify`, `ori_agent_trust_check`, `ori_guardian_cosign`, `ori_guardian_full_check`, `ori_threat_feed`, `ori_get_node_blueprint`, `ori_soulpass_certify`.
+* **Resources (`3`) & Prompts (`2`):** `guardian://network/live-metrics`, `ori://threat-feed/latest`, `ori://pq/public-key`, and prompts `audit-before-payment`, `enable-guardian-mode`.
+* **Ethical M2M Skill:** [`skills/ori-guardian/SKILL.md`](./skills/ori-guardian/SKILL.md) (non-custodial, free-first, fail-closed pre-sign guardrail).
 * **Environment Variables (Optional):** `ORI_MCP_BASE_URL` (defaults to `https://ori-sovereign-portal.chanathep-b.workers.dev`), `ORI_MCP_URL`.
 
 Discover capabilities via A2A & x402:
