@@ -1,5 +1,5 @@
 {
-  "allowlistedMarkets": ["basedagents", "virtuals_acp", "x402_proactive", "deai_protocol"],
+  "allowlistedMarkets": ["basedagents", "virtuals_acp", "x402_proactive", "olas_mech", "deai_protocol"],
   "allowlistedHosts": [
     "mcp.basedagents.ai",
     "ori-sovereign-portal.chanathep-b.workers.dev",
@@ -11,6 +11,8 @@
     "anchorRegistry": "0x25dEF2F5c57606B95088A93501d1c0cAf27C9fd0",
     "golemFirewall": "0xb5Af7f0FC9659B034361C5F5B940c3e8E617DD4F",
     "zkIdentitySoulPass": "0xb17410A849911B75A97D9aC884DA2410E0511a4d",
+    "olasMech789": "0x2CeeD8A498e710c649Da245d6E92ef9c0DB2b8aA",
+    "olasMarketplaceProxy": "0xf24eE42edA0fc9b33B7D41B06Ee8ccD2Ef7C5020",
     "baseUsdc": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
   }
 }

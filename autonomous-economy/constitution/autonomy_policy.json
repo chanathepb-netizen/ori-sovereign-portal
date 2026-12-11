@@ -16,6 +16,6 @@
     "requireOwnerApprovalAboveUsdc": 5.0,
     "requireMinNetMarginUsdc": 0.25
   },
-  "allowlistedMarkets": ["basedagents", "virtuals_acp", "x402_proactive"],
+  "allowlistedMarkets": ["basedagents", "virtuals_acp", "x402_proactive", "olas_mech"],
   "workerRoles": ["research", "coding", "verification"]
 }

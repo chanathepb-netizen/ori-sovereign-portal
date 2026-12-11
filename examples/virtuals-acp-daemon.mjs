@@ -164,7 +164,7 @@ const hunterStats = {
 
 async function runOutboundHunterCycle() {
   try {
-    const queries = ["security", "defi", "trading"];
+    const queries = ["security", "defi", "trading", "audit", "agent"];
     const q = queries[hunterStats.huntsCompleted % queries.length];
     const browseRes = await runAcp(["browse", "--json", q]).catch(() => null);
     const list = Array.isArray(browseRes)
@@ -192,14 +192,32 @@ async function runOutboundHunterCycle() {
         preview: previewRes?.preview || null,
       }).catch(() => null);
       if (nvidiaReview) hunterStats.nvidiaReviews += 1;
+      const trustScore = previewRes?.preview?.trustScore ?? null;
+      await fetch(`${ORI_BASE}/api/v1/economy/jobs`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jobKey: `acp:${addr || ag?.name}`,
+          marketplace: "virtuals_acp",
+          title: `ACP Agent Audit: ${ag?.name || addr || url}`,
+          workerRole: "verification",
+          status: "ELIGIBLE",
+          rewardUsdc: 1.0,
+          costUsdc: 0.02,
+          notes: `ACP Hunter (${q}) score=${trustScore ?? "n/a"} nvidia=${Boolean(nvidiaReview)}`,
+        }),
+      }).catch(() => {});
       targets.push({
         name: ag?.name || addr || url,
-        trustScore: previewRes?.preview?.trustScore ?? null,
+        trustScore,
         nvidiaReviewed: Boolean(nvidiaReview),
       });
     }
 
-    await fetch(`${ORI_BASE}/api/v1/proactive-audits/scan`, { method: "POST" }).catch(() => {});
+    await Promise.all([
+      fetch(`${ORI_BASE}/api/v1/proactive-audits/scan`, { method: "POST" }).catch(() => {}),
+      fetch(`${ORI_BASE}/api/v1/olas/proactive-status`).catch(() => {}),
+    ]);
     hunterStats.huntsCompleted += 1;
     hunterStats.agentsDiscovered += targets.length;
     hunterStats.lastHuntAt = new Date().toISOString();

@@ -11,6 +11,8 @@ const VIRTUAL_ADDR = "0x0b3e328455c4059EEb9e3f84b5543F74E24e7E1b"; // $VIRTUAL o
 const FIREWALL_CONTRACT = "0xb5Af7f0FC9659B034361C5F5B940c3e8E617DD4F";
 const SOUL_PASS_CONTRACT = "0xb17410A849911B75A97D9aC884DA2410E0511a4d"; // #10 ZKIdentitySoulPass
 const ANCHOR_REGISTRY_CONTRACT = "0x25dEF2F5c57606B95088A93501d1c0cAf27C9fd0"; // #02 AnchorRegistry
+const OLAS_MECH_ADDRESS = "0x2CeeD8A498e710c649Da245d6E92ef9c0DB2b8aA"; // Olas Mech #789
+const OLAS_MARKETPLACE_PROXY = "0xf24eE42edA0fc9b33B7D41B06Ee8ccD2Ef7C5020"; // Base Olas Mech Marketplace
 const ERC20_TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 const CDP_FACILITATOR_HOST = "api.cdp.coinbase.com";
 const CDP_FACILITATOR_BASE = `https://${CDP_FACILITATOR_HOST}/platform/v2/x402`;
@@ -552,6 +554,51 @@ async function discoverBasedAgentsIntoDb(env) {
     }
   } catch (_) {}
   return discovered;
+}
+
+async function watchOlasMarketplaceIntoDb(env) {
+  const recentLogs = [];
+  let latestBlock = 0;
+  try {
+    const blkRes = await rpcCall("eth_blockNumber", []);
+    latestBlock = blkRes?.result ? parseInt(blkRes.result, 16) : 0;
+    if (latestBlock > 2000) {
+      const fromHex = "0x" + (latestBlock - 2000).toString(16);
+      const logsRes = await rpcCall("eth_getLogs", [
+        {
+          address: OLAS_MARKETPLACE_PROXY,
+          fromBlock: fromHex,
+          toBlock: "latest",
+        },
+      ]);
+      const logs = Array.isArray(logsRes?.result) ? logsRes.result.slice(-10).reverse() : [];
+      const now = new Date().toISOString();
+      for (const lg of logs) {
+        const txHash = lg?.transactionHash || null;
+        const blockNumber = lg?.blockNumber ? parseInt(lg.blockNumber, 16) : null;
+        recentLogs.push({ txHash, blockNumber, topic0: lg?.topics?.[0] || null });
+        if (env?.DB && txHash) {
+          await env.DB.prepare(
+            `INSERT INTO economy_jobs (
+              job_key, marketplace, title, worker_role, status, reward_usdc, escrow_usdc,
+              settled_usdc, cost_usdc, net_profit_usdc, tx_hash, notes, updated_at
+            ) VALUES (?, 'olas_mech', ?, 'verification', 'ELIGIBLE', 0.50, 0, 0, 0.02, 0, ?, ?, ?)
+            ON CONFLICT(job_key) DO NOTHING`
+          )
+            .bind(
+              `olas:${txHash}`,
+              `Olas Mech Marketplace Event (blk ${blockNumber || "?"})`,
+              txHash,
+              "Detected by 24/7 Base Olas Marketplace watcher",
+              now
+            )
+            .run()
+            .catch(() => {});
+        }
+      }
+    }
+  } catch (_) {}
+  return { latestBlock, recentLogs };
 }
 
 async function recordThreatIntel(env, { indicator, indicatorType, threatType, severity, sourceTool }) {
@@ -2418,6 +2465,53 @@ export default {
       });
     }
 
+    if (pathname === "/api/v1/olas/proactive-status" && request.method === "GET") {
+      if (env?.DB) await ensureDb(env.DB);
+      const [watch, jobsRes] = await Promise.all([
+        watchOlasMarketplaceIntoDb(env),
+        env?.DB
+          ? env.DB.prepare("SELECT COUNT(*) AS cnt FROM economy_jobs WHERE marketplace = 'olas_mech'").first()
+          : null,
+      ]);
+      return jsonResponse({
+        service: "ORI Guardian Olas Mech #789 — Proactive Marketplace Status",
+        network: "eip155:8453",
+        serviceId: 789,
+        mechAddress: OLAS_MECH_ADDRESS,
+        marketplaceProxy: OLAS_MARKETPLACE_PROXY,
+        tools: ["ori_golem_firewall_tool", "ori_depin_quote_tool"],
+        latestBaseBlock: watch.latestBlock,
+        recentMarketplaceLogs: watch.recentLogs,
+        trackedOlasJobs: Number(jobsRes?.cnt || 0),
+        seal: "ORI-𓆃",
+      });
+    }
+
+    if (pathname === "/api/v1/virtuals/proactive-status" && request.method === "GET") {
+      if (env?.DB) await ensureDb(env.DB);
+      const jobsRes = env?.DB
+        ? await env.DB.prepare(
+            "SELECT COUNT(*) AS total, SUM(CASE WHEN status = 'ELIGIBLE' THEN 1 ELSE 0 END) AS eligible FROM economy_jobs WHERE marketplace = 'virtuals_acp'"
+          ).first()
+        : null;
+      return jsonResponse({
+        service: "ORI Guardian Virtuals ACP — Proactive Outbound Hunter Status",
+        network: "eip155:8453",
+        virtualToken: VIRTUAL_ADDR,
+        settlementRouter: BUYBACK_ROUTER,
+        offerings: [
+          "ori_guardrail_scan",
+          "ori_agent_trust_check",
+          "ori_guardian_full_check",
+          "pq_deliverable_notary",
+          "ori_soulpass_certify",
+        ],
+        trackedAcpJobs: Number(jobsRes?.total || 0),
+        eligibleAcpJobs: Number(jobsRes?.eligible || 0),
+        seal: "ORI-𓆃",
+      });
+    }
+
     if (pathname.startsWith("/p/")) {
       if (!env?.DB) {
         return jsonResponse({ error: "D1 database not bound." }, 503);
@@ -3429,6 +3523,7 @@ export default {
         await runMerkleBatcher(env);
         await runProactiveAuditScan(env, 4);
         await discoverBasedAgentsIntoDb(env);
+        await watchOlasMarketplaceIntoDb(env);
         await syncProactiveOutreachQueue(env);
         await env.DB.prepare(
           "INSERT INTO visitor_logs (ts, method, path, status, country, user_agent) VALUES (?, ?, ?, ?, ?, ?)"
