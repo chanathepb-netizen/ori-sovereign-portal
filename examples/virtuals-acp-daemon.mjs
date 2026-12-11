@@ -154,9 +154,65 @@ async function handleJobFunded(ev) {
   console.log(`[ORI ACP] submitted deliverable #${jobId}:`, subRes?.status || "ok");
 }
 
+const hunterStats = {
+  huntsCompleted: 0,
+  agentsDiscovered: 0,
+  nvidiaReviews: 0,
+  lastHuntAt: null,
+  lastTargets: [],
+};
+
+async function runOutboundHunterCycle() {
+  try {
+    const queries = ["security", "defi", "trading"];
+    const q = queries[hunterStats.huntsCompleted % queries.length];
+    const browseRes = await runAcp(["browse", "--json", q]).catch(() => null);
+    const list = Array.isArray(browseRes)
+      ? browseRes
+      : Array.isArray(browseRes?.agents)
+      ? browseRes.agents
+      : Array.isArray(browseRes?.data)
+      ? browseRes.data
+      : [];
+
+    const targets = [];
+    for (const ag of list.slice(0, 3)) {
+      const addr = ag?.walletAddress || ag?.address || null;
+      const url = ag?.endpoint || ag?.url || null;
+      if (!addr && !url) continue;
+      const previewRes = await fetch(`${ORI_BASE}/api/v1/web-checkout/preview`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ targetUrl: url || undefined, address: addr || undefined }),
+      })
+        .then((r) => r.json())
+        .catch(() => null);
+      const nvidiaReview = await runNvidiaSafetySecondOpinion({
+        agentName: ag?.name || addr || url,
+        preview: previewRes?.preview || null,
+      }).catch(() => null);
+      if (nvidiaReview) hunterStats.nvidiaReviews += 1;
+      targets.push({
+        name: ag?.name || addr || url,
+        trustScore: previewRes?.preview?.trustScore ?? null,
+        nvidiaReviewed: Boolean(nvidiaReview),
+      });
+    }
+
+    await fetch(`${ORI_BASE}/api/v1/proactive-audits/scan`, { method: "POST" }).catch(() => {});
+    hunterStats.huntsCompleted += 1;
+    hunterStats.agentsDiscovered += targets.length;
+    hunterStats.lastHuntAt = new Date().toISOString();
+    hunterStats.lastTargets = targets;
+    console.log(`[ORI ACP Hunter] Cycle #${hunterStats.huntsCompleted} (q=${q}) -> ${targets.length} ACP targets evaluated`);
+  } catch (err) {
+    console.warn("[ORI ACP Hunter] cycle error:", err?.message || err);
+  }
+}
+
 function startHealthServer() {
   const server = http.createServer((req, res) => {
-    if (req.url === "/health" || req.url === "/") {
+    if (req.url === "/health" || req.url === "/" || req.url === "/hunter") {
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(
         JSON.stringify({
@@ -164,6 +220,7 @@ function startHealthServer() {
           service: "ori-virtuals-acp-daemon",
           status: listenerState,
           oriBase: ORI_BASE,
+          hunter: hunterStats,
           seal: "ORI-𓆃",
         })
       );
@@ -218,3 +275,5 @@ function startListener() {
 
 startHealthServer();
 startListener();
+setTimeout(runOutboundHunterCycle, 12_000);
+setInterval(runOutboundHunterCycle, 15 * 60 * 1000);

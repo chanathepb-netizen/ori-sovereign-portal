@@ -61,11 +61,18 @@ async function ensureDb(db) {
     ),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_audit_batches_created ON audit_batches(created_at DESC)"),
     db.prepare(
-      "CREATE TABLE IF NOT EXISTS proactive_audits (id INTEGER PRIMARY KEY AUTOINCREMENT, target_key TEXT UNIQUE NOT NULL, source TEXT NOT NULL, name TEXT NOT NULL, target_url TEXT, address TEXT, trust_score INTEGER NOT NULL, trust_level TEXT NOT NULL, has_agent_card INTEGER NOT NULL DEFAULT 0, has_x402 INTEGER NOT NULL DEFAULT 0, firewall_safe INTEGER, soul_pass_verified INTEGER NOT NULL DEFAULT 0, summary TEXT NOT NULL, claim_status TEXT NOT NULL DEFAULT 'UNCLAIMED', claim_tx_hash TEXT, scanned_at TEXT NOT NULL)"
+      "CREATE TABLE IF NOT EXISTS proactive_audits (id INTEGER PRIMARY KEY AUTOINCREMENT, target_key TEXT UNIQUE NOT NULL, source TEXT NOT NULL, name TEXT NOT NULL, target_url TEXT, address TEXT, trust_score INTEGER NOT NULL, trust_level TEXT NOT NULL, has_agent_card INTEGER NOT NULL DEFAULT 0, has_x402 INTEGER NOT NULL DEFAULT 0, firewall_safe INTEGER, soul_pass_verified INTEGER NOT NULL DEFAULT 0, summary TEXT NOT NULL, claim_status TEXT NOT NULL DEFAULT 'UNCLAIMED', claim_tx_hash TEXT, repo_url TEXT, scanned_at TEXT NOT NULL)"
     ),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_proactive_audits_scanned ON proactive_audits(scanned_at DESC)"),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_proactive_audits_level ON proactive_audits(trust_level)"),
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS hosted_paywalls (slug TEXT PRIMARY KEY, target_url TEXT NOT NULL, owner_wallet TEXT NOT NULL, price_usdc TEXT NOT NULL, price_raw TEXT NOT NULL, description TEXT NOT NULL, hits INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)"
+    ),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_hosted_paywalls_created ON hosted_paywalls(created_at DESC)"),
   ]);
+  try {
+    await db.prepare("ALTER TABLE proactive_audits ADD COLUMN repo_url TEXT").run();
+  } catch (_) {}
   dbInitialized = true;
 }
 
@@ -209,6 +216,7 @@ async function fetchProactiveTargets(env) {
             source: "mcp-registry",
             name: String(srv?.title || srv?.name || safeOrigin).slice(0, 80),
             targetUrl: safeOrigin,
+            repoUrl: srv?.repository?.url ? String(srv.repository.url).slice(0, 200) : null,
           });
         }
       }
@@ -243,7 +251,37 @@ async function fetchProactiveTargets(env) {
     } catch (_) {}
   }
 
-  // 3. Base ERC-8004 on-chain agent anchor probe
+  // 3. Base ERC-8004 live new-agent watcher (recent Transfer logs on Base Mainnet)
+  try {
+    const blkRes = await rpcCall("eth_blockNumber", []);
+    const latestBlk = blkRes?.result ? parseInt(blkRes.result, 16) : 0;
+    if (latestBlk > 2000) {
+      const fromHex = "0x" + (latestBlk - 2000).toString(16);
+      const logsRes = await rpcCall("eth_getLogs", [
+        {
+          address: ERC8004_REGISTRY,
+          fromBlock: fromHex,
+          toBlock: "latest",
+          topics: [ERC20_TRANSFER_TOPIC],
+        },
+      ]);
+      const logs = Array.isArray(logsRes?.result) ? logsRes.result.slice(-6).reverse() : [];
+      for (const lg of logs) {
+        const topics = lg?.topics || [];
+        if (topics.length >= 4) {
+          const agentId = BigInt(topics[3]).toString();
+          pushTarget({
+            targetKey: `base-erc8004:${agentId}`,
+            source: "base-erc8004-live",
+            name: `Base Agent #${agentId}`,
+            erc8004Id: agentId,
+          });
+        }
+      }
+    }
+  } catch (_) {}
+
+  // 4. Base ERC-8004 anchor probe
   pushTarget({
     targetKey: "base-erc8004:1234477",
     source: "base-erc8004",
@@ -302,8 +340,8 @@ async function runProactiveAuditScan(env, limit = 4) {
       await env.DB.prepare(
         `INSERT INTO proactive_audits (
           target_key, source, name, target_url, address, trust_score, trust_level,
-          has_agent_card, has_x402, firewall_safe, soul_pass_verified, summary, claim_status, scanned_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          has_agent_card, has_x402, firewall_safe, soul_pass_verified, summary, claim_status, repo_url, scanned_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(target_key) DO UPDATE SET
           source = excluded.source,
           name = excluded.name,
@@ -316,6 +354,7 @@ async function runProactiveAuditScan(env, limit = 4) {
           firewall_safe = excluded.firewall_safe,
           soul_pass_verified = excluded.soul_pass_verified,
           summary = excluded.summary,
+          repo_url = COALESCE(excluded.repo_url, proactive_audits.repo_url),
           claim_status = CASE WHEN proactive_audits.claim_status = 'CERTIFIED' THEN 'CERTIFIED' ELSE excluded.claim_status END,
           scanned_at = excluded.scanned_at`
       )
@@ -337,6 +376,7 @@ async function runProactiveAuditScan(env, limit = 4) {
           report.checks?.soulPassVerified ? 1 : 0,
           summary,
           claimStatus,
+          target.repoUrl || null,
           now
         )
         .run();
@@ -356,7 +396,23 @@ async function runProactiveAuditScan(env, limit = 4) {
         source: target.source,
         trustScore: report.trustScore,
         trustLevel: report.trustLevel,
+        repoUrl: target.repoUrl || null,
         summary,
+      });
+    } catch (_) {}
+  }
+
+  if (scanned.length > 0 && env?.OUTREACH_WEBHOOK_URL) {
+    try {
+      const lines = scanned.map(
+        (s) => `• ${s.name} (${s.source}) → ${s.trustLevel} ${s.trustScore}/100${s.repoUrl ? ` | ${s.repoUrl}` : ""}`
+      );
+      const msg = `🛡️ ORI Proactive Audit Bot scanned ${scanned.length} new targets:\n${lines.join("\n")}\nClaim $ORI-SOUL or unlock full report: https://ori-sovereign-portal.chanathep-b.workers.dev/audit`;
+      await fetch(env.OUTREACH_WEBHOOK_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content: msg, text: msg, audits: scanned }),
+        signal: AbortSignal.timeout(4000),
       });
     } catch (_) {}
   }
@@ -1884,6 +1940,214 @@ export default {
         verified: Boolean(batchRow && root === batchRow.merkle_root),
         seal: "ORI-𓆃",
       });
+    }
+
+    if (pathname === "/api/v1/badge" && request.method === "GET") {
+      const target = String(url.searchParams.get("target") || "").trim();
+      let label = "ORI Trust";
+      let value = "UNCLAIMED";
+      let color = "#475569";
+
+      if (env?.DB && target) {
+        await ensureDb(env.DB);
+        const row = await env.DB.prepare(
+          "SELECT trust_score, trust_level, claim_status FROM proactive_audits WHERE target_url = ? OR address = ? OR target_key = ? ORDER BY scanned_at DESC LIMIT 1"
+        )
+          .bind(target, target, target)
+          .first();
+        if (row) {
+          if (row.claim_status === "CERTIFIED") {
+            value = `CERTIFIED ${row.trust_score}/100`;
+            color = "#7c3aed";
+          } else if (row.trust_level === "HIGH") {
+            value = `HIGH ${row.trust_score}/100`;
+            color = "#16a34a";
+          } else if (row.trust_level === "MEDIUM") {
+            value = `MEDIUM ${row.trust_score}/100`;
+            color = "#d97706";
+          } else {
+            value = `LOW ${row.trust_score}/100`;
+            color = "#dc2626";
+          }
+        }
+      }
+
+      const safeVal = value.replace(/[<>&"]/g, "");
+      const rightW = Math.max(88, safeVal.length * 7 + 16);
+      const totalW = 74 + rightW;
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${totalW}" height="20" role="img" aria-label="${label}: ${safeVal}"><linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#bbb" stop-opacity=".1"/><stop offset="1" stop-opacity=".1"/></linearGradient><clipPath id="r"><rect width="${totalW}" height="20" rx="3" fill="#fff"/></clipPath><g clip-path="url(#r)"><rect width="74" height="20" fill="#0f172a"/><rect x="74" width="${rightW}" height="20" fill="${color}"/><rect width="${totalW}" height="20" fill="url(#s)"/></g><g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="11"><text x="37" y="14">${label}</text><text x="${74 + rightW / 2}" y="14" font-weight="bold">${safeVal}</text></g></svg>`;
+      return new Response(svg, {
+        status: 200,
+        headers: {
+          ...CORS_HEADERS,
+          "Content-Type": "image/svg+xml; charset=utf-8",
+          "Cache-Control": "public, max-age=300",
+        },
+      });
+    }
+
+    if (pathname === "/api/v1/proactive-audits/fix" && request.method === "GET") {
+      const rawTarget = String(url.searchParams.get("target") || "https://your-agent.example.com").trim();
+      const safeOrigin = isSafePublicHttpsUrl(rawTarget) || "https://your-agent.example.com";
+      const host = new URL(safeOrigin).hostname;
+      return jsonResponse({
+        target: safeOrigin,
+        agentJsonTemplate: {
+          name: host,
+          description: `Autonomous agent / MCP server at ${host}`,
+          url: safeOrigin,
+          version: "1.0.0",
+          capabilities: { streaming: true },
+          erc8004: { chainId: 8453, agentWallet: "0xYOUR_BASE_WALLET" },
+          securityAudit: `https://ori-sovereign-portal.chanathep-b.workers.dev/audit?target=${encodeURIComponent(safeOrigin)}`,
+        },
+        x402ManifestTemplate: {
+          x402Version: 2,
+          payTo: "0xYOUR_BASE_WALLET",
+          network: "eip155:8453",
+          accepts: [{ asset: USDC_ADDR, maxAmountRequired: "10000" }],
+        },
+        readmeBadgeMarkdown: `[![ORI Trust](https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/badge?target=${encodeURIComponent(safeOrigin)})](https://ori-sovereign-portal.chanathep-b.workers.dev/audit)`,
+        seal: "ORI-𓆃",
+      });
+    }
+
+    if (pathname === "/api/v1/paywall/register" && request.method === "POST") {
+      if (!env?.DB) {
+        return jsonResponse({ error: "D1 database not bound." }, 503);
+      }
+      await ensureDb(env.DB);
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (_) {
+        return jsonResponse({ error: "Invalid JSON body." }, 400);
+      }
+
+      const slug = String(body?.slug || "").trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(slug)) {
+        return jsonResponse({ error: "Slug must be 3-40 lowercase alphanumeric/hyphen chars." }, 400);
+      }
+      const targetOrigin = isSafePublicHttpsUrl(body?.targetUrl);
+      if (!targetOrigin) {
+        return jsonResponse({ error: "Provide a valid public https:// targetUrl." }, 400);
+      }
+      const ownerWallet = String(body?.ownerWallet || "").trim();
+      if (!/^0x[a-fA-F0-9]{40}$/.test(ownerWallet)) {
+        return jsonResponse({ error: "Provide a valid 0x Base ownerWallet." }, 400);
+      }
+      const priceNum = Number(body?.priceUsdc ?? 0.05);
+      if (!Number.isFinite(priceNum) || priceNum < 0.01 || priceNum > 100) {
+        return jsonResponse({ error: "priceUsdc must be between 0.01 and 100." }, 400);
+      }
+      const priceUsdc = priceNum.toFixed(2);
+      const priceRaw = String(Math.round(priceNum * 1_000_000));
+      const description = String(body?.description || `Hosted x402 Paywall for ${targetOrigin}`).slice(0, 160);
+      const now = new Date().toISOString();
+
+      await env.DB.prepare(
+        `INSERT INTO hosted_paywalls (slug, target_url, owner_wallet, price_usdc, price_raw, description, hits, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, 0, ?)
+         ON CONFLICT(slug) DO UPDATE SET
+           target_url = excluded.target_url,
+           owner_wallet = excluded.owner_wallet,
+           price_usdc = excluded.price_usdc,
+           price_raw = excluded.price_raw,
+           description = excluded.description`
+      )
+        .bind(slug, String(body.targetUrl).trim(), ownerWallet, priceUsdc, priceRaw, description, now)
+        .run();
+
+      const originUrl = new URL(request.url).origin;
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+      return jsonResponse({
+        ok: true,
+        slug,
+        proxyUrl: `${originUrl}/p/${slug}`,
+        targetUrl: String(body.targetUrl).trim(),
+        ownerWallet,
+        priceUsdc,
+        protocolFeeBps: 300,
+        settlementRouter: BUYBACK_ROUTER,
+        seal: "ORI-𓆃",
+      });
+    }
+
+    if (pathname === "/api/v1/paywall/list" && request.method === "GET") {
+      if (!env?.DB) {
+        return jsonResponse({ error: "D1 database not bound." }, 503);
+      }
+      await ensureDb(env.DB);
+      const { results = [] } = await env.DB.prepare(
+        "SELECT slug, target_url, owner_wallet, price_usdc, description, hits, created_at FROM hosted_paywalls ORDER BY created_at DESC LIMIT 20"
+      ).all();
+      return jsonResponse({
+        service: "ORI x402-as-a-Service Hosted Paywall Directory",
+        protocolFeeBps: 300,
+        settlementRouter: BUYBACK_ROUTER,
+        paywalls: results,
+        seal: "ORI-𓆃",
+      });
+    }
+
+    if (pathname.startsWith("/p/")) {
+      if (!env?.DB) {
+        return jsonResponse({ error: "D1 database not bound." }, 503);
+      }
+      await ensureDb(env.DB);
+      const rest = pathname.slice(3);
+      const slashIdx = rest.indexOf("/");
+      const slug = (slashIdx === -1 ? rest : rest.slice(0, slashIdx)).toLowerCase();
+      const subPath = slashIdx === -1 ? "" : rest.slice(slashIdx);
+
+      const pw = await env.DB.prepare("SELECT * FROM hosted_paywalls WHERE slug = ?").bind(slug).first();
+      if (!pw) {
+        return jsonResponse({ error: `Hosted paywall '${slug}' not found.` }, 404);
+      }
+
+      const auth = await authorizeX402Request(
+        request,
+        env,
+        ctx,
+        pathname,
+        request.url,
+        `${pw.description} (ORI x402-as-a-Service, 3% router fee)`,
+        "0",
+        pw.price_raw
+      );
+      if (!auth.ok) return auth.response;
+
+      const targetBase = pw.target_url.replace(/\/+$/, "");
+      const upstreamUrl = `${targetBase}${subPath}${url.search || ""}`;
+      await env.DB.prepare("UPDATE hosted_paywalls SET hits = hits + 1 WHERE slug = ?").bind(slug).run().catch(() => {});
+      await recordLedgerEvent(env.DB, {
+        jobId: `proxy_${slug}_${auth.txCheck.txHash.slice(2, 12)}`,
+        stage: "HOSTED_PAYWALL_FORWARD",
+        actor: `paywall:${slug}`,
+        resource: upstreamUrl,
+        txHash: auth.txCheck.txHash,
+        paidAsset: auth.txCheck.paidAsset,
+        paidAmount: auth.txCheck.paidAmount,
+        verifierVerdict: `OWNER:${pw.owner_wallet}`,
+      });
+
+      const upstreamHeaders = new Headers();
+      const ct = request.headers.get("content-type");
+      if (ct) upstreamHeaders.set("content-type", ct);
+      upstreamHeaders.set("X-ORI-Paywall-Verified", "true");
+      upstreamHeaders.set("X-ORI-Owner-Wallet", pw.owner_wallet);
+      upstreamHeaders.set("X-ORI-Tx-Hash", auth.txCheck.txHash);
+
+      const upstreamRes = await fetch(upstreamUrl, {
+        method: request.method,
+        headers: upstreamHeaders,
+        body: request.method === "GET" || request.method === "HEAD" ? undefined : await request.arrayBuffer(),
+        signal: AbortSignal.timeout(10000),
+      });
+      const resHeaders = new Headers(upstreamRes.headers);
+      for (const [k, v] of Object.entries(CORS_HEADERS)) resHeaders.set(k, v);
+      if (auth.txCheck.settlementHeader) resHeaders.set("PAYMENT-RESPONSE", auth.txCheck.settlementHeader);
+      return new Response(upstreamRes.body, { status: upstreamRes.status, headers: resHeaders });
     }
 
     if (pathname === "/api/v1/proactive-audits" && request.method === "GET") {

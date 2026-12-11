@@ -120,9 +120,19 @@
         <span>🤖 Proactive Audit Bot — Public Ecosystem Security Board (Cron every 15m)</span>
         <button class="btn" id="scan-btn" onclick="triggerProactiveScan()">↻ Run Bot Scan Now</button>
       </h2>
-      <div class="box" style="margin-top:0; margin-bottom:14px;">
-        <div class="label">Ready-to-Post Social Digest (X / Farcaster)</div>
-        <div id="social-digest" style="font-size:.86rem; color:var(--text);">Loading...</div>
+      <div class="box" style="margin-top:0; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+        <div style="flex:1 1 320px;">
+          <div class="label">Ready-to-Post Social Digest (X / Farcaster)</div>
+          <div id="social-digest" style="font-size:.86rem; color:var(--text);">Loading...</div>
+        </div>
+        <a id="post-x-btn" class="btn btn-primary" href="#" target="_blank" rel="noopener">Post on X ↗</a>
+      </div>
+      <div id="fix-box" class="box" style="display:none; margin-bottom:14px; border-color:var(--blue);">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <strong style="color:var(--blue);">🔧 1-Click Fix Spec &amp; README Trust Badge</strong>
+          <button class="btn" onclick="document.getElementById('fix-box').style.display='none'">Close</button>
+        </div>
+        <pre id="fix-json"></pre>
       </div>
       <div style="overflow-x:auto;">
         <table>
@@ -140,6 +150,23 @@
           </tbody>
         </table>
       </div>
+    </div>
+
+    <!-- 3. X402-AS-A-SERVICE HOSTED PAYWALL -->
+    <div class="section">
+      <h2>
+        <span>🚀 x402-as-a-Service: Wrap Any Free MCP / API with a Base USDC Paywall</span>
+        <span class="muted" style="font-size:.8rem;">3% protocol routing via #18 OriAutoBuybackRouter</span>
+      </h2>
+      <div class="row">
+        <input id="pw-slug" type="text" placeholder="slug (e.g. my-mcp)" style="width:160px;" />
+        <input id="pw-url" class="grow" type="text" placeholder="https://your-free-mcp.example.com/mcp" />
+        <input id="pw-wallet" class="grow" type="text" placeholder="0x... Your Base Payout Wallet" />
+        <input id="pw-price" type="text" value="0.05" placeholder="USDC" style="width:90px;" />
+        <button class="btn btn-primary" onclick="registerPaywall()">Create /p/:slug Paywall</button>
+      </div>
+      <div id="pw-result" class="box" style="display:none;"></div>
+      <div id="pw-list" class="muted" style="margin-top:10px; font-size:.84rem;">Loading hosted paywalls...</div>
     </div>
   </div>
 
@@ -269,6 +296,7 @@
       document.getElementById("stat-risk").textContent = (s.mediumCount || 0) + (s.atRiskCount || 0);
       document.getElementById("stat-cert").textContent = s.certifiedCount ?? 0;
       document.getElementById("social-digest").textContent = data.socialDigest || "";
+      document.getElementById("post-x-btn").href = "https://twitter.com/intent/tweet?text=" + encodeURIComponent(data.socialDigest || "");
 
       const rowsEl = document.getElementById("audit-rows");
       const audits = data.audits || [];
@@ -279,16 +307,71 @@
       rowsEl.innerHTML = audits
         .map((a) => {
           const target = a.target_url || a.address || a.target_key;
+          const safeTarget = String(target).replace(/'/g, "");
           const badge = a.claim_status === "CERTIFIED" ? '<span class="badge CERTIFIED">CERTIFIED</span>' : `<span class="badge ${a.trust_level}">${a.trust_level} ${a.trust_score}</span>`;
+          const repoLink = a.repo_url ? ` · <a href="${a.repo_url}" target="_blank" rel="noopener">Repo ↗</a>` : "";
           return `<tr>
             <td><code>${a.source}</code></td>
-            <td><strong>${a.name}</strong><br/><span class="muted" style="font-size:.78rem;">${target}</span></td>
+            <td><strong>${a.name}</strong>${repoLink}<br/><span class="muted" style="font-size:.78rem;">${target}</span><br/><img src="/api/v1/badge?target=${encodeURIComponent(target)}" alt="ORI Trust Badge" style="margin-top:4px;height:18px;" /></td>
             <td>${badge}</td>
             <td style="font-size:.82rem;">${a.summary}</td>
-            <td><button class="btn" onclick="selectTarget('${String(target).replace(/'/g, "")}', 'soulpass_claim')">Claim ($2.50)</button></td>
+            <td style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn" onclick="showFix('${safeTarget}')">Fix Spec</button>
+              <button class="btn btn-green" onclick="selectTarget('${safeTarget}', 'soulpass_claim')">Claim ($2.50)</button>
+            </td>
           </tr>`;
         })
         .join("");
+    }
+
+    async function showFix(target) {
+      const box = document.getElementById("fix-box");
+      const pre = document.getElementById("fix-json");
+      box.style.display = "block";
+      pre.textContent = "Generating .well-known/agent.json, .well-known/x402, and README badge...";
+      const res = await fetch("/api/v1/proactive-audits/fix?target=" + encodeURIComponent(target));
+      const data = await res.json();
+      pre.textContent = JSON.stringify(data, null, 2);
+      box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    async function registerPaywall() {
+      const out = document.getElementById("pw-result");
+      out.style.display = "block";
+      out.textContent = "Registering hosted x402 paywall...";
+      const res = await fetch("/api/v1/paywall/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          slug: document.getElementById("pw-slug").value.trim(),
+          targetUrl: document.getElementById("pw-url").value.trim(),
+          ownerWallet: document.getElementById("pw-wallet").value.trim(),
+          priceUsdc: document.getElementById("pw-price").value.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        out.innerHTML = `<span style="color:var(--red);">${data.error || "Registration failed"}</span>`;
+        return;
+      }
+      out.innerHTML = `<span style="color:var(--green);">✅ Live Paywall Proxy:</span> <code>${data.proxyUrl}</code> ($${data.priceUsdc} USDC/call → ${data.ownerWallet})`;
+      loadPaywalls();
+    }
+
+    async function loadPaywalls() {
+      const el = document.getElementById("pw-list");
+      try {
+        const res = await fetch("/api/v1/paywall/list");
+        const data = await res.json();
+        const list = data.paywalls || [];
+        if (list.length === 0) {
+          el.textContent = "No hosted paywalls registered yet. Create the first one above!";
+          return;
+        }
+        el.innerHTML = "Active Hosted Paywalls: " + list.map((p) => `<code>/p/${p.slug}</code> ($${p.price_usdc} USDC, ${p.hits} hits)`).join(" · ");
+      } catch (_) {
+        el.textContent = "";
+      }
     }
 
     async function triggerProactiveScan() {
@@ -304,7 +387,13 @@
       }
     }
 
+    const qTarget = new URLSearchParams(window.location.search).get("target");
+    if (qTarget) {
+      document.getElementById("target-input").value = qTarget;
+      runPreview();
+    }
     loadAudits();
+    loadPaywalls();
   </script>
 </body>
 </html>
