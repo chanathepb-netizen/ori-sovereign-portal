@@ -1470,6 +1470,29 @@ export default {
       });
     }
 
+    if (pathname === "/api/v1/trust-board" && request.method === "GET") {
+      await ensureDb(env?.DB);
+      const [feed, totalRow, paidRow] = await Promise.all([
+        getThreatFeed(env, 10),
+        env?.DB ? env.DB.prepare("SELECT COUNT(*) as c FROM visitor_logs").first() : null,
+        env?.DB ? env.DB.prepare("SELECT COUNT(*) as c FROM used_x402_payments").first() : null,
+      ]);
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+      return jsonResponse({
+        service: "ORI Sovereign Garden — Live Trust Board & x402 Clearinghouse",
+        network: "eip155:8453",
+        erc8004Id: 1234477,
+        buybackRouter: PAY_TO,
+        acceptedAssets: ["USDC", "ORI-COUNCIL", "VIRTUAL", "ETH"],
+        totalLoggedRequests: totalRow?.c || 0,
+        verifiedPaidReceipts: paidRow?.c || 0,
+        soulPassCertEndpoint: "/api/v1/x402/soulpass/certify",
+        mcpEndpoint: "/mcp",
+        threatFeed: feed,
+        seal: "ORI-𓆃",
+      });
+    }
+
     if (pathname === "/api/v1/x402/threat-feed") {
       const auth = await authorizeX402Request(
         request,
