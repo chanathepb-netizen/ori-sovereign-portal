@@ -77,6 +77,8 @@ async function runAcp(args) {
 const JOB_BUDGETS = {
   ori_soulpass_certify: "2.50",
   ori_guardian_full_check: "1.00",
+  ori_paywall_setup: "1.00",
+  ori_merkle_proof_notary: "0.50",
   pq_deliverable_notary: "0.50",
   ori_agent_trust_check: "0.25",
   ori_guardrail_scan: "0.01",
@@ -109,6 +111,25 @@ async function handleJobFunded(ev) {
   }
 
   const offeringName = String(ev.offeringName || ev.jobName || ev.name || "");
+  if (offeringName === "ori_paywall_setup" || (reqPayload.slug && reqPayload.targetUrl && reqPayload.ownerWallet)) {
+    const regRes = await fetch(`${ORI_BASE}/api/v1/paywall/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(reqPayload),
+    }).then((r) => r.json());
+    const deliverable = JSON.stringify({ ...regRes, routedEndpoint: "/api/v1/paywall/register", seal: "ORI-𓆃" });
+    const subRes = await runAcp(["provider", "submit", "--job-id", jobId, "--deliverable", deliverable, "--chain-id", chainId]);
+    console.log(`[ORI ACP] submitted paywall setup #${jobId}:`, subRes?.status || "ok");
+    return;
+  }
+  if (offeringName === "ori_merkle_proof_notary" || (reqPayload.jobId && !reqPayload.to && !reqPayload.targetUrl)) {
+    const merkleRes = await fetch(`${ORI_BASE}/api/v1/ledger/merkle-proof?jobId=${encodeURIComponent(String(reqPayload.jobId || ""))}`)
+      .then((r) => r.json());
+    const deliverable = JSON.stringify({ ...merkleRes, routedEndpoint: "/api/v1/ledger/merkle-proof", seal: "ORI-𓆃" });
+    const subRes = await runAcp(["provider", "submit", "--job-id", jobId, "--deliverable", deliverable, "--chain-id", chainId]);
+    console.log(`[ORI ACP] submitted merkle proof #${jobId}:`, subRes?.status || "ok");
+    return;
+  }
   let endpoint = "/api/v1/guardian/full-check";
   if (offeringName === "ori_soulpass_certify" || reqPayload.certifySoulPass) {
     endpoint = "/api/v1/soulpass/certify";
