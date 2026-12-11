@@ -1,0 +1,11 @@
+{
+  "version": "1.0.0",
+  "boundedAutonomy": {
+    "autonomousActions": ["discover_opportunities", "evaluate_eligibility", "calculate_profitability", "execute_research_coding_verification", "skip_unprofitable_jobs"],
+    "requiresOwnerApproval": ["increase_spending_caps", "change_treasury_wallet", "withdraw_emergency_reserve", "add_untrusted_marketplace"]
+  },
+  "keySafety": {
+    "neverPassPrivateKeyToLLM": true,
+    "signerRequiresPolicyPass": true
+  }
+}

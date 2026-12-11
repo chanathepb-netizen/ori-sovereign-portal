@@ -1,0 +1,10 @@
+{
+  "version": "1.0.0",
+  "doctrine": "Revenue-first over Infrastructure-first",
+  "rules": [
+    "Start from real paying tasks and build only the minimum infrastructure required to earn and settle.",
+    "Never count pending Escrow or unverified bounties as Settled Revenue.",
+    "NetProfit = SettledRevenue - TotalCost (Model + Cloud + Gas + Bond + Fees).",
+    "Adapters are replaceable market connectors; ORI core identity and boundary rules stay invariant."
+  ]
+}
