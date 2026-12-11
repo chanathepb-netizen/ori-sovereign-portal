@@ -1603,7 +1603,7 @@ export default {
       });
     }
 
-    if (path === "/api/v1/ledger" && request.method === "GET") {
+    if (pathname === "/api/v1/ledger" && request.method === "GET") {
       if (!env?.DB) {
         return jsonResponse({ error: "D1 database not bound." }, 503);
       }
@@ -1640,7 +1640,7 @@ export default {
       });
     }
 
-    if (path === "/api/v1/ledger/merkle-proof" && request.method === "GET") {
+    if (pathname === "/api/v1/ledger/merkle-proof" && request.method === "GET") {
       if (!env?.DB) {
         return jsonResponse({ error: "D1 database not bound." }, 503);
       }
