@@ -1518,6 +1518,7 @@ async function verifyAndConsumeBaseTx(env, txHashRaw, resource, minUsdcRaw, minO
 
 export default {
   async fetch(request, env, ctx) {
+    try {
     const url = new URL(request.url);
     const { pathname } = url;
 
@@ -2446,6 +2447,9 @@ export default {
       return env.ASSETS.fetch(request);
     }
     return new Response("Not Found", { status: 404 });
+    } catch (err) {
+      return jsonResponse({ error: "Worker exception", message: err?.message || String(err) }, 500);
+    }
   },
 
   async scheduled(event, env, ctx) {
