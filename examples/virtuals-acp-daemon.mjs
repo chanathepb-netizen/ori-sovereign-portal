@@ -74,17 +74,20 @@ async function runAcp(args) {
   return JSON.parse(stdout.trim() || "{}");
 }
 
+const JOB_BUDGETS = {
+  ori_soulpass_certify: "2.50",
+  ori_guardian_full_check: "1.00",
+  pq_deliverable_notary: "0.50",
+  ori_agent_trust_check: "0.25",
+  ori_guardrail_scan: "0.01",
+};
+
 async function handleJobCreated(ev) {
   const jobId = String(ev.jobId || ev.job_id || "");
   const chainId = String(ev.chainId || ev.chain_id || DEFAULT_CHAIN_ID);
   if (!jobId) return;
   const offeringName = String(ev.offeringName || ev.jobName || ev.name || "");
-  const budget =
-    offeringName === "ori_soulpass_certify"
-      ? "2.50"
-      : offeringName === "pq_deliverable_notary"
-        ? "0.02"
-        : DEFAULT_PRICE;
+  const budget = JOB_BUDGETS[offeringName] || DEFAULT_PRICE;
   console.log(`[ORI ACP] job.created #${jobId} (${offeringName || "default"}, chain ${chainId}) -> setting budget ${budget}`);
   const res = await runAcp(["provider", "set-budget", "--job-id", jobId, "--amount", budget, "--chain-id", chainId]);
   console.log(`[ORI ACP] set-budget #${jobId}:`, res?.status || "ok");
