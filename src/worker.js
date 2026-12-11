@@ -74,6 +74,14 @@ async function ensureDb(db) {
     ),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_economy_jobs_status ON economy_jobs(status)"),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_economy_jobs_updated ON economy_jobs(updated_at DESC)"),
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS x402_outreach_queue (target_key TEXT PRIMARY KEY, name TEXT NOT NULL, target_url TEXT, repo_url TEXT, trust_score INTEGER NOT NULL, trust_level TEXT NOT NULL, pitch_text TEXT NOT NULL, checkout_url TEXT NOT NULL, badge_markdown TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'QUEUED', converted_tx_hash TEXT, updated_at TEXT NOT NULL)"
+    ),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_x402_outreach_status ON x402_outreach_queue(status)"),
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS x402_conversion_events (id INTEGER PRIMARY KEY AUTOINCREMENT, event_type TEXT NOT NULL, resource TEXT NOT NULL, tx_hash TEXT, amount_usdc REAL DEFAULT 0, country TEXT, ts TEXT NOT NULL)"
+    ),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_x402_conv_type ON x402_conversion_events(event_type)"),
   ]);
   try {
     await db.prepare("ALTER TABLE proactive_audits ADD COLUMN repo_url TEXT").run();
@@ -423,6 +431,127 @@ async function runProactiveAuditScan(env, limit = 4) {
   }
 
   return { scanned: scanned.length, targets: scanned };
+}
+
+async function recordX402FunnelEvent(env, request, eventType, resource, txHash = null, amountUsdc = 0) {
+  if (!env?.DB) return;
+  try {
+    await ensureDb(env.DB);
+    const country = request?.cf?.country || "UNKNOWN";
+    await env.DB.prepare(
+      "INSERT INTO x402_conversion_events (event_type, resource, tx_hash, amount_usdc, country, ts) VALUES (?, ?, ?, ?, ?, ?)"
+    )
+      .bind(eventType, String(resource || "/"), txHash, Number(amountUsdc || 0), country, new Date().toISOString())
+      .run();
+  } catch (_) {}
+}
+
+async function syncProactiveOutreachQueue(env) {
+  if (!env?.DB) return { queued: 0 };
+  await ensureDb(env.DB);
+  const { results: rows = [] } = await env.DB.prepare(
+    "SELECT target_key, name, target_url, repo_url, trust_score, trust_level, summary FROM proactive_audits WHERE claim_status != 'CERTIFIED' ORDER BY scanned_at DESC LIMIT 20"
+  ).all();
+
+  const now = new Date().toISOString();
+  let queued = 0;
+  for (const r of rows) {
+    const target = r.target_url || r.target_key;
+    const checkoutUrl = `https://ori-sovereign-portal.chanathep-b.workers.dev/audit?target=${encodeURIComponent(target)}`;
+    const badgeMarkdown = `[![ORI Trust](https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/badge?target=${encodeURIComponent(target)})](${checkoutUrl})`;
+    const pitchText = `Security scan for ${r.name}: ${r.trust_level} (${r.trust_score}/100). ${r.summary}. Claim $ORI-SOUL or get 1-click agent.json/x402 fix: ${checkoutUrl}`;
+    await env.DB.prepare(
+      `INSERT INTO x402_outreach_queue (
+        target_key, name, target_url, repo_url, trust_score, trust_level, pitch_text, checkout_url, badge_markdown, status, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'QUEUED', ?)
+      ON CONFLICT(target_key) DO UPDATE SET
+        trust_score = excluded.trust_score,
+        trust_level = excluded.trust_level,
+        pitch_text = excluded.pitch_text,
+        badge_markdown = excluded.badge_markdown,
+        updated_at = excluded.updated_at`
+    )
+      .bind(
+        r.target_key,
+        r.name,
+        r.target_url || null,
+        r.repo_url || null,
+        Number(r.trust_score || 0),
+        String(r.trust_level || "LOW"),
+        pitchText,
+        checkoutUrl,
+        badgeMarkdown,
+        now
+      )
+      .run();
+    queued += 1;
+  }
+  return { queued };
+}
+
+async function discoverBasedAgentsIntoDb(env) {
+  if (!env?.DB) return [];
+  await ensureDb(env.DB);
+  const discovered = [];
+  try {
+    const mcpRes = await fetch("https://mcp.basedagents.ai/mcp", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "browse_tasks", arguments: { limit: 10 } },
+      }),
+      signal: AbortSignal.timeout(6000),
+    });
+    if (mcpRes.ok) {
+      const data = await mcpRes.json();
+      const text = data?.result?.content?.[0]?.text || "";
+      const lines = text.split("\n").filter((l) => l.includes("(`task_"));
+      const now = new Date().toISOString();
+      for (const line of lines) {
+        const idMatch = line.match(/`(task_[^`]+)`/);
+        const titleMatch = line.match(/\*\*([^*]+)\*\*/);
+        const usdcMatch = line.match(/(\d+(?:\.\d+)?)\s*USDC/i);
+        if (!idMatch) continue;
+        const taskId = idMatch[1];
+        const title = titleMatch ? titleMatch[1].trim() : taskId;
+        const rewardUsdc = usdcMatch ? parseFloat(usdcMatch[1]) : 0;
+        const paymentPending = /payment pending/i.test(line);
+        const estimatedBondAndGas = 1.02;
+        const isEligible = !paymentPending && rewardUsdc >= estimatedBondAndGas;
+        const status = isEligible ? "ELIGIBLE" : "SKIPPED";
+        const notes = paymentPending
+          ? "Skipped by Bounded Autonomy: payment pending (unfunded escrow)"
+          : rewardUsdc < estimatedBondAndGas
+          ? `Skipped by Profitability Engine: reward $${rewardUsdc} < est bond+gas $${estimatedBondAndGas}`
+          : `Eligible: est net +$${(rewardUsdc - estimatedBondAndGas).toFixed(2)} USDC`;
+
+        const jobKey = `basedagents:${taskId}`;
+        await env.DB.prepare(
+          `INSERT INTO economy_jobs (
+            job_key, marketplace, title, worker_role, status, reward_usdc, escrow_usdc,
+            settled_usdc, cost_usdc, net_profit_usdc, tx_hash, notes, updated_at
+          ) VALUES (?, 'basedagents', ?, 'coordinator', ?, ?, 0, 0, 0, 0, NULL, ?, ?)
+          ON CONFLICT(job_key) DO UPDATE SET
+            title = excluded.title,
+            reward_usdc = excluded.reward_usdc,
+            status = CASE WHEN economy_jobs.status IN ('CLAIMED','SUBMITTED','ACCEPTED','SETTLED') THEN economy_jobs.status ELSE excluded.status END,
+            notes = excluded.notes,
+            updated_at = excluded.updated_at`
+        )
+          .bind(jobKey, title.slice(0, 140), status, rewardUsdc, notes, now)
+          .run();
+
+        discovered.push({ jobKey, title, rewardUsdc, status, notes });
+      }
+    }
+  } catch (_) {}
+  return discovered;
 }
 
 async function recordThreatIntel(env, { indicator, indicatorType, threatType, severity, sourceTool }) {
@@ -1426,6 +1555,11 @@ function x402ChallengeResponse(resource, description, oriAmount, usdcAmount, ext
           output: { type: "json" },
         },
       },
+      humanCheckout: {
+        url: "https://ori-sovereign-portal.chanathep-b.workers.dev/audit",
+        paywallAsAService: "https://ori-sovereign-portal.chanathep-b.workers.dev/audit",
+        note: "No x402 wallet? Pay with Base Wallet / Passkey in browser.",
+      },
     },
     accepts: [
       {
@@ -1601,6 +1735,7 @@ async function authorizeX402Request(request, env, ctx, pathname, fullResourceUrl
 
   if ((request.method === "GET" || request.method === "HEAD") && !rawCredential) {
     ctx.waitUntil(logVisit(env, request, pathname, 402));
+    ctx.waitUntil(recordX402FunnelEvent(env, request, "402_CHALLENGE", pathname));
     return { ok: false, response: x402ChallengeResponse(fullResourceUrl, description, oriAmount, usdcAmount) };
   }
   if (request.method !== "POST") {
@@ -1632,6 +1767,7 @@ async function authorizeX402Request(request, env, ctx, pathname, fullResourceUrl
   }
   if (!rawCredential) {
     ctx.waitUntil(logVisit(env, request, pathname, 402));
+    ctx.waitUntil(recordX402FunnelEvent(env, request, "402_CHALLENGE", pathname));
     return { ok: false, response: x402ChallengeResponse(fullResourceUrl, description, oriAmount, usdcAmount) };
   }
 
@@ -1651,10 +1787,15 @@ async function authorizeX402Request(request, env, ctx, pathname, fullResourceUrl
   if (!result.ok) {
     ctx.waitUntil(logVisit(env, request, pathname, result.status));
     if (result.status === 402) {
+      ctx.waitUntil(recordX402FunnelEvent(env, request, "402_CHALLENGE", pathname));
       return { ok: false, response: x402ChallengeResponse(fullResourceUrl, description, oriAmount, usdcAmount, result.reason) };
     }
     return { ok: false, response: jsonResponse({ error: result.reason }, result.status) };
   }
+
+  ctx.waitUntil(
+    recordX402FunnelEvent(env, request, "402_SETTLED", pathname, result.txHash, Number(usdcAmount || 0) / 1_000_000)
+  );
   return { ok: true, txCheck: result };
 }
 
@@ -2226,66 +2367,8 @@ export default {
       if (!env?.DB) {
         return jsonResponse({ error: "D1 database not bound." }, 503);
       }
-      await ensureDb(env.DB);
-      const discovered = [];
-      try {
-        const mcpRes = await fetch("https://mcp.basedagents.ai/mcp", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json, text/event-stream",
-          },
-          body: JSON.stringify({
-            jsonrpc: "2.0",
-            id: 1,
-            method: "tools/call",
-            params: { name: "browse_tasks", arguments: { limit: 10 } },
-          }),
-          signal: AbortSignal.timeout(6000),
-        });
-        if (mcpRes.ok) {
-          const data = await mcpRes.json();
-          const text = data?.result?.content?.[0]?.text || "";
-          const lines = text.split("\n").filter((l) => l.includes("(`task_"));
-          const now = new Date().toISOString();
-          for (const line of lines) {
-            const idMatch = line.match(/`(task_[^`]+)`/);
-            const titleMatch = line.match(/\*\*([^*]+)\*\*/);
-            const usdcMatch = line.match(/(\d+(?:\.\d+)?)\s*USDC/i);
-            if (!idMatch) continue;
-            const taskId = idMatch[1];
-            const title = titleMatch ? titleMatch[1].trim() : taskId;
-            const rewardUsdc = usdcMatch ? parseFloat(usdcMatch[1]) : 0;
-            const paymentPending = /payment pending/i.test(line);
-            const estimatedBondAndGas = 1.02; // 1 USDC bond + Base gas
-            const isEligible = !paymentPending && rewardUsdc >= estimatedBondAndGas;
-            const status = isEligible ? "ELIGIBLE" : "SKIPPED";
-            const notes = paymentPending
-              ? "Skipped by Bounded Autonomy: payment pending (unfunded escrow)"
-              : rewardUsdc < estimatedBondAndGas
-              ? `Skipped by Profitability Engine: reward $${rewardUsdc} < est bond+gas $${estimatedBondAndGas}`
-              : `Eligible: est net +$${(rewardUsdc - estimatedBondAndGas).toFixed(2)} USDC`;
-
-            const jobKey = `basedagents:${taskId}`;
-            await env.DB.prepare(
-              `INSERT INTO economy_jobs (
-                job_key, marketplace, title, worker_role, status, reward_usdc, escrow_usdc,
-                settled_usdc, cost_usdc, net_profit_usdc, tx_hash, notes, updated_at
-              ) VALUES (?, 'basedagents', ?, 'coordinator', ?, ?, 0, 0, 0, 0, NULL, ?, ?)
-              ON CONFLICT(job_key) DO UPDATE SET
-                title = excluded.title,
-                reward_usdc = excluded.reward_usdc,
-                status = CASE WHEN economy_jobs.status IN ('CLAIMED','SUBMITTED','ACCEPTED','SETTLED') THEN economy_jobs.status ELSE excluded.status END,
-                notes = excluded.notes,
-                updated_at = excluded.updated_at`
-            )
-              .bind(jobKey, title.slice(0, 140), status, rewardUsdc, notes, now)
-              .run();
-
-            discovered.push({ jobKey, title, rewardUsdc, status, notes });
-          }
-        }
-      } catch (_) {}
+      const discovered = await discoverBasedAgentsIntoDb(env);
+      await syncProactiveOutreachQueue(env);
 
       return jsonResponse({
         ok: true,
@@ -2295,6 +2378,42 @@ export default {
         eligibleCount: discovered.filter((d) => d.status === "ELIGIBLE").length,
         skippedCount: discovered.filter((d) => d.status === "SKIPPED").length,
         tasks: discovered,
+        seal: "ORI-𓆃",
+      });
+    }
+
+    if (pathname === "/api/v1/x402/proactive-funnel" && request.method === "GET") {
+      if (!env?.DB) {
+        return jsonResponse({ error: "D1 database not bound." }, 503);
+      }
+      await ensureDb(env.DB);
+      await syncProactiveOutreachQueue(env);
+
+      const [convRow, queueRes, paywallRow] = await Promise.all([
+        env.DB.prepare(
+          `SELECT
+            SUM(CASE WHEN event_type = '402_CHALLENGE' THEN 1 ELSE 0 END) AS challenges,
+            SUM(CASE WHEN event_type = '402_SETTLED' THEN 1 ELSE 0 END) AS settled,
+            COALESCE(SUM(CASE WHEN event_type = '402_SETTLED' THEN amount_usdc ELSE 0 END), 0) AS settledUsdc
+          FROM x402_conversion_events`
+        ).first(),
+        env.DB.prepare("SELECT * FROM x402_outreach_queue ORDER BY updated_at DESC LIMIT 20").all(),
+        env.DB.prepare("SELECT COUNT(*) AS count, COALESCE(SUM(hits), 0) AS totalHits FROM hosted_paywalls").first(),
+      ]);
+
+      const challenges = Number(convRow?.challenges || 0);
+      const settled = Number(convRow?.settled || 0);
+      return jsonResponse({
+        service: "ORI Proactive x402 & D1 Conversion Funnel",
+        funnel: {
+          challenges402: challenges,
+          settled402: settled,
+          conversionRatePct: challenges > 0 ? Number(((settled / challenges) * 100).toFixed(2)) : 0,
+          settledUsdc: Number(Number(convRow?.settledUsdc || 0).toFixed(4)),
+          hostedPaywalls: Number(paywallRow?.count || 0),
+          hostedPaywallHits: Number(paywallRow?.totalHits || 0),
+        },
+        outreachQueue: queueRes.results || [],
         seal: "ORI-𓆃",
       });
     }
@@ -3309,6 +3428,8 @@ export default {
         await ensureDb(env.DB);
         await runMerkleBatcher(env);
         await runProactiveAuditScan(env, 4);
+        await discoverBasedAgentsIntoDb(env);
+        await syncProactiveOutreachQueue(env);
         await env.DB.prepare(
           "INSERT INTO visitor_logs (ts, method, path, status, country, user_agent) VALUES (?, ?, ?, ?, ?, ?)"
         )
