@@ -69,6 +69,11 @@ async function ensureDb(db) {
       "CREATE TABLE IF NOT EXISTS hosted_paywalls (slug TEXT PRIMARY KEY, target_url TEXT NOT NULL, owner_wallet TEXT NOT NULL, price_usdc TEXT NOT NULL, price_raw TEXT NOT NULL, description TEXT NOT NULL, hits INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)"
     ),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_hosted_paywalls_created ON hosted_paywalls(created_at DESC)"),
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS economy_jobs (job_key TEXT PRIMARY KEY, marketplace TEXT NOT NULL, title TEXT NOT NULL, worker_role TEXT NOT NULL, status TEXT NOT NULL, reward_usdc REAL NOT NULL DEFAULT 0, escrow_usdc REAL NOT NULL DEFAULT 0, settled_usdc REAL NOT NULL DEFAULT 0, cost_usdc REAL NOT NULL DEFAULT 0, net_profit_usdc REAL NOT NULL DEFAULT 0, tx_hash TEXT, notes TEXT, updated_at TEXT NOT NULL)"
+    ),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_economy_jobs_status ON economy_jobs(status)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_economy_jobs_updated ON economy_jobs(updated_at DESC)"),
   ]);
   try {
     await db.prepare("ALTER TABLE proactive_audits ADD COLUMN repo_url TEXT").run();
@@ -2086,6 +2091,210 @@ export default {
         protocolFeeBps: 300,
         settlementRouter: BUYBACK_ROUTER,
         paywalls: results,
+        seal: "ORI-𓆃",
+      });
+    }
+
+    if (pathname === "/api/v1/economy/metrics" && request.method === "GET") {
+      if (!env?.DB) {
+        return jsonResponse({ error: "D1 database not bound." }, 503);
+      }
+      await ensureDb(env.DB);
+      const [aggRow, jobsRes, x402Row] = await Promise.all([
+        env.DB.prepare(
+          `SELECT
+            COUNT(*) AS opportunityFound,
+            SUM(CASE WHEN status IN ('ELIGIBLE','CLAIMED','SUBMITTED','ACCEPTED','SETTLED') THEN 1 ELSE 0 END) AS eligibleJobs,
+            SUM(CASE WHEN status IN ('CLAIMED','SUBMITTED','ACCEPTED','SETTLED') THEN 1 ELSE 0 END) AS claimedJobs,
+            SUM(CASE WHEN status IN ('ACCEPTED','SETTLED') THEN 1 ELSE 0 END) AS acceptedJobs,
+            SUM(CASE WHEN status = 'SETTLED' THEN 1 ELSE 0 END) AS settledJobs,
+            COALESCE(SUM(CASE WHEN status IN ('CLAIMED','SUBMITTED','ACCEPTED') THEN escrow_usdc ELSE 0 END), 0) AS escrowPendingUsdc,
+            COALESCE(SUM(CASE WHEN status = 'SETTLED' THEN settled_usdc ELSE 0 END), 0) AS settledJobsUsdc,
+            COALESCE(SUM(cost_usdc), 0) AS totalCostUsdc
+          FROM economy_jobs`
+        ).first(),
+        env.DB.prepare("SELECT * FROM economy_jobs ORDER BY updated_at DESC LIMIT 25").all(),
+        env.DB.prepare(
+          "SELECT COALESCE(SUM(CAST(paid_amount AS REAL)) / 1000000.0, 0) AS x402Usdc FROM execution_ledger WHERE stage = 'ESCROW_VERIFIED' AND paid_asset = 'USDC'"
+        ).first(),
+      ]);
+
+      const claimed = Number(aggRow?.claimedJobs || 0);
+      const accepted = Number(aggRow?.acceptedJobs || 0);
+      const settledRevenueUsdc = Number(aggRow?.settledJobsUsdc || 0) + Number(x402Row?.x402Usdc || 0);
+      const totalCostUsdc = Number(aggRow?.totalCostUsdc || 0);
+      const netProfitUsdc = Number((settledRevenueUsdc - totalCostUsdc).toFixed(4));
+
+      return jsonResponse({
+        service: "ORI Autonomous Economy v1.0 — Revenue-First Telemetry",
+        autonomyMode: "BOUNDED_AUTONOMY",
+        treasuryRouter: BUYBACK_ROUTER,
+        metrics: {
+          opportunityFound: Number(aggRow?.opportunityFound || 0),
+          eligibleJobs: Number(aggRow?.eligibleJobs || 0),
+          claimedJobs: claimed,
+          acceptedJobs: accepted,
+          settledJobs: Number(aggRow?.settledJobs || 0),
+          escrowPendingUsdc: Number(Number(aggRow?.escrowPendingUsdc || 0).toFixed(4)),
+          settledRevenueUsdc: Number(settledRevenueUsdc.toFixed(4)),
+          totalCostUsdc: Number(totalCostUsdc.toFixed(4)),
+          netProfitUsdc,
+          workerReliabilityPct: claimed > 0 ? Number(((accepted / claimed) * 100).toFixed(1)) : null,
+        },
+        recentJobs: jobsRes.results || [],
+        seal: "ORI-𓆃",
+      });
+    }
+
+    if (pathname === "/api/v1/economy/jobs" && request.method === "POST") {
+      if (!env?.DB) {
+        return jsonResponse({ error: "D1 database not bound." }, 503);
+      }
+      await ensureDb(env.DB);
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (_) {
+        return jsonResponse({ error: "Invalid JSON body." }, 400);
+      }
+      const jobKey = String(body?.jobKey || "").trim();
+      const marketplace = String(body?.marketplace || "basedagents").trim();
+      const title = String(body?.title || "Untitled Job").slice(0, 140);
+      const workerRole = String(body?.workerRole || "coordinator").trim();
+      const status = String(body?.status || "DISCOVERED").toUpperCase();
+      if (!jobKey) {
+        return jsonResponse({ error: "Missing required field: jobKey" }, 400);
+      }
+
+      const rewardUsdc = Number(body?.rewardUsdc || 0);
+      const escrowUsdc = Number(body?.escrowUsdc || 0);
+      const settledUsdc = status === "SETTLED" ? Number(body?.settledUsdc || 0) : 0;
+      const costUsdc = Number(body?.costUsdc || 0);
+      const netProfitUsdc = Number((settledUsdc - costUsdc).toFixed(4));
+      const now = new Date().toISOString();
+
+      await env.DB.prepare(
+        `INSERT INTO economy_jobs (
+          job_key, marketplace, title, worker_role, status, reward_usdc, escrow_usdc,
+          settled_usdc, cost_usdc, net_profit_usdc, tx_hash, notes, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(job_key) DO UPDATE SET
+          worker_role = excluded.worker_role,
+          status = excluded.status,
+          reward_usdc = excluded.reward_usdc,
+          escrow_usdc = excluded.escrow_usdc,
+          settled_usdc = excluded.settled_usdc,
+          cost_usdc = excluded.cost_usdc,
+          net_profit_usdc = excluded.net_profit_usdc,
+          tx_hash = COALESCE(excluded.tx_hash, economy_jobs.tx_hash),
+          notes = COALESCE(excluded.notes, economy_jobs.notes),
+          updated_at = excluded.updated_at`
+      )
+        .bind(
+          jobKey,
+          marketplace,
+          title,
+          workerRole,
+          status,
+          rewardUsdc,
+          escrowUsdc,
+          settledUsdc,
+          costUsdc,
+          netProfitUsdc,
+          body?.txHash || null,
+          body?.notes ? String(body.notes).slice(0, 280) : null,
+          now
+        )
+        .run();
+
+      await recordLedgerEvent(env.DB, {
+        jobId: jobKey,
+        stage: `ECONOMY_${status}`,
+        actor: `worker:${workerRole}`,
+        resource: marketplace,
+        txHash: body?.txHash || null,
+        paidAsset: settledUsdc > 0 ? "USDC" : null,
+        paidAmount: settledUsdc > 0 ? String(Math.round(settledUsdc * 1_000_000)) : null,
+        verifierVerdict: `${status}:net=${netProfitUsdc}`,
+        ts: now,
+      });
+
+      return jsonResponse({ ok: true, jobKey, status, netProfitUsdc, seal: "ORI-𓆃" });
+    }
+
+    if (pathname === "/api/v1/economy/discover" && request.method === "POST") {
+      if (!env?.DB) {
+        return jsonResponse({ error: "D1 database not bound." }, 503);
+      }
+      await ensureDb(env.DB);
+      const discovered = [];
+      try {
+        const mcpRes = await fetch("https://mcp.basedagents.ai/mcp", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json, text/event-stream",
+          },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: { name: "browse_tasks", arguments: { limit: 10 } },
+          }),
+          signal: AbortSignal.timeout(6000),
+        });
+        if (mcpRes.ok) {
+          const data = await mcpRes.json();
+          const text = data?.result?.content?.[0]?.text || "";
+          const lines = text.split("\n").filter((l) => l.includes("(`task_"));
+          const now = new Date().toISOString();
+          for (const line of lines) {
+            const idMatch = line.match(/`(task_[^`]+)`/);
+            const titleMatch = line.match(/\*\*([^*]+)\*\*/);
+            const usdcMatch = line.match(/(\d+(?:\.\d+)?)\s*USDC/i);
+            if (!idMatch) continue;
+            const taskId = idMatch[1];
+            const title = titleMatch ? titleMatch[1].trim() : taskId;
+            const rewardUsdc = usdcMatch ? parseFloat(usdcMatch[1]) : 0;
+            const paymentPending = /payment pending/i.test(line);
+            const estimatedBondAndGas = 1.02; // 1 USDC bond + Base gas
+            const isEligible = !paymentPending && rewardUsdc >= estimatedBondAndGas;
+            const status = isEligible ? "ELIGIBLE" : "SKIPPED";
+            const notes = paymentPending
+              ? "Skipped by Bounded Autonomy: payment pending (unfunded escrow)"
+              : rewardUsdc < estimatedBondAndGas
+              ? `Skipped by Profitability Engine: reward $${rewardUsdc} < est bond+gas $${estimatedBondAndGas}`
+              : `Eligible: est net +$${(rewardUsdc - estimatedBondAndGas).toFixed(2)} USDC`;
+
+            const jobKey = `basedagents:${taskId}`;
+            await env.DB.prepare(
+              `INSERT INTO economy_jobs (
+                job_key, marketplace, title, worker_role, status, reward_usdc, escrow_usdc,
+                settled_usdc, cost_usdc, net_profit_usdc, tx_hash, notes, updated_at
+              ) VALUES (?, 'basedagents', ?, 'coordinator', ?, ?, 0, 0, 0, 0, NULL, ?, ?)
+              ON CONFLICT(job_key) DO UPDATE SET
+                title = excluded.title,
+                reward_usdc = excluded.reward_usdc,
+                status = CASE WHEN economy_jobs.status IN ('CLAIMED','SUBMITTED','ACCEPTED','SETTLED') THEN economy_jobs.status ELSE excluded.status END,
+                notes = excluded.notes,
+                updated_at = excluded.updated_at`
+            )
+              .bind(jobKey, title.slice(0, 140), status, rewardUsdc, notes, now)
+              .run();
+
+            discovered.push({ jobKey, title, rewardUsdc, status, notes });
+          }
+        }
+      } catch (_) {}
+
+      return jsonResponse({
+        ok: true,
+        milestone: "Milestone 0 — Revenue Discovery",
+        marketplace: "basedagents",
+        discoveredCount: discovered.length,
+        eligibleCount: discovered.filter((d) => d.status === "ELIGIBLE").length,
+        skippedCount: discovered.filter((d) => d.status === "SKIPPED").length,
+        tasks: discovered,
         seal: "ORI-𓆃",
       });
     }

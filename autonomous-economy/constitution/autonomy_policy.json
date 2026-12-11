@@ -1,0 +1,21 @@
+{
+  "version": "1.0.0",
+  "mode": "BOUNDED_AUTONOMY",
+  "principle": "Revenue-first: discover paid opportunities, verify profitability, execute within bounded limits, settle to owner-controlled Treasury.",
+  "emergencyStop": false,
+  "treasury": {
+    "network": "eip155:8453",
+    "routerContract": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd",
+    "neverExposePrivateKeysToModels": true,
+    "workerDirectTreasuryAccess": false
+  },
+  "spendingLimits": {
+    "maxBondUsdcPerJob": 1.0,
+    "maxGasEthPerJob": 0.0005,
+    "dailySpendCapUsdc": 10.0,
+    "requireOwnerApprovalAboveUsdc": 5.0,
+    "requireMinNetMarginUsdc": 0.25
+  },
+  "allowlistedMarkets": ["basedagents", "virtuals_acp", "x402_proactive"],
+  "workerRoles": ["research", "coding", "verification"]
+}

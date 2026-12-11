@@ -71,6 +71,29 @@
 
     <div class="section">
       <h2>
+        <span>💰 ORI Autonomous Economy v1.0 — Revenue-First Net Profit (Bounded Autonomy)</span>
+        <button class="btn" id="eco-discover-btn" onclick="runEconomyDiscover()" style="cursor:pointer;">↻ Discover BasedAgents</button>
+      </h2>
+      <div class="grid" style="margin-bottom:14px;">
+        <div class="card"><div class="label">Opportunity Found</div><div class="val" id="eco-found" style="color:var(--blue);">—</div></div>
+        <div class="card"><div class="label">Eligible Jobs</div><div class="val" id="eco-eligible" style="color:var(--gold);">—</div></div>
+        <div class="card"><div class="label">Claimed / Accepted</div><div class="val" id="eco-claimed" style="color:var(--purple);">—</div></div>
+        <div class="card"><div class="label">Settled Revenue (USDC)</div><div class="val" id="eco-settled" style="color:var(--green);">—</div></div>
+        <div class="card"><div class="label">Escrow Pending (Not Revenue)</div><div class="val" id="eco-escrow" style="color:var(--muted);">—</div></div>
+        <div class="card"><div class="label">Total Cost (USDC)</div><div class="val" id="eco-cost" style="color:var(--red);">—</div></div>
+        <div class="card"><div class="label">Net Profit (Settled - Cost)</div><div class="val" id="eco-net" style="color:var(--green);">—</div></div>
+        <div class="card"><div class="label">Worker Reliability</div><div class="val" id="eco-rel" style="color:var(--blue);">—</div></div>
+      </div>
+      <table>
+        <thead>
+          <tr><th>Market</th><th>Job</th><th>Role</th><th>Status</th><th>Reward</th><th>Notes</th></tr>
+        </thead>
+        <tbody id="eco-rows"><tr><td colspan="6" style="color:var(--muted);">Loading economy jobs...</td></tr></tbody>
+      </table>
+    </div>
+
+    <div class="section">
+      <h2>
         <span>🛡️ Global Agent Threat Intelligence Feed ("Agent Interpol")</span>
         <a href="https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/threat-feed" target="_blank" style="font-size:.82rem;">JSON API ↗</a>
       </h2>
@@ -105,12 +128,29 @@
 
     async function refreshEdge() {
       try {
-        const [summaryRes, feedRes] = await Promise.all([
+        const [summaryRes, feedRes, ecoRes] = await Promise.all([
           fetch(`${EDGE_BASE}/api/v1/telemetry/summary`),
-          fetch(`${EDGE_BASE}/api/v1/threat-feed?limit=25`)
+          fetch(`${EDGE_BASE}/api/v1/threat-feed?limit=25`),
+          fetch(`${EDGE_BASE}/api/v1/economy/metrics`)
         ]);
         const summary = await summaryRes.json();
         const feed = await feedRes.json();
+        const eco = await ecoRes.json();
+        const m = eco.metrics || {};
+        document.getElementById("eco-found").textContent = m.opportunityFound ?? 0;
+        document.getElementById("eco-eligible").textContent = m.eligibleJobs ?? 0;
+        document.getElementById("eco-claimed").textContent = `${m.claimedJobs ?? 0} / ${m.acceptedJobs ?? 0}`;
+        document.getElementById("eco-settled").textContent = `$${Number(m.settledRevenueUsdc || 0).toFixed(2)}`;
+        document.getElementById("eco-escrow").textContent = `$${Number(m.escrowPendingUsdc || 0).toFixed(2)}`;
+        document.getElementById("eco-cost").textContent = `$${Number(m.totalCostUsdc || 0).toFixed(2)}`;
+        document.getElementById("eco-net").textContent = `$${Number(m.netProfitUsdc || 0).toFixed(2)}`;
+        document.getElementById("eco-rel").textContent = m.workerReliabilityPct !== null && m.workerReliabilityPct !== undefined ? `${m.workerReliabilityPct}%` : "N/A";
+
+        const ecoRows = document.getElementById("eco-rows");
+        const jobs = eco.recentJobs || [];
+        ecoRows.innerHTML = jobs.length
+          ? jobs.map((j) => `<tr><td><code>${j.marketplace}</code></td><td>${j.title}</td><td><code>${j.worker_role}</code></td><td><span class="badge">${j.status}</span></td><td>$${Number(j.reward_usdc || 0).toFixed(2)}</td><td style="font-size:.8rem;color:var(--muted);">${j.notes || ""}</td></tr>`).join("")
+          : '<tr><td colspan="6" style="color:var(--muted);">No jobs discovered yet. Click "Discover BasedAgents" above.</td></tr>';
 
         document.getElementById("paid-count").textContent = summary.verifiedPaidReceipts ?? 0;
         document.getElementById("total-req").textContent = summary.totalLoggedRequests ?? 0;
@@ -134,6 +174,19 @@
         }
       } catch (err) {
         document.getElementById("sync-status").textContent = "● RETRYING";
+      }
+    }
+
+    async function runEconomyDiscover() {
+      const btn = document.getElementById("eco-discover-btn");
+      btn.disabled = true;
+      btn.textContent = "Discovering...";
+      try {
+        await fetch(`${EDGE_BASE}/api/v1/economy/discover`, { method: "POST" });
+        await refreshEdge();
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "↻ Discover BasedAgents";
       }
     }
 
