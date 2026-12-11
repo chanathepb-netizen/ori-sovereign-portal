@@ -50,8 +50,130 @@ async function ensureDb(db) {
     ),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_threat_intel_ts ON threat_intel(ts DESC)"),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_threat_intel_severity ON threat_intel(severity)"),
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS execution_ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL, stage TEXT NOT NULL, actor TEXT NOT NULL, resource TEXT NOT NULL, tx_hash TEXT, paid_asset TEXT, paid_amount TEXT, proof_hash TEXT NOT NULL, verifier_verdict TEXT NOT NULL, batch_id TEXT, ts TEXT NOT NULL)"
+    ),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_execution_ledger_job ON execution_ledger(job_id)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_execution_ledger_batch ON execution_ledger(batch_id)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_execution_ledger_ts ON execution_ledger(ts DESC)"),
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS audit_batches (batch_id TEXT PRIMARY KEY, merkle_root TEXT NOT NULL, leaf_count INTEGER NOT NULL, anchor_contract TEXT NOT NULL, anchor_network TEXT NOT NULL, window_start TEXT NOT NULL, window_end TEXT NOT NULL, created_at TEXT NOT NULL)"
+    ),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_audit_batches_created ON audit_batches(created_at DESC)"),
   ]);
   dbInitialized = true;
+}
+
+async function buildMerkleTree(leaves) {
+  if (!leaves || leaves.length === 0) return { root: null, proofs: [] };
+  const proofs = leaves.map(() => []);
+  let level = leaves.map((hash, idx) => ({ hash, indices: [idx] }));
+
+  while (level.length > 1) {
+    if (level.length % 2 === 1) {
+      const last = level[level.length - 1];
+      level.push({ hash: last.hash, indices: [] });
+    }
+    const nextLevel = [];
+    for (let i = 0; i < level.length; i += 2) {
+      const left = level[i];
+      const right = level[i + 1];
+      for (const idx of left.indices) {
+        proofs[idx].push({ position: "right", hash: right.hash });
+      }
+      for (const idx of right.indices) {
+        proofs[idx].push({ position: "left", hash: left.hash });
+      }
+      const parentHash = await sha256Hex(left.hash + right.hash);
+      nextLevel.push({
+        hash: parentHash,
+        indices: [...left.indices, ...right.indices],
+      });
+    }
+    level = nextLevel;
+  }
+
+  return { root: level[0].hash, proofs };
+}
+
+async function recordLedgerEvent(db, event) {
+  if (!db) return null;
+  try {
+    await ensureDb(db);
+    const ts = event.ts || new Date().toISOString();
+    const payload = {
+      jobId: event.jobId,
+      stage: event.stage,
+      actor: event.actor,
+      resource: event.resource,
+      txHash: event.txHash || null,
+      paidAsset: event.paidAsset || null,
+      paidAmount: event.paidAmount || null,
+      verifierVerdict: event.verifierVerdict || "VERIFIED",
+      ts,
+    };
+    const proofHash = event.proofHash || (await sha256Hex(JSON.stringify(payload)));
+    await db
+      .prepare(
+        "INSERT INTO execution_ledger (job_id, stage, actor, resource, tx_hash, paid_asset, paid_amount, proof_hash, verifier_verdict, batch_id, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)"
+      )
+      .bind(
+        payload.jobId,
+        payload.stage,
+        payload.actor,
+        payload.resource,
+        payload.txHash,
+        payload.paidAsset,
+        payload.paidAmount,
+        proofHash,
+        payload.verifierVerdict,
+        ts
+      )
+      .run();
+    return { ...payload, proofHash };
+  } catch (_) {
+    return null;
+  }
+}
+
+async function runMerkleBatcher(env) {
+  if (!env?.DB) return { batched: 0 };
+  await ensureDb(env.DB);
+  const { results: rows = [] } = await env.DB.prepare(
+    "SELECT id, proof_hash, ts FROM execution_ledger WHERE batch_id IS NULL ORDER BY id ASC LIMIT 200"
+  ).all();
+
+  if (rows.length === 0) return { batched: 0 };
+
+  const { root } = await buildMerkleTree(rows.map((r) => r.proof_hash));
+  const now = new Date().toISOString();
+  const batchId = `batch_${now.replace(/[:.]/g, "-")}_${root.slice(0, 8)}`;
+
+  const statements = [
+    env.DB.prepare(
+      "INSERT INTO audit_batches (batch_id, merkle_root, leaf_count, anchor_contract, anchor_network, window_start, window_end, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+    ).bind(
+      batchId,
+      root,
+      rows.length,
+      ANCHOR_REGISTRY_CONTRACT,
+      "eip155:8453",
+      rows[0].ts,
+      rows[rows.length - 1].ts,
+      now
+    ),
+    ...rows.map((row) =>
+      env.DB.prepare("UPDATE execution_ledger SET batch_id = ? WHERE id = ?").bind(batchId, row.id)
+    ),
+  ];
+  await env.DB.batch(statements);
+
+  return {
+    batched: rows.length,
+    batchId,
+    merkleRoot: root,
+    anchorContract: ANCHOR_REGISTRY_CONTRACT,
+  };
 }
 
 async function recordThreatIntel(env, { indicator, indicatorType, threatType, severity, sourceTool }) {
@@ -1378,6 +1500,17 @@ async function verifyAndConsumeBaseTx(env, txHashRaw, resource, minUsdcRaw, minO
     await env.DB.prepare("INSERT INTO used_x402_payments (tx_hash, resource, first_seen) VALUES (?, ?, ?)")
       .bind(txHash.toLowerCase(), resource, new Date().toISOString())
       .run();
+
+    await recordLedgerEvent(env.DB, {
+      jobId: `x402_${txHash.toLowerCase().slice(2, 18)}`,
+      stage: "ESCROW_VERIFIED",
+      actor: "x402-gateway",
+      resource,
+      txHash: txHash.toLowerCase(),
+      paidAsset,
+      paidAmount,
+      verifierVerdict: "SETTLED",
+    });
   }
 
   return { ok: true, txHash, paidAsset, paidAmount };
@@ -1466,6 +1599,100 @@ export default {
         ...feed,
         paidSignedEndpoint: "/api/v1/x402/threat-feed",
         x402InfoUrl: "/api/v1/x402/info",
+        seal: "ORI-𓆃",
+      });
+    }
+
+    if (path === "/api/v1/ledger" && request.method === "GET") {
+      if (!env?.DB) {
+        return jsonResponse({ error: "D1 database not bound." }, 503);
+      }
+      await ensureDb(env.DB);
+      const jobId = url.searchParams.get("jobId");
+      const limitParam = parseInt(url.searchParams.get("limit") || "25", 10);
+      const limit = Number.isFinite(limitParam) ? Math.min(Math.max(limitParam, 1), 100) : 25;
+
+      const [eventsRes, batchesRes, statsRes] = await Promise.all([
+        jobId
+          ? env.DB.prepare("SELECT * FROM execution_ledger WHERE job_id = ? ORDER BY id ASC LIMIT ?")
+              .bind(jobId, limit)
+              .all()
+          : env.DB.prepare("SELECT * FROM execution_ledger ORDER BY id DESC LIMIT ?").bind(limit).all(),
+        env.DB.prepare("SELECT * FROM audit_batches ORDER BY created_at DESC LIMIT 10").all(),
+        env.DB.prepare(
+          "SELECT COUNT(*) AS totalEvents, SUM(CASE WHEN batch_id IS NULL THEN 1 ELSE 0 END) AS unbatchedEvents FROM execution_ledger"
+        ).first(),
+      ]);
+
+      return jsonResponse({
+        service: "ORI Economic Execution Ledger & Merkle Audit Layer",
+        architecture: "Cloud Settlement + Append-Only Execution Ledger + Periodic Base L2 Merkle Anchor",
+        anchorContract: ANCHOR_REGISTRY_CONTRACT,
+        settlementRouter: BUYBACK_ROUTER,
+        stats: {
+          totalEvents: Number(statsRes?.totalEvents || 0),
+          unbatchedEvents: Number(statsRes?.unbatchedEvents || 0),
+          recentBatchCount: (batchesRes.results || []).length,
+        },
+        events: eventsRes.results || [],
+        batches: batchesRes.results || [],
+        seal: "ORI-𓆃",
+      });
+    }
+
+    if (path === "/api/v1/ledger/merkle-proof" && request.method === "GET") {
+      if (!env?.DB) {
+        return jsonResponse({ error: "D1 database not bound." }, 503);
+      }
+      await ensureDb(env.DB);
+      const jobId = url.searchParams.get("jobId");
+      if (!jobId) {
+        return jsonResponse({ error: "Missing required query parameter: jobId" }, 400);
+      }
+
+      const { results: jobEvents = [] } = await env.DB.prepare(
+        "SELECT * FROM execution_ledger WHERE job_id = ? ORDER BY id ASC"
+      )
+        .bind(jobId)
+        .all();
+
+      if (jobEvents.length === 0) {
+        return jsonResponse({ error: `No ledger events found for jobId=${jobId}` }, 404);
+      }
+
+      const targetEvent = jobEvents[jobEvents.length - 1];
+      if (!targetEvent.batch_id) {
+        return jsonResponse({
+          jobId,
+          batchStatus: "pending_cron_batch",
+          event: targetEvent,
+          anchorContract: ANCHOR_REGISTRY_CONTRACT,
+          seal: "ORI-𓆃",
+        });
+      }
+
+      const [batchRow, batchLeavesRes] = await Promise.all([
+        env.DB.prepare("SELECT * FROM audit_batches WHERE batch_id = ?").bind(targetEvent.batch_id).first(),
+        env.DB.prepare("SELECT id, proof_hash FROM execution_ledger WHERE batch_id = ? ORDER BY id ASC")
+          .bind(targetEvent.batch_id)
+          .all(),
+      ]);
+
+      const batchLeaves = batchLeavesRes.results || [];
+      const leafIndex = batchLeaves.findIndex((r) => r.id === targetEvent.id);
+      const { root, proofs } = await buildMerkleTree(batchLeaves.map((r) => r.proof_hash));
+
+      return jsonResponse({
+        jobId,
+        batchStatus: "batched",
+        event: targetEvent,
+        batch: batchRow,
+        leafIndex,
+        leafHash: targetEvent.proof_hash,
+        merkleRoot: root,
+        proof: leafIndex >= 0 ? proofs[leafIndex] : [],
+        anchorContract: ANCHOR_REGISTRY_CONTRACT,
+        verified: Boolean(batchRow && root === batchRow.merkle_root),
         seal: "ORI-𓆃",
       });
     }
@@ -2231,6 +2458,7 @@ export default {
 
       if (env?.DB) {
         await ensureDb(env.DB);
+        await runMerkleBatcher(env);
         await env.DB.prepare(
           "INSERT INTO visitor_logs (ts, method, path, status, country, user_agent) VALUES (?, ?, ?, ?, ?, ?)"
         )
