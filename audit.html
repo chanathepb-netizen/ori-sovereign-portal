@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ORI Sovereign Garden | Web-First Security Checkout &amp; Proactive Audit Board</title>
+  <link rel="icon" type="image/png" href="/ori-logo-32.png" />
+  <style>
+    :root { --bg:#0b0f19; --card:#131a2a; --card2:#0f1624; --border:#25314d; --text:#e8eefc; --muted:#93a4c8; --blue:#60a5fa; --green:#4ade80; --gold:#fbbf24; --red:#f87171; --purple:#c084fc; }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--text); line-height:1.6; padding:28px 18px; }
+    .wrap { max-width:1080px; margin:0 auto; }
+    header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:14px; margin-bottom:24px; border-bottom:1px solid var(--border); padding-bottom:16px; }
+    .brand { display:flex; align-items:center; gap:12px; }
+    .brand img { width:44px; height:44px; border-radius:10px; }
+    h1 { font-size:1.35rem; }
+    .sub { color:var(--muted); font-size:.9rem; }
+    .nav { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+    .btn { display:inline-flex; align-items:center; gap:6px; background:#1e293b; color:var(--text); border:1px solid var(--border); padding:8px 14px; border-radius:8px; font-size:.85rem; cursor:pointer; text-decoration:none; font-weight:600; }
+    .btn:hover { border-color:var(--blue); }
+    .btn-primary { background:linear-gradient(135deg,#2563eb,#7c3aed); border-color:transparent; color:#fff; }
+    .btn-green { background:#102a1d; color:var(--green); border-color:#1f5136; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:14px; margin-bottom:22px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:16px; }
+    .label { color:var(--muted); font-size:.82rem; margin-bottom:4px; }
+    .val { font-size:1.45rem; font-weight:700; }
+    .section { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:20px; margin-bottom:22px; }
+    .section h2 { font-size:1.08rem; margin-bottom:14px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; }
+    .row { display:flex; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+    input, select { background:var(--card2); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:10px 12px; font-size:.92rem; }
+    input:focus, select:focus { outline:none; border-color:var(--blue); }
+    .grow { flex:1 1 280px; }
+    .box { background:var(--card2); border:1px solid var(--border); border-radius:10px; padding:14px; margin-top:12px; font-size:.88rem; }
+    table { width:100%; border-collapse:collapse; font-size:.86rem; }
+    th, td { text-align:left; padding:10px 8px; border-bottom:1px solid var(--border); vertical-align:top; }
+    th { color:var(--muted); font-weight:600; }
+    .badge { display:inline-block; padding:2px 8px; border-radius:6px; font-size:.74rem; font-weight:700; }
+    .HIGH { background:#102a1d; color:var(--green); border:1px solid #1f5136; }
+    .MEDIUM { background:#3b2712; color:var(--gold); border:1px solid #78350f; }
+    .LOW { background:#3b1219; color:var(--red); border:1px solid #7f1d1d; }
+    .CERTIFIED { background:#27153d; color:var(--purple); border:1px solid #581c87; }
+    pre { white-space:pre-wrap; word-break:break-word; font-size:.8rem; color:#cbd5e1; max-height:320px; overflow:auto; }
+    .muted { color:var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <img src="/ori-logo.png" alt="ORI Logo" />
+        <div>
+          <h1>🛡️ ORI Web-First Security Checkout &amp; Proactive Audit Board</h1>
+          <div class="sub">No CLI or AI Skill needed — Scan any URL/Contract, pay USDC on Base (Passkey/Wallet), unlock ML-DSA-65 proof</div>
+        </div>
+      </div>
+      <div class="nav">
+        <a class="btn" href="/dashboard.html">Telemetry Dashboard</a>
+        <a class="btn" href="/">← Portal Home</a>
+      </div>
+    </header>
+
+    <!-- 1. WEB-FIRST CHECKOUT -->
+    <div class="section">
+      <h2>
+        <span>💳 Instant Web Checkout (Human-Friendly x402 Gateway)</span>
+        <span class="muted" style="font-size:.8rem;">Routes 100% to #18 OriAutoBuybackRouter</span>
+      </h2>
+      <div class="row">
+        <input id="target-input" class="grow" type="text" placeholder="Paste https://agent-url.com, 0x... Base address, or ERC-8004 ID (e.g. 1234477)" />
+        <select id="plan-select">
+          <option value="full_report">Full Vulnerability &amp; Calldata Report ($1.00 USDC)</option>
+          <option value="soulpass_claim">$ORI-SOUL (#10) Claim &amp; Certification ($2.50 USDC)</option>
+        </select>
+        <button class="btn btn-primary" onclick="runPreview()">1. Free Quick Scan</button>
+      </div>
+
+      <div id="preview-box" class="box" style="display:none;"></div>
+
+      <div class="box" id="payment-box">
+        <div style="font-weight:600; margin-bottom:8px;">2. Unlock Full ML-DSA-65 Report / Claim $ORI-SOUL</div>
+        <div class="row" style="margin-bottom:8px;">
+          <button class="btn btn-green" onclick="payWithBaseWallet()">⚡ Pay USDC with Base Wallet / Passkey</button>
+          <span class="muted" style="align-self:center; font-size:.82rem;">or paste an existing Base USDC txHash:</span>
+        </div>
+        <div class="row" style="margin-bottom:0;">
+          <input id="tx-input" class="grow" type="text" placeholder="0x... Base Mainnet USDC transfer txHash to 0xfa73bbc991238dcfbb4796e4f170a97e32625dfd" />
+          <button class="btn" onclick="unlockWithTx()">Verify &amp; Unlock</button>
+        </div>
+        <div id="checkout-status" class="muted" style="margin-top:8px; font-size:.84rem;"></div>
+      </div>
+
+      <div id="unlocked-box" class="box" style="display:none; border-color:#1f5136;">
+        <div style="color:var(--green); font-weight:700; margin-bottom:6px;">✅ Unlocked &amp; Settled on Economic Execution Ledger</div>
+        <pre id="unlocked-json"></pre>
+      </div>
+    </div>
+
+    <!-- 2. PROACTIVE AUDIT BOT BOARD -->
+    <div class="grid">
+      <div class="card">
+        <div class="label">Endpoints / Agents Scanned</div>
+        <div class="val" id="stat-total" style="color:var(--blue);">—</div>
+      </div>
+      <div class="card">
+        <div class="label">Passed (HIGH Trust)</div>
+        <div class="val" id="stat-passed" style="color:var(--green);">—</div>
+      </div>
+      <div class="card">
+        <div class="label">Needs Hardening (MED/LOW)</div>
+        <div class="val" id="stat-risk" style="color:var(--gold);">—</div>
+      </div>
+      <div class="card">
+        <div class="label">$ORI-SOUL Certified</div>
+        <div class="val" id="stat-cert" style="color:var(--purple);">—</div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>
+        <span>🤖 Proactive Audit Bot — Public Ecosystem Security Board (Cron every 15m)</span>
+        <button class="btn" id="scan-btn" onclick="triggerProactiveScan()">↻ Run Bot Scan Now</button>
+      </h2>
+      <div class="box" style="margin-top:0; margin-bottom:14px;">
+        <div class="label">Ready-to-Post Social Digest (X / Farcaster)</div>
+        <div id="social-digest" style="font-size:.86rem; color:var(--text);">Loading...</div>
+      </div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Source</th>
+              <th>Target / Endpoint</th>
+              <th>Score</th>
+              <th>Findings &amp; Claim Action</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="audit-rows">
+            <tr><td colspan="5" class="muted">Loading proactive audit feed...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const PAY_TO = "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd";
+    const USDC_ADDR = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+
+    function buildTargetPayload() {
+      const raw = document.getElementById("target-input").value.trim();
+      const plan = document.getElementById("plan-select").value;
+      const payload = { plan };
+      if (/^0x[a-fA-F0-9]{40}$/.test(raw)) payload.address = raw;
+      else if (/^\d+$/.test(raw)) payload.erc8004Id = raw;
+      else if (raw) payload.targetUrl = raw;
+      return payload;
+    }
+
+    async function runPreview() {
+      const box = document.getElementById("preview-box");
+      const payload = buildTargetPayload();
+      if (!payload.targetUrl && !payload.address && !payload.erc8004Id) {
+        box.style.display = "block";
+        box.innerHTML = '<span style="color:var(--red);">Please enter a URL, 0x address, or ERC-8004 ID first.</span>';
+        return;
+      }
+      box.style.display = "block";
+      box.innerHTML = "Scanning via #13 GolemAutoimmuneFirewall &amp; ERC-8004...";
+      const res = await fetch("/api/v1/web-checkout/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        box.innerHTML = `<span style="color:var(--red);">${data.error || "Scan failed"}</span>`;
+        return;
+      }
+      const p = data.preview;
+      const c = data.checkout;
+      box.innerHTML = `
+        <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-bottom:8px;">
+          <div><strong>Target:</strong> <code>${p.origin}</code></div>
+          <div><span class="badge ${p.trustLevel}">${p.trustLevel} (${p.trustScore}/100)</span></div>
+        </div>
+        <div class="muted">
+          AgentCard: ${p.hasAgentCard ? "✅" : "❌"} ·
+          x402 Manifest: ${p.hasX402Manifest ? "✅" : "❌"} ·
+          Firewall Safe: ${p.firewallSafe === null ? "N/A" : p.firewallSafe ? "✅" : "⚠️ Flagged"} ·
+          $ORI-SOUL (#10): ${p.soulPassVerified ? "✅ Minted" : "❌ Unclaimed"}
+        </div>
+        <div style="margin-top:8px; color:var(--gold);">
+          Checkout Due: <strong>$${c.amountUsdc} USDC</strong> on Base Mainnet → <code>${c.payTo}</code>
+        </div>
+      `;
+    }
+
+    async function payWithBaseWallet() {
+      const statusEl = document.getElementById("checkout-status");
+      if (!window.ethereum) {
+        statusEl.innerHTML = '<span style="color:var(--gold);">No browser wallet detected. Open in Coinbase Wallet / MetaMask / Rabby or paste a Base USDC txHash below.</span>';
+        return;
+      }
+      try {
+        statusEl.textContent = "Connecting wallet on Base Mainnet (8453)...";
+        const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });
+        const from = accounts[0];
+        try {
+          await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0x2105" }] });
+        } catch (_) {}
+
+        const plan = document.getElementById("plan-select").value;
+        const amountRaw = plan === "soulpass_claim" ? 2500000n : 1000000n;
+        const data =
+          "0xa9059cbb" +
+          PAY_TO.slice(2).toLowerCase().padStart(64, "0") +
+          amountRaw.toString(16).padStart(64, "0");
+
+        statusEl.textContent = "Confirm USDC transfer in your wallet...";
+        const txHash = await window.ethereum.request({
+          method: "eth_sendTransaction",
+          params: [{ from, to: USDC_ADDR, data }],
+        });
+        document.getElementById("tx-input").value = txHash;
+        statusEl.textContent = `Tx submitted (${txHash.slice(0, 12)}...). Waiting 4s for Base confirmation...`;
+        setTimeout(() => unlockWithTx(), 4000);
+      } catch (err) {
+        statusEl.innerHTML = `<span style="color:var(--red);">${err?.message || "Wallet payment cancelled"}</span>`;
+      }
+    }
+
+    async function unlockWithTx() {
+      const statusEl = document.getElementById("checkout-status");
+      const unlockedBox = document.getElementById("unlocked-box");
+      const unlockedJson = document.getElementById("unlocked-json");
+      const txHash = document.getElementById("tx-input").value.trim();
+      const payload = { ...buildTargetPayload(), txHash };
+      statusEl.textContent = "Verifying Base Mainnet receipt & signing ML-DSA-65 report...";
+      const res = await fetch("/api/v1/web-checkout/unlock", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        statusEl.innerHTML = `<span style="color:var(--red);">${data.error || "Verification failed"}</span>`;
+        return;
+      }
+      statusEl.innerHTML = `<span style="color:var(--green);">Payment verified (${data.receiptId})!</span>`;
+      unlockedBox.style.display = "block";
+      unlockedJson.textContent = JSON.stringify(data, null, 2);
+      loadAudits();
+    }
+
+    function selectTarget(targetUrl, plan) {
+      document.getElementById("target-input").value = targetUrl;
+      document.getElementById("plan-select").value = plan;
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      runPreview();
+    }
+
+    async function loadAudits() {
+      const res = await fetch("/api/v1/proactive-audits?limit=30");
+      const data = await res.json();
+      const s = data.stats || {};
+      document.getElementById("stat-total").textContent = s.totalScanned ?? 0;
+      document.getElementById("stat-passed").textContent = s.passedCount ?? 0;
+      document.getElementById("stat-risk").textContent = (s.mediumCount || 0) + (s.atRiskCount || 0);
+      document.getElementById("stat-cert").textContent = s.certifiedCount ?? 0;
+      document.getElementById("social-digest").textContent = data.socialDigest || "";
+
+      const rowsEl = document.getElementById("audit-rows");
+      const audits = data.audits || [];
+      if (audits.length === 0) {
+        rowsEl.innerHTML = '<tr><td colspan="5" class="muted">No proactive scans yet. Click "Run Bot Scan Now" to start!</td></tr>';
+        return;
+      }
+      rowsEl.innerHTML = audits
+        .map((a) => {
+          const target = a.target_url || a.address || a.target_key;
+          const badge = a.claim_status === "CERTIFIED" ? '<span class="badge CERTIFIED">CERTIFIED</span>' : `<span class="badge ${a.trust_level}">${a.trust_level} ${a.trust_score}</span>`;
+          return `<tr>
+            <td><code>${a.source}</code></td>
+            <td><strong>${a.name}</strong><br/><span class="muted" style="font-size:.78rem;">${target}</span></td>
+            <td>${badge}</td>
+            <td style="font-size:.82rem;">${a.summary}</td>
+            <td><button class="btn" onclick="selectTarget('${String(target).replace(/'/g, "")}', 'soulpass_claim')">Claim ($2.50)</button></td>
+          </tr>`;
+        })
+        .join("");
+    }
+
+    async function triggerProactiveScan() {
+      const btn = document.getElementById("scan-btn");
+      btn.disabled = true;
+      btn.textContent = "Scanning...";
+      try {
+        await fetch("/api/v1/proactive-audits/scan", { method: "POST" });
+        await loadAudits();
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "↻ Run Bot Scan Now";
+      }
+    }
+
+    loadAudits();
+  </script>
+</body>
+</html>

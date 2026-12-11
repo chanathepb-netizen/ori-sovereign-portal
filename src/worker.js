@@ -60,6 +60,11 @@ async function ensureDb(db) {
       "CREATE TABLE IF NOT EXISTS audit_batches (batch_id TEXT PRIMARY KEY, merkle_root TEXT NOT NULL, leaf_count INTEGER NOT NULL, anchor_contract TEXT NOT NULL, anchor_network TEXT NOT NULL, window_start TEXT NOT NULL, window_end TEXT NOT NULL, created_at TEXT NOT NULL)"
     ),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_audit_batches_created ON audit_batches(created_at DESC)"),
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS proactive_audits (id INTEGER PRIMARY KEY AUTOINCREMENT, target_key TEXT UNIQUE NOT NULL, source TEXT NOT NULL, name TEXT NOT NULL, target_url TEXT, address TEXT, trust_score INTEGER NOT NULL, trust_level TEXT NOT NULL, has_agent_card INTEGER NOT NULL DEFAULT 0, has_x402 INTEGER NOT NULL DEFAULT 0, firewall_safe INTEGER, soul_pass_verified INTEGER NOT NULL DEFAULT 0, summary TEXT NOT NULL, claim_status TEXT NOT NULL DEFAULT 'UNCLAIMED', claim_tx_hash TEXT, scanned_at TEXT NOT NULL)"
+    ),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_proactive_audits_scanned ON proactive_audits(scanned_at DESC)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_proactive_audits_level ON proactive_audits(trust_level)"),
   ]);
   dbInitialized = true;
 }
@@ -174,6 +179,189 @@ async function runMerkleBatcher(env) {
     merkleRoot: root,
     anchorContract: ANCHOR_REGISTRY_CONTRACT,
   };
+}
+
+async function fetchProactiveTargets(env) {
+  const candidates = [];
+  const seen = new Set();
+  const pushTarget = (t) => {
+    const key = t.targetKey || t.targetUrl || t.address || String(t.erc8004Id || "");
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    candidates.push({ ...t, targetKey: key });
+  };
+
+  // 1. Official MCP Registry (live public servers)
+  try {
+    const res = await fetch("https://registry.modelcontextprotocol.io/v0/servers?limit=12", {
+      headers: { Accept: "application/json", "User-Agent": "ORI-Proactive-Audit-Bot/1.0" },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      for (const item of data?.servers || []) {
+        const srv = item?.server || item;
+        const rawUrl = srv?.remotes?.[0]?.url || srv?.websiteUrl || null;
+        const safeOrigin = rawUrl ? isSafePublicHttpsUrl(rawUrl) : null;
+        if (safeOrigin) {
+          pushTarget({
+            targetKey: `mcp:${safeOrigin}`,
+            source: "mcp-registry",
+            name: String(srv?.title || srv?.name || safeOrigin).slice(0, 80),
+            targetUrl: safeOrigin,
+          });
+        }
+      }
+    }
+  } catch (_) {}
+
+  // 2. Optional Glama MCP Directory API (when GLAMA_API_KEY is configured)
+  if (env?.GLAMA_API_KEY) {
+    try {
+      const res = await fetch("https://glama.ai/api/mcp/v1/servers?first=8", {
+        headers: {
+          Accept: "application/json",
+          Authorization: `Bearer ${env.GLAMA_API_KEY}`,
+          "User-Agent": "ORI-Proactive-Audit-Bot/1.0",
+        },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        for (const srv of data?.servers || []) {
+          const safeOrigin = srv?.url ? isSafePublicHttpsUrl(srv.url) : null;
+          if (safeOrigin) {
+            pushTarget({
+              targetKey: `glama:${safeOrigin}`,
+              source: "glama",
+              name: String(srv?.name || srv?.slug || safeOrigin).slice(0, 80),
+              targetUrl: safeOrigin,
+            });
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  // 3. Base ERC-8004 on-chain agent anchor probe
+  pushTarget({
+    targetKey: "base-erc8004:1234477",
+    source: "base-erc8004",
+    name: "ORI Sovereign Guardian (#1234477)",
+    erc8004Id: 1234477,
+    address: BUYBACK_ROUTER,
+  });
+
+  return candidates;
+}
+
+async function runProactiveAuditScan(env, limit = 4) {
+  if (!env?.DB) return { scanned: 0, targets: [] };
+  await ensureDb(env.DB);
+  const candidates = await fetchProactiveTargets(env);
+  const cutoffIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+
+  const { results: existingRows = [] } = await env.DB.prepare(
+    "SELECT target_key, scanned_at FROM proactive_audits"
+  ).all();
+  const recentMap = new Map(existingRows.map((r) => [r.target_key, r.scanned_at]));
+
+  const due = candidates
+    .filter((c) => {
+      const last = recentMap.get(c.targetKey);
+      return !last || last < cutoffIso;
+    })
+    .slice(0, Math.min(Math.max(limit, 1), 8));
+
+  const scanned = [];
+  for (const target of due) {
+    try {
+      const report = await checkAgentTrust(
+        {
+          targetUrl: target.targetUrl || undefined,
+          address: target.address || undefined,
+          erc8004Id: target.erc8004Id || undefined,
+        },
+        env
+      );
+      if (report?.error) continue;
+
+      const gaps = [];
+      if (!report.checks?.hasAgentCard) gaps.push("Missing /.well-known/agent.json");
+      if (!report.checks?.hasX402Manifest) gaps.push("Missing x402 manifest");
+      if (report.checks?.firewallSafe === false) gaps.push("Flagged by #13 GolemFirewall");
+      if (!report.checks?.soulPassVerified) gaps.push("No $ORI-SOUL (#10) Pass");
+
+      const summary =
+        gaps.length > 0
+          ? `${gaps.join(" · ")} — Unlock full report ($1) or claim $ORI-SOUL ($2.50)`
+          : "All core checks passed — Eligible for $ORI-SOUL (#10) certification";
+      const now = new Date().toISOString();
+      const claimStatus = report.checks?.soulPassVerified ? "CERTIFIED" : "UNCLAIMED";
+
+      await env.DB.prepare(
+        `INSERT INTO proactive_audits (
+          target_key, source, name, target_url, address, trust_score, trust_level,
+          has_agent_card, has_x402, firewall_safe, soul_pass_verified, summary, claim_status, scanned_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(target_key) DO UPDATE SET
+          source = excluded.source,
+          name = excluded.name,
+          target_url = excluded.target_url,
+          address = excluded.address,
+          trust_score = excluded.trust_score,
+          trust_level = excluded.trust_level,
+          has_agent_card = excluded.has_agent_card,
+          has_x402 = excluded.has_x402,
+          firewall_safe = excluded.firewall_safe,
+          soul_pass_verified = excluded.soul_pass_verified,
+          summary = excluded.summary,
+          claim_status = CASE WHEN proactive_audits.claim_status = 'CERTIFIED' THEN 'CERTIFIED' ELSE excluded.claim_status END,
+          scanned_at = excluded.scanned_at`
+      )
+        .bind(
+          target.targetKey,
+          target.source,
+          target.name,
+          target.targetUrl || report.origin || null,
+          report.checks?.payToAddress || target.address || null,
+          Number(report.trustScore || 0),
+          String(report.trustLevel || "LOW"),
+          report.checks?.hasAgentCard ? 1 : 0,
+          report.checks?.hasX402Manifest ? 1 : 0,
+          report.checks?.firewallSafe === null || report.checks?.firewallSafe === undefined
+            ? null
+            : report.checks.firewallSafe
+            ? 1
+            : 0,
+          report.checks?.soulPassVerified ? 1 : 0,
+          summary,
+          claimStatus,
+          now
+        )
+        .run();
+
+      await recordLedgerEvent(env.DB, {
+        jobId: `proactive_${(await sha256Hex(target.targetKey)).slice(0, 12)}`,
+        stage: "PROACTIVE_AUDIT_SCAN",
+        actor: "proactive-audit-bot",
+        resource: target.targetUrl || target.targetKey,
+        verifierVerdict: `${report.trustLevel}:${report.trustScore}`,
+        ts: now,
+      });
+
+      scanned.push({
+        targetKey: target.targetKey,
+        name: target.name,
+        source: target.source,
+        trustScore: report.trustScore,
+        trustLevel: report.trustLevel,
+        summary,
+      });
+    } catch (_) {}
+  }
+
+  return { scanned: scanned.length, targets: scanned };
 }
 
 async function recordThreatIntel(env, { indicator, indicatorType, threatType, severity, sourceTool }) {
@@ -1698,6 +1886,190 @@ export default {
       });
     }
 
+    if (pathname === "/api/v1/proactive-audits" && request.method === "GET") {
+      if (!env?.DB) {
+        return jsonResponse({ error: "D1 database not bound." }, 503);
+      }
+      await ensureDb(env.DB);
+      const limitParam = parseInt(url.searchParams.get("limit") || "30", 10);
+      const limit = Number.isFinite(limitParam) ? Math.min(Math.max(limitParam, 1), 100) : 30;
+
+      const [auditsRes, statsRow] = await Promise.all([
+        env.DB.prepare("SELECT * FROM proactive_audits ORDER BY scanned_at DESC LIMIT ?").bind(limit).all(),
+        env.DB.prepare(
+          `SELECT
+            COUNT(*) AS totalScanned,
+            SUM(CASE WHEN trust_level = 'HIGH' THEN 1 ELSE 0 END) AS passedCount,
+            SUM(CASE WHEN trust_level = 'MEDIUM' THEN 1 ELSE 0 END) AS mediumCount,
+            SUM(CASE WHEN trust_level = 'LOW' THEN 1 ELSE 0 END) AS atRiskCount,
+            SUM(CASE WHEN claim_status = 'CERTIFIED' THEN 1 ELSE 0 END) AS certifiedCount
+          FROM proactive_audits`
+        ).first(),
+      ]);
+
+      const total = Number(statsRow?.totalScanned || 0);
+      const passed = Number(statsRow?.passedCount || 0);
+      const atRisk = Number(statsRow?.atRiskCount || 0) + Number(statsRow?.mediumCount || 0);
+      const originUrl = new URL(request.url).origin;
+
+      return jsonResponse({
+        service: "ORI Proactive Audit Bot — Public Ecosystem Security Board",
+        sources: ["mcp-registry", "glama (optional key)", "base-erc8004"],
+        stats: {
+          totalScanned: total,
+          passedCount: passed,
+          mediumCount: Number(statsRow?.mediumCount || 0),
+          atRiskCount: Number(statsRow?.atRiskCount || 0),
+          certifiedCount: Number(statsRow?.certifiedCount || 0),
+        },
+        socialDigest: `ORI Proactive Audit Bot scanned ${total} endpoints/agents: ${passed} passed, ${atRisk} need hardening. Owners can unlock full vulnerability reports ($1.00 USDC) or claim $ORI-SOUL (#10) ($2.50 USDC) at ${originUrl}/audit.html`,
+        audits: auditsRes.results || [],
+        seal: "ORI-𓆃",
+      });
+    }
+
+    if (pathname === "/api/v1/proactive-audits/scan" && request.method === "POST") {
+      if (!env?.DB) {
+        return jsonResponse({ error: "D1 database not bound." }, 503);
+      }
+      const res = await runProactiveAuditScan(env, 4);
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+      return jsonResponse({
+        ok: true,
+        ...res,
+        boardUrl: "/audit.html",
+        seal: "ORI-𓆃",
+      });
+    }
+
+    if (pathname === "/api/v1/web-checkout/preview" && request.method === "POST") {
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (_) {}
+      const plan = body?.plan === "soulpass_claim" ? "soulpass_claim" : "full_report";
+      const amountUsdc = plan === "soulpass_claim" ? "2.50" : "1.00";
+      const amountRaw = plan === "soulpass_claim" ? "2500000" : "1000000";
+
+      const report = await checkAgentTrust(
+        { targetUrl: body?.targetUrl, address: body?.address, erc8004Id: body?.erc8004Id },
+        env,
+        new URL(request.url).origin
+      );
+      if (report?.error) {
+        return jsonResponse({ error: report.error }, 400);
+      }
+
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+      return jsonResponse({
+        mode: "web-checkout-preview",
+        plan,
+        preview: {
+          origin: report.origin,
+          trustScore: report.trustScore,
+          trustLevel: report.trustLevel,
+          hasAgentCard: report.checks?.hasAgentCard,
+          hasX402Manifest: report.checks?.hasX402Manifest,
+          firewallSafe: report.checks?.firewallSafe,
+          soulPassVerified: report.checks?.soulPassVerified,
+        },
+        checkout: {
+          network: "Base Mainnet",
+          chainId: 8453,
+          chainHex: "0x2105",
+          asset: "USDC",
+          usdcContract: USDC_ADDR,
+          amountUsdc,
+          amountRaw,
+          payTo: PAY_TO,
+          settlementRouter: "#18 OriAutoBuybackRouter",
+          stripePaymentLink: env?.STRIPE_PAYMENT_LINK || null,
+        },
+        seal: "ORI-𓆃",
+      });
+    }
+
+    if (pathname === "/api/v1/web-checkout/unlock" && request.method === "POST") {
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (_) {
+        return jsonResponse({ error: "Invalid JSON body." }, 400);
+      }
+
+      const txHash = String(body?.txHash || "").trim();
+      if (!/^0x[a-fA-F0-9]{64}$/.test(txHash)) {
+        return jsonResponse({ error: "Provide a valid Base Mainnet 0x txHash (66 chars)." }, 400);
+      }
+
+      const plan = body?.plan === "soulpass_claim" ? "soulpass_claim" : "full_report";
+      const minUsdcRaw = plan === "soulpass_claim" ? "2500000" : "1000000";
+      const txCheck = await verifyAndConsumeBaseTx(
+        env,
+        txHash,
+        `/api/v1/web-checkout/${plan}`,
+        minUsdcRaw,
+        "0"
+      );
+      if (!txCheck.ok) {
+        return jsonResponse({ error: txCheck.reason }, txCheck.status || 402);
+      }
+
+      const origin = new URL(request.url).origin;
+      const report =
+        plan === "soulpass_claim"
+          ? await evaluateSoulPassCertification(
+              { targetUrl: body?.targetUrl, address: body?.address, erc8004Id: body?.erc8004Id },
+              env,
+              origin
+            )
+          : await evaluateGuardianFullCheck(
+              { targetUrl: body?.targetUrl, address: body?.address, erc8004Id: body?.erc8004Id },
+              env,
+              origin
+            );
+
+      const issuedAt = new Date().toISOString();
+      const receiptId = `web_${randomHex(8)}`;
+      const attestationMessage = `ORI-WEBCHECKOUT-V1|${receiptId}|${plan}|${txCheck.txHash}|${issuedAt}`;
+      const kp = await getPqKeypair(env);
+      const mlDsa65SignatureBase64 = toBase64Bytes(
+        ml_dsa65.sign(new TextEncoder().encode(attestationMessage), kp.secretKey)
+      );
+
+      if (env?.DB && (body?.targetUrl || body?.address)) {
+        const cleanUrl = body?.targetUrl ? isSafePublicHttpsUrl(body.targetUrl) : null;
+        if (cleanUrl || body?.address) {
+          await env.DB.prepare(
+            "UPDATE proactive_audits SET claim_status = 'CERTIFIED', claim_tx_hash = ? WHERE target_url = ? OR address = ?"
+          )
+            .bind(txCheck.txHash, cleanUrl || "", String(body?.address || ""))
+            .run()
+            .catch(() => {});
+        }
+      }
+
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+      return jsonResponse({
+        ok: true,
+        receiptId,
+        plan,
+        report,
+        attestationMessage,
+        mlDsa65SignatureBase64,
+        mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+        verifyEndpoint: "/api/v1/pq/verify",
+        paymentSettled: {
+          network: "eip155:8453",
+          payTo: PAY_TO,
+          txHash: txCheck.txHash,
+          asset: txCheck.paidAsset,
+          amountRaw: txCheck.paidAmount,
+        },
+        seal: "ORI-𓆃",
+      });
+    }
+
     if (pathname === "/api/v1/trust-board" && request.method === "GET") {
       await ensureDb(env?.DB);
       const [feed, totalRow, paidRow] = await Promise.all([
@@ -2463,6 +2835,7 @@ export default {
       if (env?.DB) {
         await ensureDb(env.DB);
         await runMerkleBatcher(env);
+        await runProactiveAuditScan(env, 4);
         await env.DB.prepare(
           "INSERT INTO visitor_logs (ts, method, path, status, country, user_agent) VALUES (?, ?, ?, ?, ?, ?)"
         )
