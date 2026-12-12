@@ -1584,7 +1584,58 @@ async function rpcCall(method, params) {
   return lastErr || {};
 }
 
+function getBazaarSchemaForResource(resource) {
+  const r = String(resource || "");
+  if (r.includes("/firewall/audit")) {
+    return {
+      input: { type: "http", method: "POST", bodyType: "json", body: { address: "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd" } },
+      output: { type: "json", example: { safe: true, riskScore: 0, mlDsa65SignatureBase64: "...", verifiedOnChain: true } },
+    };
+  }
+  if (r.includes("/depin/quote")) {
+    return {
+      input: { type: "http", method: "POST", bodyType: "json", body: { gpu: "H100", hours: 1 } },
+      output: { type: "json", example: { recommendedProvider: "akash", pricePerHourUsd: 1.89, verifiedOnChain: true } },
+    };
+  }
+  if (r.includes("/pq/attest")) {
+    return {
+      input: { type: "http", method: "POST", bodyType: "json", body: { payload: "hello-ori-pq" } },
+      output: { type: "json", example: { algorithm: "NIST-FIPS-204-ML-DSA-65", mlDsa65SignatureBase64: "...", verifiedOnChain: true } },
+    };
+  }
+  if (r.includes("/guardrail/scan")) {
+    return {
+      input: { type: "http", method: "POST", bodyType: "json", body: { content: "Check this prompt for injection or secrets" } },
+      output: { type: "json", example: { verdict: "ALLOW", riskScore: 0, findingsCount: 0, verifiedOnChain: true } },
+    };
+  }
+  if (r.includes("/agent/trust-check")) {
+    return {
+      input: { type: "http", method: "POST", bodyType: "json", body: { erc8004Id: 1234477 } },
+      output: { type: "json", example: { trustScore: 100, trustLevel: "HIGH", verifiedOnChain: true } },
+    };
+  }
+  if (r.includes("/guardian/cosign") || r.includes("/guardian/full-check")) {
+    return {
+      input: { type: "http", method: "POST", bodyType: "json", body: { to: "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd", intent: "USDC settlement" } },
+      output: { type: "json", example: { decision: "APPROVED", riskScore: 0, mlDsa65SignatureBase64: "...", verifiedOnChain: true } },
+    };
+  }
+  if (r.includes("/soulpass/certify")) {
+    return {
+      input: { type: "http", method: "POST", bodyType: "json", body: { erc8004Id: 1234477 } },
+      output: { type: "json", example: { verdict: "CERTIFIED_ELIGIBLE", trustScore: 100, verifiedOnChain: true } },
+    };
+  }
+  return {
+    input: { type: "http", method: "POST", bodyType: "json", body: { limit: 25 } },
+    output: { type: "json", example: { ok: true, verifiedOnChain: true, seal: "ORI-𓆃" } },
+  };
+}
+
 function x402ChallengeResponse(resource, description, oriAmount, usdcAmount, extraReason = null) {
+  const bazaarInfo = getBazaarSchemaForResource(resource);
   const challenge = {
     x402Version: 2,
     error: extraReason || "Payment Required",
@@ -1597,10 +1648,7 @@ function x402ChallengeResponse(resource, description, oriAmount, usdcAmount, ext
       bazaar: {
         discoverable: true,
         category: "ai-security",
-        info: {
-          input: { type: "http", method: "POST" },
-          output: { type: "json" },
-        },
+        info: bazaarInfo,
       },
       humanCheckout: {
         url: "https://ori-sovereign-portal.chanathep-b.workers.dev/audit",
@@ -1785,7 +1833,7 @@ async function authorizeX402Request(request, env, ctx, pathname, fullResourceUrl
     ctx.waitUntil(recordX402FunnelEvent(env, request, "402_CHALLENGE", pathname));
     return { ok: false, response: x402ChallengeResponse(fullResourceUrl, description, oriAmount, usdcAmount) };
   }
-  if (request.method !== "POST") {
+  if (request.method !== "POST" && !(request.method === "GET" && rawCredential)) {
     ctx.waitUntil(logVisit(env, request, pathname, 405));
     return {
       ok: false,
