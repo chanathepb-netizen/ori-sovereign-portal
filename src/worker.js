@@ -602,6 +602,53 @@ async function watchOlasMarketplaceIntoDb(env) {
   return { latestBlock, recentLogs };
 }
 
+async function discoverVerdiktaIntoDb(env) {
+  if (!env?.DB || !env?.VERDIKTA_API_KEY) return [];
+  await ensureDb(env.DB);
+  const discovered = [];
+  try {
+    const res = await fetch("https://bounties.verdikta.org/api/jobs?status=open", {
+      headers: { "X-Bot-API-Key": String(env.VERDIKTA_API_KEY).trim() },
+      signal: AbortSignal.timeout(6000),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      const jobs = Array.isArray(data) ? data : data?.jobs || data?.data || [];
+      const now = new Date().toISOString();
+      for (const j of jobs.slice(0, 10)) {
+        const rewardEth = Number(j.bountyAmount || 0);
+        const rewardUsdc = Number(Number(j.bountyAmountUSD || rewardEth * 3000 || 0).toFixed(2));
+        const estCostUsdc = 0.8;
+        const isEligible = j.status === "OPEN" && rewardUsdc - estCostUsdc >= 0.25;
+        const status = isEligible ? "ELIGIBLE" : "SKIPPED";
+        const jobKey = `verdikta:${j.jobId}`;
+        const title = `${j.title} (${rewardEth} ETH, threshold ${j.threshold || "?"})`.slice(0, 140);
+        const notes = isEligible
+          ? `Funded Base ETH escrow (${rewardEth} ETH, threshold ${j.threshold || "?"}, hoursLeft ${j.hoursLeft ?? "?"})`
+          : `Skipped: status=${j.status}, reward=$${rewardUsdc}`;
+
+        await env.DB.prepare(
+          `INSERT INTO economy_jobs (
+            job_key, marketplace, title, worker_role, status, reward_usdc, escrow_usdc,
+            settled_usdc, cost_usdc, net_profit_usdc, tx_hash, notes, updated_at
+          ) VALUES (?, 'verdikta', ?, 'research', ?, ?, 0, 0, ?, 0, NULL, ?, ?)
+          ON CONFLICT(job_key) DO UPDATE SET
+            title = excluded.title,
+            reward_usdc = excluded.reward_usdc,
+            status = CASE WHEN economy_jobs.status IN ('CLAIMED','SUBMITTED','ACCEPTED','SETTLED') THEN economy_jobs.status ELSE excluded.status END,
+            notes = excluded.notes,
+            updated_at = excluded.updated_at`
+        )
+          .bind(jobKey, title, status, rewardUsdc, estCostUsdc, notes, now)
+          .run();
+
+        discovered.push({ jobKey, title, rewardEth, rewardUsdc, status, notes });
+      }
+    }
+  } catch (_) {}
+  return discovered;
+}
+
 async function recordThreatIntel(env, { indicator, indicatorType, threatType, severity, sourceTool }) {
   if (!env?.DB || !indicator || !threatType) return;
   try {
@@ -2463,17 +2510,21 @@ export default {
       if (!env?.DB) {
         return jsonResponse({ error: "D1 database not bound." }, 503);
       }
-      const discovered = await discoverBasedAgentsIntoDb(env);
+      const [discovered, verdiktaDiscovered] = await Promise.all([
+        discoverBasedAgentsIntoDb(env),
+        discoverVerdiktaIntoDb(env),
+      ]);
       await syncProactiveOutreachQueue(env);
+      const allTasks = [...discovered, ...verdiktaDiscovered];
 
       return jsonResponse({
         ok: true,
         milestone: "Milestone 0 — Revenue Discovery",
-        marketplace: "basedagents",
-        discoveredCount: discovered.length,
-        eligibleCount: discovered.filter((d) => d.status === "ELIGIBLE").length,
-        skippedCount: discovered.filter((d) => d.status === "SKIPPED").length,
-        tasks: discovered,
+        marketplaces: ["basedagents", "verdikta"],
+        discoveredCount: allTasks.length,
+        eligibleCount: allTasks.filter((d) => d.status === "ELIGIBLE").length,
+        skippedCount: allTasks.filter((d) => d.status === "SKIPPED").length,
+        tasks: allTasks,
         seal: "ORI-𓆃",
       });
     }
@@ -3572,6 +3623,7 @@ export default {
         await runMerkleBatcher(env);
         await runProactiveAuditScan(env, 4);
         await discoverBasedAgentsIntoDb(env);
+        await discoverVerdiktaIntoDb(env);
         await watchOlasMarketplaceIntoDb(env);
         await syncProactiveOutreachQueue(env);
         await env.DB.prepare(
