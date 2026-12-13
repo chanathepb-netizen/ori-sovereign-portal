@@ -81,6 +81,7 @@ const JOB_BUDGETS = {
   ori_merkle_proof_notary: "0.50",
   pq_deliverable_notary: "0.50",
   ori_agent_trust_check: "0.25",
+  ori_depin_gpu_quote: "0.10",
   ori_guardrail_scan: "0.01",
 };
 
@@ -120,6 +121,22 @@ async function handleJobFunded(ev) {
     const deliverable = JSON.stringify({ ...regRes, routedEndpoint: "/api/v1/paywall/register", seal: "ORI-𓆃" });
     const subRes = await runAcp(["provider", "submit", "--job-id", jobId, "--deliverable", deliverable, "--chain-id", chainId]);
     console.log(`[ORI ACP] submitted paywall setup #${jobId}:`, subRes?.status || "ok");
+    return;
+  }
+  if (offeringName === "ori_depin_gpu_quote" || (reqPayload.gpu && !reqPayload.to && !reqPayload.targetUrl)) {
+    const mcpRes = await fetch(`${ORI_BASE}/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "ori_depin_quote", arguments: { gpu: reqPayload.gpu || "H100", hours: Number(reqPayload.hours || 1) } },
+      }),
+    }).then((r) => r.json());
+    const deliverable = JSON.stringify({ quote: mcpRes?.result || mcpRes, routedEndpoint: "/mcp:ori_depin_quote", seal: "ORI-𓆃" });
+    const subRes = await runAcp(["provider", "submit", "--job-id", jobId, "--deliverable", deliverable, "--chain-id", chainId]);
+    console.log(`[ORI ACP] submitted depin gpu quote #${jobId}:`, subRes?.status || "ok");
     return;
   }
   if (offeringName === "ori_merkle_proof_notary" || (reqPayload.jobId && !reqPayload.to && !reqPayload.targetUrl)) {
