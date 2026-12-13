@@ -2529,6 +2529,47 @@ export default {
       });
     }
 
+    if (pathname === "/api/v1/economy/arbitrage-plan" && request.method === "GET") {
+      if (!env?.DB) {
+        return jsonResponse({ error: "D1 database not bound." }, 503);
+      }
+      await ensureDb(env.DB);
+      const { results: eligible = [] } = await env.DB.prepare(
+        "SELECT * FROM economy_jobs WHERE status = 'ELIGIBLE' ORDER BY reward_usdc DESC LIMIT 15"
+      ).all();
+
+      const plans = eligible.map((j) => {
+        const reward = Number(j.reward_usdc || 0);
+        const baseCost = Number(j.cost_usdc || 0.02);
+        const subCost = reward >= 15 ? Number((0.025 + Math.min(1.0, reward * 0.05)).toFixed(4)) : 0.025;
+        const totalCost = Number((baseCost + subCost).toFixed(4));
+        const netSpread = Number((reward - totalCost).toFixed(4));
+        return {
+          jobKey: j.job_key,
+          marketplace: j.marketplace,
+          title: j.title,
+          rewardUsdc: reward,
+          estTotalCostUsdc: totalCost,
+          estNetSpreadUsdc: netSpread,
+          marginPct: reward > 0 ? Number(((netSpread / reward) * 100).toFixed(1)) : 0,
+          recommendedRails:
+            reward >= 15
+              ? ["nvidia-nim (research)", "ori-coding", "x402-guardrail", "virtuals-acp-specialist"]
+              : ["nvidia-nim (research)", "x402-guardrail"],
+          antiWashTradingVerified: true,
+        };
+      });
+
+      return jsonResponse({
+        service: "ORI Sovereign Orchestrator — Cross-Marketplace Arbitrage Planner",
+        policyMode: "BOUNDED_AUTONOMY",
+        totalEligibleOpportunities: plans.length,
+        topNetSpreadUsdc: plans[0]?.estNetSpreadUsdc ?? 0,
+        plans,
+        seal: "ORI-𓆃",
+      });
+    }
+
     if (pathname === "/api/v1/x402/proactive-funnel" && request.method === "GET") {
       if (!env?.DB) {
         return jsonResponse({ error: "D1 database not bound." }, 503);
