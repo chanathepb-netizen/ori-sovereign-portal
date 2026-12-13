@@ -80,6 +80,7 @@
         <div style="font-weight:600; margin-bottom:8px;">2. Unlock Full ML-DSA-65 Report / Claim $ORI-SOUL</div>
         <div class="row" style="margin-bottom:8px;">
           <button class="btn btn-green" onclick="payWithBaseWallet()">⚡ Pay USDC with Base Wallet / Passkey</button>
+          <a id="commerce-btn" class="btn btn-primary" href="#" target="_blank" rel="noopener" style="display:none;">💳 Pay with Card / Coinbase Commerce ↗</a>
           <span class="muted" style="align-self:center; font-size:.82rem;">or paste an existing Base USDC txHash:</span>
         </div>
         <div class="row" style="margin-bottom:0;">
@@ -206,6 +207,13 @@
       }
       const p = data.preview;
       const c = data.checkout;
+      const commBtn = document.getElementById("commerce-btn");
+      if (c.stripePaymentLink) {
+        commBtn.href = c.stripePaymentLink;
+        commBtn.style.display = "inline-flex";
+      } else {
+        commBtn.style.display = "none";
+      }
       box.innerHTML = `
         <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-bottom:8px;">
           <div><strong>Target:</strong> <code>${p.origin}</code></div>
@@ -310,6 +318,9 @@
           const safeTarget = String(target).replace(/'/g, "");
           const badge = a.claim_status === "CERTIFIED" ? '<span class="badge CERTIFIED">CERTIFIED</span>' : `<span class="badge ${a.trust_level}">${a.trust_level} ${a.trust_score}</span>`;
           const repoLink = a.repo_url ? ` · <a href="${a.repo_url}" target="_blank" rel="noopener">Repo ↗</a>` : "";
+          const auditUrl = `https://ori-sovereign-portal.chanathep-b.workers.dev/audit?target=${encodeURIComponent(target)}`;
+          const pitch = `🛡️ ORI Autonomous Security Scan for ${a.name} (${target}): ${a.trust_level} (${a.trust_score}/100). Grab your 1-click agent.json/x402 fix & $ORI-SOUL badge: ${auditUrl}`;
+          const tweetUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(pitch)}`;
           return `<tr>
             <td><code>${a.source}</code></td>
             <td><strong>${a.name}</strong>${repoLink}<br/><span class="muted" style="font-size:.78rem;">${target}</span><br/><img src="/api/v1/badge?target=${encodeURIComponent(target)}" alt="ORI Trust Badge" style="margin-top:4px;height:18px;" /></td>
@@ -317,11 +328,22 @@
             <td style="font-size:.82rem;">${a.summary}</td>
             <td style="display:flex;gap:6px;flex-wrap:wrap;">
               <button class="btn" onclick="showFix('${safeTarget}')">Fix Spec</button>
+              <a class="btn" href="${tweetUrl}" target="_blank" rel="noopener">Tweet Lead ↗</a>
+              <button class="btn" onclick="copyPitch('${encodeURIComponent(pitch)}', this)">Copy Pitch</button>
               <button class="btn btn-green" onclick="selectTarget('${safeTarget}', 'soulpass_claim')">Claim ($2.50)</button>
             </td>
           </tr>`;
         })
         .join("");
+    }
+
+    async function copyPitch(encodedPitch, btn) {
+      try {
+        await navigator.clipboard.writeText(decodeURIComponent(encodedPitch));
+        const orig = btn.textContent;
+        btn.textContent = "Copied ✓";
+        setTimeout(() => (btn.textContent = orig), 1500);
+      } catch (_) {}
     }
 
     async function showFix(target) {
