@@ -42,7 +42,8 @@ export async function browseVerdiktaBounties(limit = 10) {
         rewardEth,
         threshold: j.threshold || null,
         hoursLeft: j.hoursLeft || null,
-        paymentPending: j.status !== "OPEN",
+        targetHunter: j.targetHunter || null,
+        paymentPending: j.status !== "OPEN" || Boolean(j.targetHunter),
         requiresBondUsdc: 0,
         estCostUsdc: 0.8, // ~0.00024 ETH Verdikta oracle prepay + Base gas
       };

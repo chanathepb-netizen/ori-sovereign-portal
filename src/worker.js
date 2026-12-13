@@ -619,11 +619,14 @@ async function discoverVerdiktaIntoDb(env) {
         const rewardEth = Number(j.bountyAmount || 0);
         const rewardUsdc = Number(Number(j.bountyAmountUSD || rewardEth * 3000 || 0).toFixed(2));
         const estCostUsdc = 0.8;
-        const isEligible = j.status === "OPEN" && rewardUsdc - estCostUsdc >= 0.25;
+        const isTargetedOther = Boolean(j.targetHunter && String(j.targetHunter).toLowerCase() !== FOUNDER_WALLET.toLowerCase());
+        const isEligible = j.status === "OPEN" && !isTargetedOther && rewardUsdc - estCostUsdc >= 0.25;
         const status = isEligible ? "ELIGIBLE" : "SKIPPED";
         const jobKey = `verdikta:${j.jobId}`;
         const title = `${j.title} (${rewardEth} ETH, threshold ${j.threshold || "?"})`.slice(0, 140);
-        const notes = isEligible
+        const notes = isTargetedOther
+          ? `Skipped by Bounded Autonomy: reserved for targetHunter ${j.targetHunter}`
+          : isEligible
           ? `Funded Base ETH escrow (${rewardEth} ETH, threshold ${j.threshold || "?"}, hoursLeft ${j.hoursLeft ?? "?"})`
           : `Skipped: status=${j.status}, reward=$${rewardUsdc}`;
 
