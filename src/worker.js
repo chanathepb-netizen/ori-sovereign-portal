@@ -335,7 +335,8 @@ async function runProactiveAuditScan(env, limit = 4) {
           address: target.address || undefined,
           erc8004Id: target.erc8004Id || undefined,
         },
-        env
+        env,
+        "https://ori-sovereign-portal.chanathep-b.workers.dev"
       );
       if (report?.error) continue;
 
