@@ -1,9 +1,10 @@
 {
-  "allowlistedMarkets": ["basedagents", "virtuals_acp", "x402_proactive", "olas_mech", "deai_protocol"],
+  "allowlistedMarkets": ["basedagents", "virtuals_acp", "x402_proactive", "olas_mech", "verdikta", "deai_protocol"],
   "allowlistedHosts": [
     "mcp.basedagents.ai",
     "ori-sovereign-portal.chanathep-b.workers.dev",
     "mainnet.base.org",
+    "bounties.verdikta.org",
     "integrate.api.nvidia.com"
   ],
   "allowlistedContracts": {
