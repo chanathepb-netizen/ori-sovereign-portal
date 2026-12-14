@@ -1,0 +1,14 @@
+{
+  "name": "@ori-sovereign/agentkit-guardian",
+  "version": "1.0.0",
+  "description": "Plug-and-play Coinbase AgentKit Action Provider for ORI Sovereign Garden (prompt guardrail, ERC-8004/x402 scam check, pre-sign EVM calldata guardian on Base).",
+  "type": "module",
+  "main": "index.mjs",
+  "exports": { ".": "./index.mjs" },
+  "keywords": ["coinbase", "agentkit", "x402", "base", "ai-security", "guardrail", "erc-8004"],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/chanathepb-netizen/ori-sovereign-portal.git"
+  }
+}

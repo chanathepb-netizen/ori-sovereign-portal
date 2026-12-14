@@ -1,0 +1,14 @@
+{
+  "name": "@ori-sovereign/plugin-elizaos-guardian",
+  "version": "1.0.0",
+  "description": "1-line ElizaOS security plugin for ORI Sovereign Garden: prompt-injection guardrail, ERC-8004/x402 scam checker, and pre-sign EVM transaction screening.",
+  "type": "module",
+  "main": "index.mjs",
+  "exports": { ".": "./index.mjs" },
+  "keywords": ["elizaos", "eliza-plugin", "ai-security", "x402", "base", "guardrail"],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/chanathepb-netizen/ori-sovereign-portal.git"
+  }
+}
