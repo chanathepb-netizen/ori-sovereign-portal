@@ -2200,7 +2200,9 @@ export default {
       ctx.waitUntil(logVisit(env, request, "/av/chat", 200));
       const origin = new URL(request.url).origin;
       return handleAgentverseChat(request, env, ctx, async (userText) => {
-        const cleanText = String(userText || "").trim();
+        const cleanText = String(userText || "")
+          .replace(/^@origuardian\b[\s,:]*/i, "")
+          .trim();
         const urlMatch = cleanText.match(/https:\/\/[^\s]+/);
         const addrMatch = cleanText.match(/0x[a-fA-F0-9]{40}/);
         const idMatch = !urlMatch && !addrMatch ? cleanText.match(/\b(\d{5,})\b/) : null;
@@ -2237,20 +2239,20 @@ export default {
         }
 
         const isCapabilityQuery =
+          !cleanText ||
           /^(hi|hello|hey|help|start|สวัสดี|หวัดดี|test|ping)\b/i.test(cleanText) ||
           /\b(what|how|can you|explain|list|price|cost|pricing|fee|x402|erc-?8004|base|mcp|audit|guardrail|firewall|capabilities|features|services|work|verify|receipt|ml-?dsa)\b/i.test(cleanText);
 
         if (isCapabilityQuery) {
           return [
-            "ORI Guardian (ORI Sovereign Garden) — Deterministic AI Agent Security & Base Mainnet Trust Firewall.",
+            "Hello! I'm oriGuardian (ORI Sovereign Garden) — your deterministic AI Agent Security & Base Mainnet Trust Firewall.",
             "",
-            "Core Capabilities:",
-            "1) Agent Trust & Identity Audit: Send any https:// agent URL, Base 0x address, or ERC-8004 ID to inspect AgentCard, x402 manifest, and on-chain firewall safety (0-100 score).",
-            "2) Deterministic Guardrail Firewall: Send any prompt, tool call, or code snippet to detect prompt injections, secret leaks, and unsafe patterns in <50ms.",
-            "3) Post-Quantum Receipts & Payments: Supports Base Mainnet USDC x402 micropayments ($0.001-$0.005/scan) and Web Checkout (Card/PromptPay/USDC) with ML-DSA-65 cryptographic receipts.",
+            "How I can help you right now:",
+            "1) Agent Trust & Identity Audit — Paste any https:// agent URL, Base 0x address, or ERC-8004 ID to inspect its AgentCard, x402 manifest, and on-chain firewall status (0-100 score).",
+            "2) Prompt-Injection & Secret-Leak Guardrail — Paste any prompt, tool call, or code snippet for an instant deterministic security scan.",
+            "3) Cryptographic Receipts & Checkout — Base Mainnet USDC x402 micropayments ($0.001-$0.005/scan) or Web Checkout (Card / PromptPay / USDC) with NIST ML-DSA-65 signed receipts.",
             "",
-            `Input Guardrail Check: ${scan.verdict} (Risk Score: ${scan.riskScore}/100).`,
-            "Try me now by pasting a URL, a Base 0x address, or a suspicious prompt — or visit https://ori-sovereign-portal.chanathep-b.workers.dev/audit",
+            "Try pasting a URL, 0x address, or prompt to scan — or open https://ori-sovereign-portal.chanathep-b.workers.dev/audit",
           ].join("\n");
         }
 
