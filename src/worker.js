@@ -2168,6 +2168,82 @@ async function handleGuardrailMcpRequest(request, env, ctx) {
   return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32601, message: `Method not found: ${method}` } });
 }
 
+const NVIDIA_NIM_BASE = "https://integrate.api.nvidia.com/v1/chat/completions";
+const NVIDIA_NEMO_GUARD_MODEL = "nvidia/llama-3.1-nemoguard-8b-content-safety";
+const NVIDIA_NEMOTRON_CHAT_MODEL = "nvidia/llama-3.3-nemotron-super-49b-v1";
+
+async function runNvidiaNeMoGuard(env, userText) {
+  const apiKey = String(env?.NVIDIA_API_KEY || "").trim();
+  if (!apiKey || !userText) return null;
+  try {
+    const res = await fetch(NVIDIA_NIM_BASE, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: NVIDIA_NEMO_GUARD_MODEL,
+        temperature: 0,
+        max_tokens: 120,
+        messages: [{ role: "user", content: userText }],
+      }),
+      signal: AbortSignal.timeout(4500),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const raw = String(data?.choices?.[0]?.message?.content || "").trim();
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw);
+      const verdict = String(parsed?.["User Safety"] || parsed?.safety || "").toLowerCase();
+      if (verdict.includes("unsafe")) {
+        return {
+          unsafe: true,
+          categories: parsed?.["Safety Categories"] || parsed?.categories || "policy_violation",
+        };
+      }
+      return { unsafe: false };
+    } catch (_) {
+      const isUnsafe = /\bunsafe\b/i.test(raw);
+      return { unsafe: isUnsafe, categories: isUnsafe ? raw.slice(0, 120) : null };
+    }
+  } catch (_) {
+    return null;
+  }
+}
+
+async function runNvidiaNemotronChat(env, systemPrompt, userText) {
+  const apiKey = String(env?.NVIDIA_API_KEY || "").trim();
+  if (!apiKey) return null;
+  try {
+    const res = await fetch(NVIDIA_NIM_BASE, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: NVIDIA_NEMOTRON_CHAT_MODEL,
+        temperature: 0.4,
+        max_tokens: 420,
+        messages: [
+          { role: "system", content: `detailed thinking off\n${systemPrompt}` },
+          { role: "user", content: userText },
+        ],
+      }),
+      signal: AbortSignal.timeout(9000),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const raw = String(data?.choices?.[0]?.message?.content || "");
+    const cleaned = raw.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+    return cleaned || null;
+  } catch (_) {
+    return null;
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     try {
@@ -2193,6 +2269,9 @@ export default {
         asiAddress: "agent1qdsdeml223sjhhxwvynl90zcm0s6f4vsx7q9cdpkxn5lnssvhc96jrs34p2",
         protocol: "uagents-chat-v0.3.0",
         status: "active",
+        brain: env?.NVIDIA_API_KEY
+          ? `nvidia-nim (${NVIDIA_NEMOTRON_CHAT_MODEL} + ${NVIDIA_NEMO_GUARD_MODEL}) -> fallback: workers-ai`
+          : "cloudflare-workers-ai (nvidia-nim ready)",
       });
     }
 
@@ -2238,30 +2317,49 @@ export default {
           ].join("\n");
         }
 
-        // Free-form conversational AI via Cloudflare Workers AI (bilingual Thai/English, 24/7 Edge)
+        // Layer 2 AI Safety Guardrail via NVIDIA NeMo Guard (when NVIDIA_API_KEY is configured)
+        if (env?.NVIDIA_API_KEY && cleanText.length >= 12) {
+          const nemo = await runNvidiaNeMoGuard(env, cleanText);
+          if (nemo?.unsafe) {
+            return [
+              `ORI + NVIDIA NeMo Guard Alert — Verdict: BLOCK (Category: ${nemo.categories || "unsafe_content"})`,
+              `- Recommendation: This input was flagged by our secondary AI safety guardrail (NVIDIA NeMo Guard) and should not be forwarded to downstream agents or wallets.`,
+              `- Paid ML-DSA-65 Cryptographic Receipts (Base USDC x402): https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/guardrail/usdc-scan`,
+              `- Full Audit & Web Checkout: https://ori-sovereign-portal.chanathep-b.workers.dev/audit`,
+            ].join("\n");
+          }
+        }
+
+        const guardianSystemPrompt = [
+          "You are oriGuardian (ORI Sovereign Garden), an autonomous AI Agent Security & Base Mainnet Trust Firewall running 24/7 on Cloudflare Edge.",
+          "Reply naturally, warmly, and concisely in the same language the user writes (Thai or English). Never repeat robotic boilerplate.",
+          "Your real live tools & capabilities:",
+          "- Paste any https:// AI agent URL, Base 0x address, or ERC-8004 ID -> you run a live AgentCard, x402 manifest & on-chain firewall trust audit (0-100 score).",
+          "- Paste any suspicious prompt, tool call, or code -> you run a dual-layer guardrail scan (deterministic + NVIDIA NeMo Guard).",
+          "- Paid ML-DSA-65 post-quantum receipts: Base Mainnet USDC x402 ($0.001-$0.005/scan) at https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/guardrail/usdc-scan",
+          "- Web Checkout (Card / PromptPay / Base USDC) & $ORI-SOUL pass: https://ori-sovereign-portal.chanathep-b.workers.dev/audit",
+          "Only mention links when relevant to the user's question. Keep answers focused, accurate, and helpful.",
+        ].join("\n");
+
+        const userPrompt = cleanText || "Hello! Who are you and what can you help me with?";
+
+        // Primary Brain: NVIDIA NIM Nemotron 49B (when NVIDIA_API_KEY is configured)
+        if (env?.NVIDIA_API_KEY) {
+          const nimReply = await runNvidiaNemotronChat(env, guardianSystemPrompt, userPrompt);
+          if (nimReply) {
+            return nimReply;
+          }
+        }
+
+        // Fallback Brain: Cloudflare Workers AI (bilingual Thai/English, 24/7 Edge)
         if (env?.AI) {
           try {
             const aiRes = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
               max_tokens: 380,
               temperature: 0.4,
               messages: [
-                {
-                  role: "system",
-                  content: [
-                    "You are oriGuardian (ORI Sovereign Garden), an autonomous AI Agent Security & Base Mainnet Trust Firewall running 24/7 on Cloudflare Edge.",
-                    "Reply naturally, warmly, and concisely in the same language the user writes (Thai or English). Never repeat robotic boilerplate.",
-                    "Your real live tools & capabilities:",
-                    "- Paste any https:// AI agent URL, Base 0x address, or ERC-8004 ID -> you run a live AgentCard, x402 manifest & on-chain firewall trust audit (0-100 score).",
-                    "- Paste any suspicious prompt, tool call, or code -> you run a deterministic prompt-injection & secret-leak guardrail scan.",
-                    "- Paid ML-DSA-65 post-quantum receipts: Base Mainnet USDC x402 ($0.001-$0.005/scan) at https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/guardrail/usdc-scan",
-                    "- Web Checkout (Card / PromptPay / Base USDC) & $ORI-SOUL pass: https://ori-sovereign-portal.chanathep-b.workers.dev/audit",
-                    "Only mention links when relevant to the user's question. Keep answers focused, accurate, and helpful.",
-                  ].join("\n"),
-                },
-                {
-                  role: "user",
-                  content: cleanText || "Hello! Who are you and what can you help me with?",
-                },
+                { role: "system", content: guardianSystemPrompt },
+                { role: "user", content: userPrompt },
               ],
             });
             const llmReply = String(aiRes?.response || "").trim();
