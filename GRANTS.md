@@ -14,8 +14,9 @@ Tailored grant applications backed by **live production infrastructure**, **18 d
 - **GitHub Repository (MIT):** `https://github.com/chanathepb-netizen/ori-sovereign-portal`
 - **Glama MCP Listing (v1.4.1):** `https://glama.ai/mcp/servers/chanathepb-netizen/ori-sovereign-portal`
 - **Virtuals ACP Agent (`ORI Guardian`):** `https://app.virtuals.io/acp/agents/01a25cb8-d99e-7a46-82b6-036c806a91ca` (`0xf77b771b2925e5fcb7fbf16ab78b96d38089b6a2`)
-- **Base ERC-8004 Agent ID:** `#1234477` | **Olas Mech:** `#789` (`0x2CeeD8A498e710c649Da245d6E92ef9c0DB2b8aA`)
-- **Live Edge Telemetry (Cloudflare D1, Dec 2026):** `3,334+` logged requests (US/TH/DE/NL/SE), `525+` x402 v2 challenges, `404+` Economic Execution Ledger events, `10+` SHA-256 Merkle Audit Batches, `25` proactive ecosystem audits, `10` MCP tools, `9` x402 resources, `2` hosted x402 paywalls, `7` Virtuals ACP offerings, `8` ACP resources, `3` ACP subscriptions
+- **Base ERC-8004 Agent ID:** `#1234477` | **Olas Mech:** `#789` (`0x2CeeD8A498e710c649Da245d6E92ef9c0DB2b8aA`) | **Fetch.ai / Agentverse (ASI):** `agent1qdsdeml223sjhhxwvynl90zcm0s6f4vsx7q9cdpkxn5lnssvhc96jrs34p2`
+- **DeAI Integrations & SDKs:** Non-crypto `/mcp/guardrail`, Coinbase AgentKit provider (`packages/ori-agentkit-provider`), ElizaOS plugin (`packages/elizaos-plugin-ori-guardian`), Fetch.ai uAgent bridge (`integrations/fetchai-agentverse`), Akash De-Cloud SDL (`akash-deploy.yaml`), Verdikta Bounties + BasedAgents adapters
+- **Live Edge Telemetry (Cloudflare D1, Dec 2026):** `4,291+` logged requests (`0` HTTP 500 errors, US/TH/DE/NL/SE), `828+` x402 v2 challenges, `674+` Economic Execution Ledger events, `10+` SHA-256 Merkle Audit Batches, `39+` proactive ecosystem audits, `10` MCP tools, `9` x402 resources, `2` hosted x402 paywalls, `8` Virtuals ACP offerings, `11` ACP resources, `3` ACP subscriptions, Live Stripe + Base USDC EIP-681 QR Checkout
 - **Core Base Mainnet Contracts (`eip155:8453`):**
   - `#18 OriAutoBuybackRouter`: `0xfa73bbc991238dcfbb4796e4f170a97e32625dfd`
   - `#13 GolemAutoimmuneFirewall`: `0xb5Af7f0FC9659B034361C5F5B940c3e8E617DD4F`

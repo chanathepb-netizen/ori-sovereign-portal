@@ -2185,6 +2185,71 @@ export default {
       return handleGuardrailMcpRequest(request, env, ctx);
     }
 
+    if ((pathname === "/" || pathname === "/chat" || pathname === "/a2a") && request.method === "POST") {
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (_) {
+        return jsonResponse({ error: "Invalid JSON body" }, 400);
+      }
+
+      const parts = body?.params?.message?.parts || body?.message?.parts || [];
+      const partText = Array.isArray(parts)
+        ? parts.map((p) => p?.text || "").filter(Boolean).join(" ")
+        : "";
+      const rawText = String(partText || body?.text || body?.message || body?.content || "").trim();
+
+      const urlMatch = rawText.match(/https:\/\/[^\s]+/);
+      const addrMatch = rawText.match(/0x[a-fA-F0-9]{40}/);
+      const idMatch = !urlMatch && !addrMatch ? rawText.match(/\b(\d{5,})\b/) : null;
+
+      let replyText;
+      let resultObj;
+      if (urlMatch || addrMatch || idMatch) {
+        const trust = await checkAgentTrust(
+          { targetUrl: urlMatch?.[0], address: addrMatch?.[0], erc8004Id: idMatch?.[1] },
+          env,
+          new URL(request.url).origin
+        );
+        resultObj = trust;
+        replyText = trust?.error
+          ? `ORI Guardian: ${trust.error}`
+          : `ORI Trust Audit for ${trust.origin}: ${trust.trustLevel} (${trust.trustScore}/100) | AgentCard=${trust.checks?.hasAgentCard} x402=${trust.checks?.hasX402Manifest} FirewallSafe=${trust.checks?.firewallSafe}. Unlock full ML-DSA-65 report or claim $ORI-SOUL: https://ori-sovereign-portal.chanathep-b.workers.dev/audit`;
+      } else {
+        const scan = scanContentWithGuardrails(rawText || "hello");
+        resultObj = scan;
+        replyText = `ORI Guardrail Verdict: ${scan.verdict} (riskScore=${scan.riskScore}/100, findings=${scan.findings.length}). Paid ML-DSA-65 receipts (Base USDC x402): https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/guardrail/usdc-scan | Web Checkout: https://ori-sovereign-portal.chanathep-b.workers.dev/audit`;
+      }
+
+      ctx.waitUntil(logVisit(env, request, pathname === "/" ? "/a2a" : pathname, 200));
+      if (body?.jsonrpc === "2.0") {
+        return jsonResponse({
+          jsonrpc: "2.0",
+          id: body.id ?? null,
+          result: {
+            kind: "message",
+            role: "agent",
+            parts: [{ kind: "text", text: replyText }],
+            metadata: {
+              agent: "oriGuardian",
+              asiAddress: "agent1qdsdeml223sjhhxwvynl90zcm0s6f4vsx7q9cdpkxn5lnssvhc96jrs34p2",
+              checkoutUrl: "https://ori-sovereign-portal.chanathep-b.workers.dev/audit",
+              result: resultObj,
+            },
+          },
+        });
+      }
+      return jsonResponse({
+        ok: true,
+        agent: "oriGuardian",
+        asiAddress: "agent1qdsdeml223sjhhxwvynl90zcm0s6f4vsx7q9cdpkxn5lnssvhc96jrs34p2",
+        reply: replyText,
+        result: resultObj,
+        checkoutUrl: "https://ori-sovereign-portal.chanathep-b.workers.dev/audit",
+        seal: "ORI-𓆃",
+      });
+    }
+
     if (pathname === "/api/v1/x402/guardrail/usdc-scan") {
       const auth = await authorizeX402Request(
         request,
