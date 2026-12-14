@@ -29,6 +29,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@noble/post-quantum": "^0.8.0",
+    "@noble/secp256k1": "^3.3.0",
     "zod": "^4.6.7"
   }
 }

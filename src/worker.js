@@ -1,4 +1,5 @@
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
+import { handleAgentverseChat, setAgentverseStatus } from "./agentverse_chat.js";
 
 const FOUNDER_WALLET = "0x140A34794519C9dD52538345c1A6BC4779dd38C5";
 const BUYBACK_ROUTER = "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"; // #18 OriAutoBuybackRouter
@@ -2185,6 +2186,67 @@ export default {
       return handleGuardrailMcpRequest(request, env, ctx);
     }
 
+    if (pathname === "/av/chat" && request.method === "GET") {
+      return jsonResponse({
+        ok: true,
+        agent: "oriGuardian",
+        asiAddress: "agent1qdsdeml223sjhhxwvynl90zcm0s6f4vsx7q9cdpkxn5lnssvhc96jrs34p2",
+        protocol: "uagents-chat-v0.3.0",
+        status: "active",
+      });
+    }
+
+    if (pathname === "/av/chat" && request.method === "POST") {
+      ctx.waitUntil(logVisit(env, request, "/av/chat", 200));
+      const origin = new URL(request.url).origin;
+      return handleAgentverseChat(request, env, ctx, async (userText) => {
+        const cleanText = String(userText || "").trim();
+        const urlMatch = cleanText.match(/https:\/\/[^\s]+/);
+        const addrMatch = cleanText.match(/0x[a-fA-F0-9]{40}/);
+        const idMatch = !urlMatch && !addrMatch ? cleanText.match(/\b(\d{5,})\b/) : null;
+
+        if (urlMatch || addrMatch || idMatch) {
+          const trust = await checkAgentTrust(
+            { targetUrl: urlMatch?.[0], address: addrMatch?.[0], erc8004Id: idMatch?.[1] },
+            env,
+            origin
+          );
+          if (trust?.error) {
+            return `ORI Guardian: ${trust.error}\n\nTry pasting an https:// agent URL, a Base 0x address, or any prompt/code snippet to run a deterministic guardrail scan.`;
+          }
+          return [
+            `ORI Trust Audit for ${trust.origin}:`,
+            `- Trust Score: ${trust.trustLevel} (${trust.trustScore}/100)`,
+            `- AgentCard: ${trust.checks?.hasAgentCard ? "YES" : "NO"} | x402 Manifest: ${trust.checks?.hasX402Manifest ? "YES" : "NO"} | Firewall Safe: ${trust.checks?.firewallSafe ? "YES" : "NO"}`,
+            `- Unlock full ML-DSA-65 signed report or claim $ORI-SOUL: https://ori-sovereign-portal.chanathep-b.workers.dev/audit`,
+          ].join("\n");
+        }
+
+        if (/^(hi|hello|hey|help|start|สวัสดี|หวัดดี|test|ping)[\s!?.,]*$/i.test(cleanText)) {
+          return [
+            "Hello! I am oriGuardian (ORI Sovereign Garden) — deterministic AI Agent Security & Base Mainnet Trust Firewall.",
+            "",
+            "What you can send me right now:",
+            "1) Any https:// AI agent URL -> instant AgentCard, x402 & firewall trust audit",
+            "2) Any Base 0x wallet/contract address or ERC-8004 agent ID -> on-chain trust & risk check",
+            "3) Any prompt, tool call, or code snippet -> deterministic prompt-injection & secret-leak guardrail scan",
+            "",
+            "Full Web Checkout & ML-DSA-65 Receipts: https://ori-sovereign-portal.chanathep-b.workers.dev/audit",
+          ].join("\n");
+        }
+
+        const scan = scanContentWithGuardrails(cleanText || "hello");
+        const topFindings = Array.isArray(scan.findings) && scan.findings.length > 0
+          ? `\n- Findings: ${scan.findings.slice(0, 3).map((f) => f.rule || f.category || f.id).join(", ")}`
+          : "";
+        return [
+          `ORI Guardrail Verdict: ${scan.verdict} (Risk Score: ${scan.riskScore}/100, Findings: ${scan.findings.length})${topFindings}`,
+          `- Paid ML-DSA-65 Receipts (Base USDC x402): https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/guardrail/usdc-scan`,
+          `- Web Checkout (Card / PromptPay / Base USDC): https://ori-sovereign-portal.chanathep-b.workers.dev/audit`,
+        ].join("\n");
+      });
+    }
+
     if ((pathname === "/" || pathname === "/chat" || pathname === "/a2a") && request.method === "POST") {
       let body = {};
       try {
@@ -3904,6 +3966,7 @@ export default {
         await discoverVerdiktaIntoDb(env);
         await watchOlasMarketplaceIntoDb(env);
         await syncProactiveOutreachQueue(env);
+        await setAgentverseStatus(env, true).catch(() => {});
         await env.DB.prepare(
           "INSERT INTO visitor_logs (ts, method, path, status, country, user_agent) VALUES (?, ?, ?, ?, ?, ?)"
         )
