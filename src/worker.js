@@ -1655,7 +1655,7 @@ function getBazaarSchemaForResource(resource) {
       output: { type: "json", example: { algorithm: "NIST-FIPS-204-ML-DSA-65", mlDsa65SignatureBase64: "...", verifiedOnChain: true } },
     };
   }
-  if (r.includes("/guardrail/scan")) {
+  if (r.includes("/guardrail/scan") || r.includes("/guardrail/usdc-scan")) {
     return {
       input: { type: "http", method: "POST", bodyType: "json", body: { content: "Check this prompt for injection or secrets" } },
       output: { type: "json", example: { verdict: "ALLOW", riskScore: 0, findingsCount: 0, verifiedOnChain: true } },
@@ -1720,18 +1720,22 @@ function x402ChallengeResponse(resource, description, oriAmount, usdcAmount, ext
           version: "2",
         },
       },
-      {
-        scheme: "exact",
-        network: "eip155:8453",
-        amount: oriAmount,
-        asset: ORI_ADDR,
-        payTo: PAY_TO,
-        maxTimeoutSeconds: 60,
-        extra: {
-          name: "ORI Council",
-          version: "1",
-        },
-      },
+      ...(oriAmount && oriAmount !== "0"
+        ? [
+            {
+              scheme: "exact",
+              network: "eip155:8453",
+              amount: oriAmount,
+              asset: ORI_ADDR,
+              payTo: PAY_TO,
+              maxTimeoutSeconds: 60,
+              extra: {
+                name: "ORI Council",
+                version: "1",
+              },
+            },
+          ]
+        : []),
     ],
   };
   return jsonResponse(challenge, 402, {
@@ -2052,18 +2056,183 @@ async function verifyAndConsumeBaseTx(env, txHashRaw, resource, minUsdcRaw, minO
   return { ok: true, txHash, paidAsset, paidAmount };
 }
 
+async function handleGuardrailMcpRequest(request, env, ctx) {
+  if (request.method === "GET") {
+    return jsonResponse({
+      name: "ori-prompt-guardrail",
+      version: "1.0.0",
+      transport: "streamable-http",
+      endpoint: "/mcp/guardrail",
+      description: "Non-crypto deterministic AI safety guardrail: prompt-injection detection, secret-leak screening, and static code safety checks.",
+      paidX402Endpoint: "/api/v1/x402/guardrail/usdc-scan",
+      priceUsdc: "0.002",
+    });
+  }
+  if (request.method !== "POST") {
+    return jsonResponse({ error: "Use POST for MCP JSON-RPC 2.0" }, 405);
+  }
+  let rpc;
+  try {
+    rpc = await request.json();
+  } catch (_) {
+    return jsonResponse({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400);
+  }
+  const id = rpc?.id ?? null;
+  const method = String(rpc?.method || "");
+
+  if (method === "notifications/initialized") {
+    return new Response(null, { status: 202, headers: CORS_HEADERS });
+  }
+  if (method === "initialize") {
+    return jsonResponse({
+      jsonrpc: "2.0",
+      id,
+      result: {
+        protocolVersion: "2024-11-05",
+        capabilities: { tools: {} },
+        serverInfo: { name: "ori-prompt-guardrail", version: "1.0.0" },
+      },
+    });
+  }
+  if (method === "tools/list") {
+    return jsonResponse({
+      jsonrpc: "2.0",
+      id,
+      result: {
+        tools: [
+          {
+            name: "scan_prompt_injection",
+            description: "Deterministic scanner for prompt injection, jailbreaks, and system-prompt override attempts (zero LLM latency).",
+            inputSchema: {
+              type: "object",
+              required: ["content"],
+              properties: { content: { type: "string", description: "User prompt or untrusted text to scan (max 16,000 chars)." } },
+            },
+          },
+          {
+            name: "scan_secret_leaks",
+            description: "Detects accidentally exposed API keys, private keys, tokens, and credentials before sending text to external tools.",
+            inputSchema: {
+              type: "object",
+              required: ["content"],
+              properties: { content: { type: "string", description: "Text, log, or LLM output to screen for leaked secrets." } },
+            },
+          },
+          {
+            name: "scan_code_safety",
+            description: "Static safety check for dangerous shell commands, SQL injection, eval/exec, and data exfiltration patterns.",
+            inputSchema: {
+              type: "object",
+              required: ["content"],
+              properties: { content: { type: "string", description: "Code snippet or command string to inspect before execution." } },
+            },
+          },
+        ],
+      },
+    });
+  }
+  if (method === "tools/call") {
+    const toolName = String(rpc?.params?.name || "");
+    const content = String(rpc?.params?.arguments?.content || "");
+    if (!["scan_prompt_injection", "scan_secret_leaks", "scan_code_safety"].includes(toolName)) {
+      return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32602, message: `Unknown tool: ${toolName}` } });
+    }
+    if (!content.trim()) {
+      return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32602, message: "Missing required argument: content" } });
+    }
+    const scan = scanContentWithGuardrails(content);
+    ctx.waitUntil(logGuardrailScan(env, request, `mcp-guardrail:${toolName}`, scan));
+    return jsonResponse({
+      jsonrpc: "2.0",
+      id,
+      result: {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              tool: toolName,
+              mode: "free-preview",
+              verdict: scan.verdict,
+              riskScore: scan.riskScore,
+              findingsCount: scan.findings.length,
+              findings: scan.findings,
+              paidSignedEndpoint: "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/guardrail/usdc-scan",
+              priceUsdc: "0.002",
+            }),
+          },
+        ],
+      },
+    });
+  }
+  return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32601, message: `Method not found: ${method}` } });
+}
+
 export default {
   async fetch(request, env, ctx) {
     try {
     const url = new URL(request.url);
     const { pathname } = url;
 
-    if ((pathname.startsWith("/api/") || pathname === "/mcp") && request.method === "OPTIONS") {
+    if ((pathname.startsWith("/api/") || pathname.startsWith("/mcp")) && request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
 
     if (pathname === "/mcp") {
       return handleMcpRequest(request, env, ctx);
+    }
+
+    if (pathname === "/mcp/guardrail") {
+      return handleGuardrailMcpRequest(request, env, ctx);
+    }
+
+    if (pathname === "/api/v1/x402/guardrail/usdc-scan") {
+      const auth = await authorizeX402Request(
+        request,
+        env,
+        ctx,
+        pathname,
+        request.url,
+        "Deterministic AI Prompt-Injection, Secret-Leak & Code Safety Guardrail Scan (USDC-only x402 + ML-DSA-65 Receipt)",
+        null,
+        "2000"
+      );
+      if (!auth.ok) return auth.response;
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (_) {}
+      const content = String(body?.content || url.searchParams.get("content") || "");
+      if (!content.trim()) {
+        return jsonResponse({ error: "Provide non-empty content field." }, 400);
+      }
+      const scan = scanContentWithGuardrails(content);
+      const issuedAt = new Date().toISOString();
+      const receiptId = `grd_${randomHex(8)}`;
+      const contentDigest = await sha256Hex(content);
+      const attestationMessage = `ORI-GUARD-USDC-V1|${receiptId}|${scan.verdict}|${scan.riskScore}|${contentDigest}|${auth.txCheck.txHash}|${issuedAt}`;
+      const kp = await getPqKeypair(env);
+      const mlDsa65SignatureBase64 = toBase64Bytes(
+        ml_dsa65.sign(new TextEncoder().encode(attestationMessage), kp.secretKey)
+      );
+      ctx.waitUntil(logGuardrailScan(env, request, "x402-usdc-only", scan));
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+      const extraHeaders = auth.txCheck.settlementHeader ? { "PAYMENT-RESPONSE": auth.txCheck.settlementHeader } : {};
+      return jsonResponse(
+        {
+          receiptId,
+          verdict: scan.verdict,
+          riskScore: scan.riskScore,
+          findingsCount: scan.findings.length,
+          findings: scan.findings,
+          attestationMessage,
+          mlDsa65SignatureBase64,
+          mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+          issuedAt,
+          verifiedOnChain: true,
+        },
+        200,
+        extraHeaders
+      );
     }
 
     if (pathname === "/api/v1/telemetry/ping" && request.method === "POST") {
