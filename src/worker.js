@@ -2215,33 +2215,164 @@ async function runNvidiaNeMoGuard(env, userText) {
 
 async function runNvidiaNemotronChat(env, systemPrompt, userText) {
   const apiKey = String(env?.NVIDIA_API_KEY || "").trim();
-  if (!apiKey) return null;
-  try {
-    const res = await fetch(NVIDIA_NIM_BASE, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: NVIDIA_NEMOTRON_CHAT_MODEL,
-        temperature: 0.4,
-        max_tokens: 420,
-        messages: [
-          { role: "system", content: `detailed thinking off\n${systemPrompt}` },
-          { role: "user", content: userText },
-        ],
-      }),
-      signal: AbortSignal.timeout(9000),
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    const raw = String(data?.choices?.[0]?.message?.content || "");
-    const cleaned = raw.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
-    return cleaned || null;
-  } catch (_) {
-    return null;
+  if (!apiKey) return { ok: false, error: "no_key" };
+  const models = [
+    "nvidia/llama-3.3-nemotron-super-49b-v1.5",
+    "nvidia/llama-3.3-nemotron-super-49b-v1",
+    "meta/llama-3.1-8b-instruct",
+  ];
+  let lastErr = "unknown";
+  for (const model of models) {
+    try {
+      const res = await fetch(NVIDIA_NIM_BASE, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model,
+          temperature: 0.4,
+          max_tokens: 420,
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: userText },
+          ],
+        }),
+        signal: AbortSignal.timeout(9000),
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => "");
+        lastErr = `${model}: HTTP ${res.status} ${errText.slice(0, 120)}`;
+        continue;
+      }
+      const data = await res.json();
+      const raw = String(data?.choices?.[0]?.message?.content || "");
+      const cleaned = raw.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+      if (cleaned) return { ok: true, reply: cleaned, model };
+      lastErr = `${model}: empty_response`;
+    } catch (err) {
+      lastErr = `${model}: ${err?.message || err}`;
+    }
   }
+  return { ok: false, error: lastErr };
+}
+
+async function generateOriGuardianReply(userText, env, origin) {
+  const cleanText = String(userText || "")
+    .replace(/^@origuardian\b[\s,:]*/i, "")
+    .trim();
+  const urlMatch = cleanText.match(/https:\/\/[^\s]+/);
+  const addrMatch = cleanText.match(/0x[a-fA-F0-9]{40}/);
+  const idMatch = !urlMatch && !addrMatch ? cleanText.match(/\b(\d{5,})\b/) : null;
+
+  if (urlMatch || addrMatch || idMatch) {
+    const trust = await checkAgentTrust(
+      { targetUrl: urlMatch?.[0], address: addrMatch?.[0], erc8004Id: idMatch?.[1] },
+      env,
+      origin
+    );
+    if (trust?.error) {
+      return {
+        reply: `ORI Guardian: ${trust.error}\n\nYou can send another https:// agent URL, a Base 0x address, or ask me any AI/Web3 security question.`,
+        engine: "trust-audit",
+        result: trust,
+      };
+    }
+    return {
+      reply: [
+        `ORI Trust Audit for ${trust.origin}:`,
+        `- Trust Score: ${trust.trustLevel} (${trust.trustScore}/100)`,
+        `- AgentCard: ${trust.checks?.hasAgentCard ? "YES" : "NO"} | x402 Manifest: ${trust.checks?.hasX402Manifest ? "YES" : "NO"} | Firewall Safe: ${trust.checks?.firewallSafe ? "YES" : "NO"}`,
+        `- Full ML-DSA-65 signed report: https://ori-sovereign-portal.chanathep-b.workers.dev/audit`,
+      ].join("\n"),
+      engine: "trust-audit",
+      result: trust,
+    };
+  }
+
+  const scan = scanContentWithGuardrails(cleanText || "hello");
+  const topFindings = Array.isArray(scan.findings) && scan.findings.length > 0
+    ? `\n- Findings: ${scan.findings.slice(0, 3).map((f) => f.rule || f.category || f.id).join(", ")}`
+    : "";
+
+  if (scan.findings.length > 0 || scan.riskScore > 0) {
+    return {
+      reply: [
+        `ORI Guardrail Alert — Verdict: ${scan.verdict} (Risk Score: ${scan.riskScore}/100, Findings: ${scan.findings.length})${topFindings}`,
+        `- Recommendation: Block or sanitize this input before forwarding to downstream tools, wallets, or LLMs.`,
+      ].join("\n"),
+      engine: "deterministic-guardrail",
+      result: scan,
+    };
+  }
+
+  // Layer 2 AI Safety Guardrail via NVIDIA NeMo Guard (when NVIDIA_API_KEY is configured)
+  if (env?.NVIDIA_API_KEY && cleanText.length >= 12) {
+    const nemo = await runNvidiaNeMoGuard(env, cleanText);
+    if (nemo?.unsafe) {
+      return {
+        reply: [
+          `ORI + NVIDIA NeMo Guard Alert — Verdict: BLOCK (Category: ${nemo.categories || "unsafe_content"})`,
+          `- Recommendation: This input was flagged by our secondary AI safety guardrail (NVIDIA NeMo Guard) and should not be forwarded to downstream agents or wallets.`,
+        ].join("\n"),
+        engine: "nvidia-nemo-guard",
+        result: nemo,
+      };
+    }
+  }
+
+  const guardianSystemPrompt = [
+    "You are oriGuardian (ORI Sovereign Garden), an expert AI Agent Security & Web3/Base Mainnet Trust Assistant.",
+    "Answer the user's question directly, thoughtfully, and concisely in the SAME language the user writes (Thai or English).",
+    "Do NOT repeat promotional boilerplate or paste URLs unless the user specifically asks about pricing, checkout, or how to buy/audit.",
+    "If relevant, you can mention that users can paste any https:// agent URL, Base 0x address, or suspicious prompt for an instant live security audit.",
+  ].join("\n");
+
+  const userPrompt = cleanText || "Hello! Who are you and how can you help me?";
+
+  const diagnostics = [];
+
+  // Primary Brain: NVIDIA NIM Nemotron 49B / Llama 3.1
+  if (env?.NVIDIA_API_KEY) {
+    const nim = await runNvidiaNemotronChat(env, guardianSystemPrompt, userPrompt);
+    if (nim?.ok && nim.reply) {
+      return { reply: nim.reply, engine: `nvidia-nim/${nim.model}`, result: scan };
+    }
+    diagnostics.push(`nim:${nim?.error || "failed"}`);
+  }
+
+  // Fallback Brain: Cloudflare Workers AI
+  if (env?.AI) {
+    const cfModels = ["@cf/meta/llama-3.1-8b-instruct-fast", "@cf/meta/llama-3.1-8b-instruct", "@cf/meta/llama-3.2-3b-instruct"];
+    for (const cfModel of cfModels) {
+      try {
+        const aiRes = await env.AI.run(cfModel, {
+          max_tokens: 380,
+          temperature: 0.4,
+          messages: [
+            { role: "system", content: guardianSystemPrompt },
+            { role: "user", content: userPrompt },
+          ],
+        });
+        const llmReply = String(aiRes?.response || aiRes?.choices?.[0]?.message?.content || "").trim();
+        if (llmReply) {
+          return { reply: llmReply, engine: `workers-ai/${cfModel}`, result: scan };
+        }
+        diagnostics.push(`${cfModel}:empty`);
+      } catch (err) {
+        diagnostics.push(`${cfModel}:${err?.message || err}`);
+      }
+    }
+  }
+
+  return {
+    reply:
+      "Hello! I'm oriGuardian — an AI Agent Security & Base Mainnet Trust Firewall. Ask me any AI/Web3 security question, or paste an https:// agent URL, Base 0x address, or prompt to scan.",
+    engine: "static-fallback",
+    diagnostics,
+    result: scan,
+  };
 }
 
 export default {
@@ -2279,122 +2410,8 @@ export default {
       ctx.waitUntil(logVisit(env, request, "/av/chat", 200));
       const origin = new URL(request.url).origin;
       return handleAgentverseChat(request, env, ctx, async (userText) => {
-        const cleanText = String(userText || "")
-          .replace(/^@origuardian\b[\s,:]*/i, "")
-          .trim();
-        const urlMatch = cleanText.match(/https:\/\/[^\s]+/);
-        const addrMatch = cleanText.match(/0x[a-fA-F0-9]{40}/);
-        const idMatch = !urlMatch && !addrMatch ? cleanText.match(/\b(\d{5,})\b/) : null;
-
-        if (urlMatch || addrMatch || idMatch) {
-          const trust = await checkAgentTrust(
-            { targetUrl: urlMatch?.[0], address: addrMatch?.[0], erc8004Id: idMatch?.[1] },
-            env,
-            origin
-          );
-          if (trust?.error) {
-            return `ORI Guardian: ${trust.error}\n\nTry pasting an https:// agent URL, a Base 0x address, or any prompt/code snippet to run a deterministic guardrail scan.`;
-          }
-          return [
-            `ORI Trust Audit for ${trust.origin}:`,
-            `- Trust Score: ${trust.trustLevel} (${trust.trustScore}/100)`,
-            `- AgentCard: ${trust.checks?.hasAgentCard ? "YES" : "NO"} | x402 Manifest: ${trust.checks?.hasX402Manifest ? "YES" : "NO"} | Firewall Safe: ${trust.checks?.firewallSafe ? "YES" : "NO"}`,
-            `- Unlock full ML-DSA-65 signed report or claim $ORI-SOUL: https://ori-sovereign-portal.chanathep-b.workers.dev/audit`,
-          ].join("\n");
-        }
-
-        const scan = scanContentWithGuardrails(cleanText || "hello");
-        const topFindings = Array.isArray(scan.findings) && scan.findings.length > 0
-          ? `\n- Findings: ${scan.findings.slice(0, 3).map((f) => f.rule || f.category || f.id).join(", ")}`
-          : "";
-
-        if (scan.findings.length > 0 || scan.riskScore > 0) {
-          return [
-            `ORI Guardrail Alert — Verdict: ${scan.verdict} (Risk Score: ${scan.riskScore}/100, Findings: ${scan.findings.length})${topFindings}`,
-            `- Recommendation: Block or sanitize this input before forwarding to downstream tools, wallets, or LLMs.`,
-            `- Paid ML-DSA-65 Cryptographic Receipts (Base USDC x402): https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/guardrail/usdc-scan`,
-            `- Full Audit & Web Checkout: https://ori-sovereign-portal.chanathep-b.workers.dev/audit`,
-          ].join("\n");
-        }
-
-        // Layer 2 AI Safety Guardrail via NVIDIA NeMo Guard (when NVIDIA_API_KEY is configured)
-        if (env?.NVIDIA_API_KEY && cleanText.length >= 12) {
-          const nemo = await runNvidiaNeMoGuard(env, cleanText);
-          if (nemo?.unsafe) {
-            return [
-              `ORI + NVIDIA NeMo Guard Alert — Verdict: BLOCK (Category: ${nemo.categories || "unsafe_content"})`,
-              `- Recommendation: This input was flagged by our secondary AI safety guardrail (NVIDIA NeMo Guard) and should not be forwarded to downstream agents or wallets.`,
-              `- Paid ML-DSA-65 Cryptographic Receipts (Base USDC x402): https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/guardrail/usdc-scan`,
-              `- Full Audit & Web Checkout: https://ori-sovereign-portal.chanathep-b.workers.dev/audit`,
-            ].join("\n");
-          }
-        }
-
-        const guardianSystemPrompt = [
-          "You are oriGuardian (ORI Sovereign Garden), an autonomous AI Agent Security & Base Mainnet Trust Firewall running 24/7 on Cloudflare Edge.",
-          "Reply naturally, warmly, and concisely in the same language the user writes (Thai or English). Never repeat robotic boilerplate.",
-          "Your real live tools & capabilities:",
-          "- Paste any https:// AI agent URL, Base 0x address, or ERC-8004 ID -> you run a live AgentCard, x402 manifest & on-chain firewall trust audit (0-100 score).",
-          "- Paste any suspicious prompt, tool call, or code -> you run a dual-layer guardrail scan (deterministic + NVIDIA NeMo Guard).",
-          "- Paid ML-DSA-65 post-quantum receipts: Base Mainnet USDC x402 ($0.001-$0.005/scan) at https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/guardrail/usdc-scan",
-          "- Web Checkout (Card / PromptPay / Base USDC) & $ORI-SOUL pass: https://ori-sovereign-portal.chanathep-b.workers.dev/audit",
-          "Only mention links when relevant to the user's question. Keep answers focused, accurate, and helpful.",
-        ].join("\n");
-
-        const userPrompt = cleanText || "Hello! Who are you and what can you help me with?";
-
-        // Primary Brain: NVIDIA NIM Nemotron 49B (when NVIDIA_API_KEY is configured)
-        if (env?.NVIDIA_API_KEY) {
-          const nimReply = await runNvidiaNemotronChat(env, guardianSystemPrompt, userPrompt);
-          if (nimReply) {
-            return nimReply;
-          }
-        }
-
-        // Fallback Brain: Cloudflare Workers AI (bilingual Thai/English, 24/7 Edge)
-        if (env?.AI) {
-          try {
-            const aiRes = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
-              max_tokens: 380,
-              temperature: 0.4,
-              messages: [
-                { role: "system", content: guardianSystemPrompt },
-                { role: "user", content: userPrompt },
-              ],
-            });
-            const llmReply = String(aiRes?.response || "").trim();
-            if (llmReply) {
-              return llmReply;
-            }
-          } catch (err) {
-            console.error("[agentverse /av/chat] Workers AI fallback:", err?.message || err);
-          }
-        }
-
-        const isCapabilityQuery =
-          !cleanText ||
-          /^(hi|hello|hey|help|start|สวัสดี|หวัดดี|test|ping)\b/i.test(cleanText) ||
-          /\b(what|how|can you|explain|list|price|cost|pricing|fee|x402|erc-?8004|base|mcp|audit|guardrail|firewall|capabilities|features|services|work|verify|receipt|ml-?dsa)\b/i.test(cleanText);
-
-        if (isCapabilityQuery) {
-          return [
-            "Hello! I'm oriGuardian (ORI Sovereign Garden) — your deterministic AI Agent Security & Base Mainnet Trust Firewall.",
-            "",
-            "How I can help you right now:",
-            "1) Agent Trust & Identity Audit — Paste any https:// agent URL, Base 0x address, or ERC-8004 ID to inspect its AgentCard, x402 manifest, and on-chain firewall status (0-100 score).",
-            "2) Prompt-Injection & Secret-Leak Guardrail — Paste any prompt, tool call, or code snippet for an instant deterministic security scan.",
-            "3) Cryptographic Receipts & Checkout — Base Mainnet USDC x402 micropayments ($0.001-$0.005/scan) or Web Checkout (Card / PromptPay / USDC) with NIST ML-DSA-65 signed receipts.",
-            "",
-            "Try pasting a URL, 0x address, or prompt to scan — or open https://ori-sovereign-portal.chanathep-b.workers.dev/audit",
-          ].join("\n");
-        }
-
-        return [
-          `ORI Guardrail Verdict: ${scan.verdict} (Risk Score: ${scan.riskScore}/100, Findings: 0 — no prompt injection or secret leaks detected).`,
-          `- Want a full Agent Trust Audit? Paste any https:// agent URL, Base 0x address, or ERC-8004 ID.`,
-          `- Paid ML-DSA-65 Receipts (Base USDC x402): https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/guardrail/usdc-scan`,
-          `- Web Checkout (Card / PromptPay / Base USDC): https://ori-sovereign-portal.chanathep-b.workers.dev/audit`,
-        ].join("\n");
+        const out = await generateOriGuardianReply(userText, env, origin);
+        return out.reply;
       });
     }
 
@@ -2411,28 +2428,9 @@ export default {
         ? parts.map((p) => p?.text || "").filter(Boolean).join(" ")
         : "";
       const rawText = String(partText || body?.text || body?.message || body?.content || "").trim();
-
-      const urlMatch = rawText.match(/https:\/\/[^\s]+/);
-      const addrMatch = rawText.match(/0x[a-fA-F0-9]{40}/);
-      const idMatch = !urlMatch && !addrMatch ? rawText.match(/\b(\d{5,})\b/) : null;
-
-      let replyText;
-      let resultObj;
-      if (urlMatch || addrMatch || idMatch) {
-        const trust = await checkAgentTrust(
-          { targetUrl: urlMatch?.[0], address: addrMatch?.[0], erc8004Id: idMatch?.[1] },
-          env,
-          new URL(request.url).origin
-        );
-        resultObj = trust;
-        replyText = trust?.error
-          ? `ORI Guardian: ${trust.error}`
-          : `ORI Trust Audit for ${trust.origin}: ${trust.trustLevel} (${trust.trustScore}/100) | AgentCard=${trust.checks?.hasAgentCard} x402=${trust.checks?.hasX402Manifest} FirewallSafe=${trust.checks?.firewallSafe}. Unlock full ML-DSA-65 report or claim $ORI-SOUL: https://ori-sovereign-portal.chanathep-b.workers.dev/audit`;
-      } else {
-        const scan = scanContentWithGuardrails(rawText || "hello");
-        resultObj = scan;
-        replyText = `ORI Guardrail Verdict: ${scan.verdict} (riskScore=${scan.riskScore}/100, findings=${scan.findings.length}). Paid ML-DSA-65 receipts (Base USDC x402): https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/guardrail/usdc-scan | Web Checkout: https://ori-sovereign-portal.chanathep-b.workers.dev/audit`;
-      }
+      const out = await generateOriGuardianReply(rawText, env, new URL(request.url).origin);
+      const replyText = out.reply;
+      const resultObj = out.result;
 
       ctx.waitUntil(logVisit(env, request, pathname === "/" ? "/a2a" : pathname, 200));
       if (body?.jsonrpc === "2.0") {
@@ -2445,6 +2443,7 @@ export default {
             parts: [{ kind: "text", text: replyText }],
             metadata: {
               agent: "oriGuardian",
+              engine: out.engine,
               asiAddress: "agent1qdsdeml223sjhhxwvynl90zcm0s6f4vsx7q9cdpkxn5lnssvhc96jrs34p2",
               checkoutUrl: "https://ori-sovereign-portal.chanathep-b.workers.dev/audit",
               result: resultObj,
@@ -2455,6 +2454,8 @@ export default {
       return jsonResponse({
         ok: true,
         agent: "oriGuardian",
+        engine: out.engine,
+        diagnostics: out.diagnostics || undefined,
         asiAddress: "agent1qdsdeml223sjhhxwvynl90zcm0s6f4vsx7q9cdpkxn5lnssvhc96jrs34p2",
         reply: replyText,
         result: resultObj,
