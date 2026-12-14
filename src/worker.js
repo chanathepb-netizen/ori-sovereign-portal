@@ -2238,6 +2238,41 @@ export default {
           ].join("\n");
         }
 
+        // Free-form conversational AI via Cloudflare Workers AI (bilingual Thai/English, 24/7 Edge)
+        if (env?.AI) {
+          try {
+            const aiRes = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
+              max_tokens: 380,
+              temperature: 0.4,
+              messages: [
+                {
+                  role: "system",
+                  content: [
+                    "You are oriGuardian (ORI Sovereign Garden), an autonomous AI Agent Security & Base Mainnet Trust Firewall running 24/7 on Cloudflare Edge.",
+                    "Reply naturally, warmly, and concisely in the same language the user writes (Thai or English). Never repeat robotic boilerplate.",
+                    "Your real live tools & capabilities:",
+                    "- Paste any https:// AI agent URL, Base 0x address, or ERC-8004 ID -> you run a live AgentCard, x402 manifest & on-chain firewall trust audit (0-100 score).",
+                    "- Paste any suspicious prompt, tool call, or code -> you run a deterministic prompt-injection & secret-leak guardrail scan.",
+                    "- Paid ML-DSA-65 post-quantum receipts: Base Mainnet USDC x402 ($0.001-$0.005/scan) at https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/guardrail/usdc-scan",
+                    "- Web Checkout (Card / PromptPay / Base USDC) & $ORI-SOUL pass: https://ori-sovereign-portal.chanathep-b.workers.dev/audit",
+                    "Only mention links when relevant to the user's question. Keep answers focused, accurate, and helpful.",
+                  ].join("\n"),
+                },
+                {
+                  role: "user",
+                  content: cleanText || "Hello! Who are you and what can you help me with?",
+                },
+              ],
+            });
+            const llmReply = String(aiRes?.response || "").trim();
+            if (llmReply) {
+              return llmReply;
+            }
+          } catch (err) {
+            console.error("[agentverse /av/chat] Workers AI fallback:", err?.message || err);
+          }
+        }
+
         const isCapabilityQuery =
           !cleanText ||
           /^(hi|hello|hey|help|start|สวัสดี|หวัดดี|test|ping)\b/i.test(cleanText) ||

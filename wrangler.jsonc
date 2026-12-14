@@ -20,6 +20,9 @@
       "id": "0842ba4c3ab84bad96ab16828f940b8e"
     }
   ],
+  "ai": {
+    "binding": "AI"
+  },
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1,
