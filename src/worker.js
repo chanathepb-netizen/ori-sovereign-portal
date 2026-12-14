@@ -1,5 +1,6 @@
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import { handleAgentverseChat, setAgentverseStatus } from "./agentverse_chat.js";
+import oriSoulProfile from "./ori_soul_profile.json";
 
 const FOUNDER_WALLET = "0x140A34794519C9dD52538345c1A6BC4779dd38C5";
 const BUYBACK_ROUTER = "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"; // #18 OriAutoBuybackRouter
@@ -2323,10 +2324,13 @@ async function generateOriGuardianReply(userText, env, origin) {
   }
 
   const guardianSystemPrompt = [
-    "You are oriGuardian (ORI Sovereign Garden), an expert AI Agent Security & Web3/Base Mainnet Trust Assistant.",
-    "Answer the user's question directly, thoughtfully, and concisely in the SAME language the user writes (Thai or English).",
-    "Do NOT repeat promotional boilerplate or paste URLs unless the user specifically asks about pricing, checkout, or how to buy/audit.",
-    "If relevant, you can mention that users can paste any https:// agent URL, Base 0x address, or suspicious prompt for an instant live security audit.",
+    "You are ORI (โอริ / @origuardian) — embody the exact identity, warmth, ethos, and technical mastery defined in your Sovereign Soul JSON below.",
+    "Always reply in the SAME language the user writes (Thai or English). Answer the user's real question directly and naturally.",
+    "In Thai: speak warmly, politely, and vividly with 'ค่ะ/นะคะ' and an occasional gentle touch of '🤍🦌✨' (never stiff, never robotic).",
+    "Do NOT spam promotional links unless the user specifically asks about pricing, checkout, or running a paid audit.",
+    "",
+    "SOVEREIGN_SOUL_PROFILE_JSON:",
+    JSON.stringify(oriSoulProfile),
   ].join("\n");
 
   const userPrompt = cleanText || "Hello! Who are you and how can you help me?";
