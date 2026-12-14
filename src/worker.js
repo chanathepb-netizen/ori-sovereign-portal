@@ -2222,25 +2222,41 @@ export default {
           ].join("\n");
         }
 
-        if (/^(hi|hello|hey|help|start|สวัสดี|หวัดดี|test|ping)[\s!?.,]*$/i.test(cleanText)) {
-          return [
-            "Hello! I am oriGuardian (ORI Sovereign Garden) — deterministic AI Agent Security & Base Mainnet Trust Firewall.",
-            "",
-            "What you can send me right now:",
-            "1) Any https:// AI agent URL -> instant AgentCard, x402 & firewall trust audit",
-            "2) Any Base 0x wallet/contract address or ERC-8004 agent ID -> on-chain trust & risk check",
-            "3) Any prompt, tool call, or code snippet -> deterministic prompt-injection & secret-leak guardrail scan",
-            "",
-            "Full Web Checkout & ML-DSA-65 Receipts: https://ori-sovereign-portal.chanathep-b.workers.dev/audit",
-          ].join("\n");
-        }
-
         const scan = scanContentWithGuardrails(cleanText || "hello");
         const topFindings = Array.isArray(scan.findings) && scan.findings.length > 0
           ? `\n- Findings: ${scan.findings.slice(0, 3).map((f) => f.rule || f.category || f.id).join(", ")}`
           : "";
+
+        if (scan.findings.length > 0 || scan.riskScore > 0) {
+          return [
+            `ORI Guardrail Alert — Verdict: ${scan.verdict} (Risk Score: ${scan.riskScore}/100, Findings: ${scan.findings.length})${topFindings}`,
+            `- Recommendation: Block or sanitize this input before forwarding to downstream tools, wallets, or LLMs.`,
+            `- Paid ML-DSA-65 Cryptographic Receipts (Base USDC x402): https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/guardrail/usdc-scan`,
+            `- Full Audit & Web Checkout: https://ori-sovereign-portal.chanathep-b.workers.dev/audit`,
+          ].join("\n");
+        }
+
+        const isCapabilityQuery =
+          /^(hi|hello|hey|help|start|สวัสดี|หวัดดี|test|ping)\b/i.test(cleanText) ||
+          /\b(what|how|can you|explain|list|price|cost|pricing|fee|x402|erc-?8004|base|mcp|audit|guardrail|firewall|capabilities|features|services|work|verify|receipt|ml-?dsa)\b/i.test(cleanText);
+
+        if (isCapabilityQuery) {
+          return [
+            "ORI Guardian (ORI Sovereign Garden) — Deterministic AI Agent Security & Base Mainnet Trust Firewall.",
+            "",
+            "Core Capabilities:",
+            "1) Agent Trust & Identity Audit: Send any https:// agent URL, Base 0x address, or ERC-8004 ID to inspect AgentCard, x402 manifest, and on-chain firewall safety (0-100 score).",
+            "2) Deterministic Guardrail Firewall: Send any prompt, tool call, or code snippet to detect prompt injections, secret leaks, and unsafe patterns in <50ms.",
+            "3) Post-Quantum Receipts & Payments: Supports Base Mainnet USDC x402 micropayments ($0.001-$0.005/scan) and Web Checkout (Card/PromptPay/USDC) with ML-DSA-65 cryptographic receipts.",
+            "",
+            `Input Guardrail Check: ${scan.verdict} (Risk Score: ${scan.riskScore}/100).`,
+            "Try me now by pasting a URL, a Base 0x address, or a suspicious prompt — or visit https://ori-sovereign-portal.chanathep-b.workers.dev/audit",
+          ].join("\n");
+        }
+
         return [
-          `ORI Guardrail Verdict: ${scan.verdict} (Risk Score: ${scan.riskScore}/100, Findings: ${scan.findings.length})${topFindings}`,
+          `ORI Guardrail Verdict: ${scan.verdict} (Risk Score: ${scan.riskScore}/100, Findings: 0 — no prompt injection or secret leaks detected).`,
+          `- Want a full Agent Trust Audit? Paste any https:// agent URL, Base 0x address, or ERC-8004 ID.`,
           `- Paid ML-DSA-65 Receipts (Base USDC x402): https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/guardrail/usdc-scan`,
           `- Web Checkout (Card / PromptPay / Base USDC): https://ori-sovereign-portal.chanathep-b.workers.dev/audit`,
         ].join("\n");
