@@ -67,7 +67,7 @@
       </h2>
       <div class="row">
         <input id="target-input" class="grow" type="text" placeholder="Paste https://agent-url.com, 0x... Base address, or ERC-8004 ID (e.g. 1234477)" />
-        <select id="plan-select">
+        <select id="plan-select" onchange="updateBaseQr()">
           <option value="full_report">Full Vulnerability &amp; Calldata Report ($1.00 USDC)</option>
           <option value="soulpass_claim">$ORI-SOUL (#10) Claim &amp; Certification ($2.50 USDC)</option>
         </select>
@@ -81,7 +81,17 @@
         <div class="row" style="margin-bottom:8px;">
           <button class="btn btn-green" onclick="payWithBaseWallet()">⚡ Pay USDC with Base Wallet / Passkey</button>
           <a id="commerce-btn" class="btn btn-primary" href="#" target="_blank" rel="noopener" style="display:none;">💳 Pay with Card / Coinbase Commerce ↗</a>
-          <span class="muted" style="align-self:center; font-size:.82rem;">or paste an existing Base USDC txHash:</span>
+          <a id="eip681-link" class="btn" href="#">📱 Open in Mobile Wallet (EIP-681)</a>
+          <button class="btn" onclick="copyPayTo(this)">📋 Copy Router Address</button>
+        </div>
+        <div style="display:flex; gap:14px; align-items:center; flex-wrap:wrap; margin:10px 0 12px; padding:12px; background:#0b1220; border:1px solid var(--border); border-radius:10px;">
+          <img id="base-qr-img" src="" alt="Base Mainnet USDC EIP-681 QR Code" style="width:136px; height:136px; border-radius:8px; background:#fff; padding:4px;" />
+          <div style="flex:1 1 240px; font-size:.84rem;">
+            <div style="font-weight:700; color:var(--green); margin-bottom:4px;">📲 Scan to Pay Base Mainnet USDC (Zero KYB / EIP-681)</div>
+            <div class="muted">Scan with <strong>Coinbase Wallet, MetaMask, Trust Wallet, Rabby, or Binance Web3</strong> to send <strong id="qr-amount-label" style="color:var(--text);">$1.00 USDC</strong> directly to <code>#18 OriAutoBuybackRouter</code> on Base (Chain ID 8453).</div>
+            <div class="muted" style="margin-top:4px; font-size:.76rem; word-break:break-all;">Router: <code>0xfa73bbc991238dcfbb4796e4f170a97e32625dfd</code></div>
+            <div class="muted" style="margin-top:4px; font-size:.78rem;">After sending, paste your Base <code>txHash</code> below to unlock your ML-DSA-65 report instantly.</div>
+          </div>
         </div>
         <div class="row" style="margin-bottom:0;">
           <input id="tx-input" class="grow" type="text" placeholder="0x... Base Mainnet USDC transfer txHash to 0xfa73bbc991238dcfbb4796e4f170a97e32625dfd" />
@@ -174,6 +184,27 @@
   <script>
     const PAY_TO = "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd";
     const USDC_ADDR = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+
+    function updateBaseQr() {
+      const plan = document.getElementById("plan-select").value;
+      const isSoul = plan === "soulpass_claim";
+      const amountRaw = isSoul ? "2500000" : "1000000";
+      const amountLabel = isSoul ? "$2.50 USDC" : "$1.00 USDC";
+      const eip681 = `ethereum:${USDC_ADDR}@8453/transfer?address=${PAY_TO}&uint256=${amountRaw}`;
+      document.getElementById("qr-amount-label").textContent = amountLabel;
+      document.getElementById("eip681-link").href = eip681;
+      document.getElementById("base-qr-img").src =
+        "https://api.qrserver.com/v1/create-qr-code/?size=180x180&margin=6&data=" + encodeURIComponent(eip681);
+    }
+
+    async function copyPayTo(btn) {
+      try {
+        await navigator.clipboard.writeText(PAY_TO);
+        const orig = btn.textContent;
+        btn.textContent = "Copied ✓";
+        setTimeout(() => (btn.textContent = orig), 1500);
+      } catch (_) {}
+    }
 
     function buildTargetPayload() {
       const raw = document.getElementById("target-input").value.trim();
@@ -291,6 +322,7 @@
     function selectTarget(targetUrl, plan) {
       document.getElementById("target-input").value = targetUrl;
       document.getElementById("plan-select").value = plan;
+      updateBaseQr();
       window.scrollTo({ top: 0, behavior: "smooth" });
       runPreview();
     }
@@ -414,6 +446,7 @@
       document.getElementById("target-input").value = qTarget;
       runPreview();
     }
+    updateBaseQr();
     loadAudits();
     loadPaywalls();
   </script>
