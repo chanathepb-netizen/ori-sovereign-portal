@@ -1,5 +1,6 @@
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import { handleAgentverseChat, setAgentverseStatus } from "./agentverse_chat.js";
+import { handleToolAuditorMcpRequest } from "./mcp_tool_auditor.js";
 import oriSoulProfile from "./ori_soul_profile.json";
 
 const FOUNDER_WALLET = "0x140A34794519C9dD52538345c1A6BC4779dd38C5";
@@ -2544,6 +2545,24 @@ export default {
 
     if (pathname === "/mcp/guardrail") {
       return handleGuardrailMcpRequest(request, env, ctx);
+    }
+
+    if (pathname === "/mcp/tool-auditor") {
+      return handleToolAuditorMcpRequest(request, env, ctx, {
+        CORS_HEADERS,
+        USDC_ADDR,
+        PAY_TO,
+        jsonResponse,
+        toBase64Utf8,
+        toBase64Bytes,
+        sha256Hex,
+        randomHex,
+        getPqKeypair,
+        verifyAndConsumeBaseTx,
+        verifyAndSettleViaCdp,
+        logVisit,
+        recordX402FunnelEvent,
+      });
     }
 
     if (pathname === "/av/chat" && request.method === "GET") {
