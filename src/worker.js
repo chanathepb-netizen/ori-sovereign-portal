@@ -2426,6 +2426,25 @@ async function generateOriGuardianReply(userText, env, origin) {
   const cleanText = String(userText || "")
     .replace(/^@origuardian\b[\s,:]*/i, "")
     .trim();
+
+  const valMatch = cleanText.match(/\bvalidator\s+#?(\d+|0x[a-fA-F0-9]{96})\b/i);
+  if (valMatch) {
+    const rep = await evaluateL1Validator({ validatorId: valMatch[1], operatorType: "solo_or_home_staker" });
+    if (rep.ok) {
+      return {
+        reply: [
+          `ORI Ethical L1 Validator Shield — Validator #${rep.validatorId} (Zero-Slashing L2->L1):`,
+          `- Ethical Score: ${rep.ethicalScore}/100 (${rep.tier})`,
+          `- Beacon Status: ${rep.beacon?.status || "unknown"} | Slashed: ${rep.beacon?.slashed ? "YES" : "NO"} | Effective: ${rep.beacon?.effectiveBalanceEth ?? "?"} ETH`,
+          rep.beacon?.withdrawalAddress ? `- L1 Withdrawal Address: ${rep.beacon.withdrawalAddress} (${rep.l1AddressAudit?.verdict || "checked"})` : null,
+          `- Certify with NIST ML-DSA-65 ($0.01 Base USDC): https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/l1-validator`,
+        ].filter(Boolean).join("\n"),
+        engine: "l1-validator-shield",
+        result: rep,
+      };
+    }
+  }
+
   const urlMatch = cleanText.match(/https:\/\/[^\s]+/);
   const addrMatch = cleanText.match(/0x[a-fA-F0-9]{40}/);
   const idMatch = !urlMatch && !addrMatch ? cleanText.match(/\b(\d{5,})\b/) : null;

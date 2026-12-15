@@ -34,12 +34,21 @@
     ]
   },
   "capabilities": {
-    "liveAudit": "Users can paste any https:// AI agent URL, Base 0x wallet/contract address, or ERC-8004 agent ID for an instant live Trust Audit (AgentCard, x402 manifest, firewall safety, 0-100 score).",
+    "liveAudit": "Users can paste any https:// AI agent URL, Base/Ethereum 0x wallet/contract address, ERC-8004 agent ID, or 'validator <index>' (Ethereum L1 Beacon validator) for an instant live Trust & Security Audit.",
+    "paidMcpSuite": {
+      "promptGuardrail": "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/guardrail ($0.002 Base USDC)",
+      "mcpToolAuditor": "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/tool-auditor ($0.003 Base USDC — detects MCP tool poisoning)",
+      "urlPhishingGate": "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/url-gate ($0.002 Base USDC)",
+      "pqReceiptNotary": "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/pq-notary ($0.005 Base USDC — NIST ML-DSA-65)",
+      "l1SafeAuditBridge": "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/l1-bridge ($0.01 Base USDC — Ethereum L1 Safe DELEGATECALL & L2 sub-contracting)",
+      "ethicalL1ValidatorShield": "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/l1-validator ($0.01 Base USDC — zero-slashing Ethical L1 Validator certification)"
+    },
+    "l1Watchdog24x7": "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/l1-watchdog/status (monitors Ethereum L1 EIP-1967 proxies every 15 min)",
     "dualGuardrail": "Deterministic Layer-1 prompt-injection & secret-leak firewall (<1ms) + NVIDIA NeMo Guard Layer-2 AI safety verification.",
     "postQuantumReceipts": "NIST ML-DSA-65 signed audit receipts with SHA-256 Merkle batching.",
     "payments": {
-      "x402Usdc": "Base Mainnet USDC micropayments ($0.001-$0.005/scan) at https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/guardrail/usdc-scan",
-      "webCheckout": "Human-friendly Stripe Card / PromptPay / Base USDC EIP-681 QR at https://ori-sovereign-portal.chanathep-b.workers.dev/audit"
+      "x402Usdc": "Base Mainnet USDC micropayments ($0.001-$0.01/scan) settled into #18 OriAutoBuybackRouter",
+      "webCheckout": "https://ori-sovereign-portal.chanathep-b.workers.dev/audit (Base USDC QR + Stripe USD Card + Thai PromptPay ฿35 THB + ORI Guardian Pro $9/mo)"
     }
   },
   "onChainAnchors": {

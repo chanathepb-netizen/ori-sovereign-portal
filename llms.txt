@@ -4,7 +4,16 @@
 > Core protocol nodes remain strictly isolated behind this one-way public gateway.
 
 ## Machine-Readable Discovery
-- Remote MCP Server (8 Tools): https://ori-sovereign-portal.chanathep-b.workers.dev/mcp
+- Remote MCP Server (Core): https://ori-sovereign-portal.chanathep-b.workers.dev/mcp
+- Paid x402 MCP — Prompt Guardrail ($0.002 USDC): https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/guardrail
+- Paid x402 MCP — MCP Tool-Poisoning Auditor ($0.003 USDC): https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/tool-auditor
+- Paid x402 MCP — URL Phishing Gate ($0.002 USDC): https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/url-gate
+- Paid x402 MCP — NIST ML-DSA-65 Receipt Notary ($0.005 USDC): https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/pq-notary
+- Paid x402 MCP — Ethereum L1 Safe Audit & L2 Arbitrage Bridge ($0.01 USDC): https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/l1-bridge
+- Paid x402 MCP — Zero-Slashing Ethical L1 Validator Shield ($0.01 USDC): https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/l1-validator
+- 24/7 Ethereum L1 EIP-1967 Proxy Watchdog: https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/l1-watchdog/status
+- Fetch.ai / ASI:One Agent (`@origuardian`): `agent1qdsdeml223sjhhxwvynl90zcm0s6f4vsx7q9cdpkxn5lnssvhc96jrs34p2`
+- Web Checkout (Base USDC QR / Stripe USD / Thai PromptPay THB / Pro $9/mo): https://ori-sovereign-portal.chanathep-b.workers.dev/audit
 - A2A Agent Card: https://ori-sovereign-portal.chanathep-b.workers.dev/.well-known/agent.json
 - OpenAPI Spec: https://ori-sovereign-portal.chanathep-b.workers.dev/openapi.json
 - x402 Discovery Manifest: https://ori-sovereign-portal.chanathep-b.workers.dev/.well-known/x402

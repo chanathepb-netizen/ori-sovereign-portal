@@ -25,6 +25,41 @@
       "version": "2025-03-26"
     },
     {
+      "name": "MCP-PromptGuardrail",
+      "endpoint": "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/guardrail",
+      "version": "1.1.0"
+    },
+    {
+      "name": "MCP-ToolAuditor",
+      "endpoint": "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/tool-auditor",
+      "version": "1.0.0"
+    },
+    {
+      "name": "MCP-UrlPhishingGate",
+      "endpoint": "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/url-gate",
+      "version": "1.0.0"
+    },
+    {
+      "name": "MCP-PqNotary",
+      "endpoint": "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/pq-notary",
+      "version": "1.0.0"
+    },
+    {
+      "name": "MCP-L1AuditBridge",
+      "endpoint": "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/l1-bridge",
+      "version": "1.0.0"
+    },
+    {
+      "name": "MCP-L1ValidatorShield",
+      "endpoint": "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/l1-validator",
+      "version": "1.0.0"
+    },
+    {
+      "name": "Agentverse-ASI1",
+      "endpoint": "https://ori-sovereign-portal.chanathep-b.workers.dev/av/chat",
+      "version": "uagents-chat-v0.3.0"
+    },
+    {
       "name": "OlasMech",
       "endpoint": "https://basescan.org/address/0x2CeeD8A498e710c649Da245d6E92ef9c0DB2b8aA",
       "version": "service-789"
