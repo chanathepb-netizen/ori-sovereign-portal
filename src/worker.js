@@ -2062,10 +2062,11 @@ async function handleGuardrailMcpRequest(request, env, ctx) {
   if (request.method === "GET") {
     return jsonResponse({
       name: "ori-prompt-guardrail",
-      version: "1.0.0",
+      version: "1.1.0",
       transport: "streamable-http",
       endpoint: "/mcp/guardrail",
-      description: "Non-crypto deterministic AI safety guardrail: prompt-injection detection, secret-leak screening, and static code safety checks.",
+      description: "Deterministic AI safety guardrail MCP: free preview tools plus x402-paid certified_guardrail_scan ($0.002 Base USDC) returning NIST ML-DSA-65 cryptographic receipts.",
+      paidMcpTool: "certified_guardrail_scan",
       paidX402Endpoint: "/api/v1/x402/guardrail/usdc-scan",
       priceUsdc: "0.002",
     });
@@ -2092,7 +2093,7 @@ async function handleGuardrailMcpRequest(request, env, ctx) {
       result: {
         protocolVersion: "2024-11-05",
         capabilities: { tools: {} },
-        serverInfo: { name: "ori-prompt-guardrail", version: "1.0.0" },
+        serverInfo: { name: "ori-prompt-guardrail", version: "1.1.0" },
       },
     });
   }
@@ -2103,8 +2104,30 @@ async function handleGuardrailMcpRequest(request, env, ctx) {
       result: {
         tools: [
           {
+            name: "certified_guardrail_scan",
+            description: "Paid x402 ($0.002 Base Mainnet USDC) full deterministic prompt-injection, secret-leak & code-safety scan returning a NIST ML-DSA-65 post-quantum signed certificate. Unpaid calls return a real HTTP 402 x402 challenge (PAYMENT-REQUIRED) that MCP clients can pay and retry.",
+            inputSchema: {
+              type: "object",
+              required: ["content"],
+              properties: {
+                content: { type: "string", description: "Prompt, tool call, log, or code snippet to certify (max 16,000 chars)." },
+                txHash: { type: "string", description: "Optional Base Mainnet USDC txHash if not passing PAYMENT-SIGNATURE / X-PAYMENT header." },
+              },
+            },
+            annotations: {
+              x402: {
+                version: 2,
+                network: "eip155:8453",
+                asset: USDC_ADDR,
+                amount: "2000",
+                priceUsdc: "0.002",
+                payTo: PAY_TO,
+              },
+            },
+          },
+          {
             name: "scan_prompt_injection",
-            description: "Deterministic scanner for prompt injection, jailbreaks, and system-prompt override attempts (zero LLM latency).",
+            description: "Free preview: deterministic scanner for prompt injection, jailbreaks, and system-prompt override attempts (zero LLM latency).",
             inputSchema: {
               type: "object",
               required: ["content"],
@@ -2113,7 +2136,7 @@ async function handleGuardrailMcpRequest(request, env, ctx) {
           },
           {
             name: "scan_secret_leaks",
-            description: "Detects accidentally exposed API keys, private keys, tokens, and credentials before sending text to external tools.",
+            description: "Free preview: detects accidentally exposed API keys, private keys, tokens, and credentials before sending text to external tools.",
             inputSchema: {
               type: "object",
               required: ["content"],
@@ -2122,7 +2145,7 @@ async function handleGuardrailMcpRequest(request, env, ctx) {
           },
           {
             name: "scan_code_safety",
-            description: "Static safety check for dangerous shell commands, SQL injection, eval/exec, and data exfiltration patterns.",
+            description: "Free preview: static safety check for dangerous shell commands, SQL injection, eval/exec, and data exfiltration patterns.",
             inputSchema: {
               type: "object",
               required: ["content"],
@@ -2136,12 +2159,137 @@ async function handleGuardrailMcpRequest(request, env, ctx) {
   if (method === "tools/call") {
     const toolName = String(rpc?.params?.name || "");
     const content = String(rpc?.params?.arguments?.content || "");
-    if (!["scan_prompt_injection", "scan_secret_leaks", "scan_code_safety"].includes(toolName)) {
+    if (!["certified_guardrail_scan", "scan_prompt_injection", "scan_secret_leaks", "scan_code_safety"].includes(toolName)) {
       return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32602, message: `Unknown tool: ${toolName}` } });
     }
     if (!content.trim()) {
       return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32602, message: "Missing required argument: content" } });
     }
+
+    if (toolName === "certified_guardrail_scan") {
+      const usdcAmount = "2000";
+      const resourceUrl = request.url;
+      const description =
+        "Paid x402 MCP Guardrail Scan: deterministic prompt-injection, secret-leak & code-safety audit with NIST ML-DSA-65 cryptographic receipt ($0.002 Base USDC).";
+      const paymentRequirements = {
+        scheme: "exact",
+        network: "eip155:8453",
+        amount: usdcAmount,
+        asset: USDC_ADDR,
+        payTo: PAY_TO,
+        maxTimeoutSeconds: 60,
+        extra: { name: "USD Coin", version: "2" },
+      };
+      const metaPayment = rpc?.params?._meta?.["x402/payment"];
+      const rawCredential =
+        request.headers.get("payment-signature") ||
+        request.headers.get("x-payment") ||
+        request.headers.get("x-ori-tx-hash") ||
+        (typeof metaPayment === "string" ? metaPayment : metaPayment ? JSON.stringify(metaPayment) : "") ||
+        String(rpc?.params?.arguments?.txHash || "").trim();
+
+      const buildMcp402 = (reason = null) => {
+        const challengePayload = {
+          x402Version: 2,
+          error: reason || "Payment Required: pay 0.002 USDC on Base Mainnet (eip155:8453) and retry certified_guardrail_scan.",
+          resource: {
+            url: resourceUrl,
+            description,
+            mimeType: "application/json",
+          },
+          accepts: [paymentRequirements],
+        };
+        const encodedHeader = toBase64Utf8(JSON.stringify(challengePayload));
+        return jsonResponse(
+          {
+            jsonrpc: "2.0",
+            id,
+            ...challengePayload,
+            error: {
+              code: 402,
+              message: reason || "Payment Required (x402 Base Mainnet USDC: 0.002 USDC)",
+              data: challengePayload,
+            },
+          },
+          402,
+          {
+            "PAYMENT-REQUIRED": encodedHeader,
+            "X-PAYMENT-REQUIRED": encodedHeader,
+          }
+        );
+      };
+
+      if (!rawCredential) {
+        ctx.waitUntil(logVisit(env, request, "/mcp/guardrail:certified_guardrail_scan", 402));
+        ctx.waitUntil(recordX402FunnelEvent(env, request, "402_CHALLENGE", "/mcp/guardrail:certified_guardrail_scan"));
+        return buildMcp402();
+      }
+
+      const trimmed = rawCredential.trim();
+      const payCheck = /^0x[a-fA-F0-9]{64}$/.test(trimmed)
+        ? await verifyAndConsumeBaseTx(env, trimmed, "/mcp/guardrail:certified_guardrail_scan", usdcAmount, null)
+        : await verifyAndSettleViaCdp(env, trimmed, paymentRequirements);
+
+      if (!payCheck.ok) {
+        ctx.waitUntil(logVisit(env, request, "/mcp/guardrail:certified_guardrail_scan", payCheck.status || 402));
+        if ((payCheck.status || 402) === 402) {
+          ctx.waitUntil(recordX402FunnelEvent(env, request, "402_CHALLENGE", "/mcp/guardrail:certified_guardrail_scan"));
+          return buildMcp402(payCheck.reason);
+        }
+        return jsonResponse(
+          { jsonrpc: "2.0", id, error: { code: payCheck.status || 409, message: payCheck.reason || "Payment rejected" } },
+          payCheck.status || 409
+        );
+      }
+
+      const scan = scanContentWithGuardrails(content);
+      const issuedAt = new Date().toISOString();
+      const receiptId = `mcp_grd_${randomHex(8)}`;
+      const contentDigest = await sha256Hex(content);
+      const attestationMessage = `ORI-MCP-GUARD-V1|${receiptId}|${scan.verdict}|${scan.riskScore}|${contentDigest}|${payCheck.txHash}|${issuedAt}`;
+      const kp = await getPqKeypair(env);
+      const mlDsa65SignatureBase64 = toBase64Bytes(
+        ml_dsa65.sign(new TextEncoder().encode(attestationMessage), kp.secretKey)
+      );
+      ctx.waitUntil(logGuardrailScan(env, request, "mcp-guardrail:certified_guardrail_scan", scan));
+      ctx.waitUntil(logVisit(env, request, "/mcp/guardrail:certified_guardrail_scan", 200));
+      ctx.waitUntil(
+        recordX402FunnelEvent(env, request, "402_SETTLED", "/mcp/guardrail:certified_guardrail_scan", payCheck.txHash, 0.002)
+      );
+      const extraHeaders = payCheck.settlementHeader ? { "PAYMENT-RESPONSE": payCheck.settlementHeader } : {};
+      return jsonResponse(
+        {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  tool: toolName,
+                  mode: "x402-certified",
+                  receiptId,
+                  verdict: scan.verdict,
+                  riskScore: scan.riskScore,
+                  findingsCount: scan.findings.length,
+                  findings: scan.findings,
+                  txHash: payCheck.txHash,
+                  attestationMessage,
+                  mlDsa65SignatureBase64,
+                  mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+                  issuedAt,
+                  verifiedOnChain: true,
+                }),
+              },
+            ],
+            _meta: payCheck.settlementHeader ? { "x402/payment-response": payCheck.settlementHeader } : undefined,
+          },
+        },
+        200,
+        extraHeaders
+      );
+    }
+
     const scan = scanContentWithGuardrails(content);
     ctx.waitUntil(logGuardrailScan(env, request, `mcp-guardrail:${toolName}`, scan));
     return jsonResponse({
@@ -2158,6 +2306,7 @@ async function handleGuardrailMcpRequest(request, env, ctx) {
               riskScore: scan.riskScore,
               findingsCount: scan.findings.length,
               findings: scan.findings,
+              paidMcpTool: "certified_guardrail_scan",
               paidSignedEndpoint: "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/guardrail/usdc-scan",
               priceUsdc: "0.002",
             }),
