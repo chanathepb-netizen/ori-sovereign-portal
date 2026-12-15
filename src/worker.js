@@ -3438,7 +3438,9 @@ export default {
           amountRaw,
           payTo: PAY_TO,
           settlementRouter: "#18 OriAutoBuybackRouter",
-          stripePaymentLink: env?.STRIPE_PAYMENT_LINK || null,
+          stripePaymentLink: env?.STRIPE_PAYMENT_LINK || "https://buy.stripe.com/28E28ka9q5lR3j75FU5os04",
+          stripePromptPayLink: "https://buy.stripe.com/7sY8wIdlC7tZ3j73xM5os05",
+          stripeProMonthlyLink: "https://buy.stripe.com/cNiaEQdlC29F8Dr2tI5os06",
         },
         seal: "ORI-𓆃",
       });

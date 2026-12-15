@@ -80,7 +80,9 @@
         <div style="font-weight:600; margin-bottom:8px;">2. Unlock Full ML-DSA-65 Report / Claim $ORI-SOUL</div>
         <div class="row" style="margin-bottom:8px;">
           <button class="btn btn-green" onclick="payWithBaseWallet()">⚡ Pay USDC with Base Wallet / Passkey</button>
-          <a id="commerce-btn" class="btn btn-primary" href="#" target="_blank" rel="noopener" style="display:none;">💳 Pay with Card / Coinbase Commerce ↗</a>
+          <a id="commerce-btn" class="btn btn-primary" href="https://buy.stripe.com/28E28ka9q5lR3j75FU5os04" target="_blank" rel="noopener">💳 Pay with Card (USD · Stripe) ↗</a>
+          <a id="promptpay-btn" class="btn btn-primary" href="https://buy.stripe.com/7sY8wIdlC7tZ3j73xM5os05" target="_blank" rel="noopener">🇹🇭 Pay with PromptPay (฿35 THB) ↗</a>
+          <a id="pro-sub-btn" class="btn" href="https://buy.stripe.com/cNiaEQdlC29F8Dr2tI5os06" target="_blank" rel="noopener">🚀 ORI Guardian Pro ($9/mo) ↗</a>
           <a id="eip681-link" class="btn" href="#">📱 Open in Mobile Wallet (EIP-681)</a>
           <button class="btn" onclick="copyPayTo(this)">📋 Copy Router Address</button>
         </div>
@@ -242,9 +244,11 @@
       if (c.stripePaymentLink) {
         commBtn.href = c.stripePaymentLink;
         commBtn.style.display = "inline-flex";
-      } else {
-        commBtn.style.display = "none";
       }
+      const ppBtn = document.getElementById("promptpay-btn");
+      if (ppBtn && c.stripePromptPayLink) ppBtn.href = c.stripePromptPayLink;
+      const proBtn = document.getElementById("pro-sub-btn");
+      if (proBtn && c.stripeProMonthlyLink) proBtn.href = c.stripeProMonthlyLink;
       box.innerHTML = `
         <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-bottom:8px;">
           <div><strong>Target:</strong> <code>${p.origin}</code></div>
