@@ -14,6 +14,10 @@ import {
   evaluateL1Validator,
   handleL1ValidatorMcpRequest,
 } from "./l1_validator_shield.js";
+import {
+  runBittensorShield,
+  handleBittensorMcpRequest,
+} from "./bittensor_shield.js";
 import oriSoulProfile from "./ori_soul_profile.json";
 
 const FOUNDER_WALLET = "0x140A34794519C9dD52538345c1A6BC4779dd38C5";
@@ -2584,7 +2588,8 @@ export default {
       pathname === "/mcp/url-gate" ||
       pathname === "/mcp/pq-notary" ||
       pathname === "/mcp/l1-bridge" ||
-      pathname === "/mcp/l1-validator"
+      pathname === "/mcp/l1-validator" ||
+      pathname === "/mcp/bittensor"
     ) {
       const mcpDeps = {
         CORS_HEADERS,
@@ -2605,7 +2610,73 @@ export default {
       if (pathname === "/mcp/url-gate") return handleUrlGateMcpRequest(request, env, ctx, mcpDeps);
       if (pathname === "/mcp/pq-notary") return handlePqNotaryMcpRequest(request, env, ctx, mcpDeps);
       if (pathname === "/mcp/l1-bridge") return handleL1BridgeMcpRequest(request, env, ctx, mcpDeps);
-      return handleL1ValidatorMcpRequest(request, env, ctx, mcpDeps);
+      if (pathname === "/mcp/l1-validator") return handleL1ValidatorMcpRequest(request, env, ctx, mcpDeps);
+      return handleBittensorMcpRequest(request, env, ctx, mcpDeps);
+    }
+
+    if (pathname === "/api/v1/bittensor/preview" && request.method === "POST") {
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (_) {
+        return jsonResponse({ error: "Invalid JSON body" }, 400);
+      }
+      const report = await runBittensorShield(body);
+      if (!report.ok) return jsonResponse({ error: report.error }, 400);
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+      return jsonResponse({
+        ok: true,
+        mode: "free-preview",
+        ...report,
+        paidX402Endpoint: "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/bittensor/certify",
+        mcpEndpoint: "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/bittensor",
+        priceUsdc: "0.005",
+        seal: "ORI-𓆃",
+      });
+    }
+
+    if (pathname === "/api/v1/x402/bittensor/certify") {
+      const auth = await authorizeX402Request(
+        request,
+        env,
+        ctx,
+        pathname,
+        request.url,
+        "Bittensor Validator Anti-Weight-Manipulation & Subtensor EVM Security Shield ($0.005 Base USDC + NIST ML-DSA-65 Receipt)",
+        null,
+        "5000"
+      );
+      if (!auth.ok) return auth.response;
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (_) {}
+      const report = await runBittensorShield(body);
+      if (!report.ok) return jsonResponse({ error: report.error }, 400);
+      const issuedAt = new Date().toISOString();
+      const receiptId = `bt_shield_${randomHex(8)}`;
+      const digest = await sha256Hex(JSON.stringify(report));
+      const attestationMessage = `ORI-BITTENSOR-SHIELD-V1|${receiptId}|${report.overallVerdict}|${report.combinedRiskScore}|${digest}|${auth.txCheck.txHash}|${issuedAt}`;
+      const kp = await getPqKeypair(env);
+      const mlDsa65SignatureBase64 = toBase64Bytes(
+        ml_dsa65.sign(new TextEncoder().encode(attestationMessage), kp.secretKey)
+      );
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+      const extraHeaders = auth.txCheck.settlementHeader ? { "PAYMENT-RESPONSE": auth.txCheck.settlementHeader } : {};
+      return jsonResponse(
+        {
+          ok: true,
+          receiptId,
+          ...report,
+          attestationMessage,
+          mlDsa65SignatureBase64,
+          mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+          issuedAt,
+          verifiedOnChain: true,
+        },
+        200,
+        extraHeaders
+      );
     }
 
     if (pathname === "/api/v1/l1-validator/preview" && request.method === "POST") {

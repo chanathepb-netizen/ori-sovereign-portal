@@ -55,6 +55,11 @@
       "version": "1.0.0"
     },
     {
+      "name": "MCP-BittensorShield",
+      "endpoint": "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/bittensor",
+      "version": "1.0.0"
+    },
+    {
       "name": "Agentverse-ASI1",
       "endpoint": "https://ori-sovereign-portal.chanathep-b.workers.dev/av/chat",
       "version": "uagents-chat-v0.3.0"

@@ -41,7 +41,8 @@
       "urlPhishingGate": "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/url-gate ($0.002 Base USDC)",
       "pqReceiptNotary": "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/pq-notary ($0.005 Base USDC — NIST ML-DSA-65)",
       "l1SafeAuditBridge": "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/l1-bridge ($0.01 Base USDC — Ethereum L1 Safe DELEGATECALL & L2 sub-contracting)",
-      "ethicalL1ValidatorShield": "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/l1-validator ($0.01 Base USDC — zero-slashing Ethical L1 Validator certification)"
+      "ethicalL1ValidatorShield": "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/l1-validator ($0.01 Base USDC — zero-slashing Ethical L1 Validator certification)",
+      "bittensorValidatorShield": "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/bittensor ($0.005 Base USDC — Bittensor anti-weight-manipulation & Subtensor EVM 964 shield)"
     },
     "l1Watchdog24x7": "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/l1-watchdog/status (monitors Ethereum L1 EIP-1967 proxies every 15 min)",
     "dualGuardrail": "Deterministic Layer-1 prompt-injection & secret-leak firewall (<1ms) + NVIDIA NeMo Guard Layer-2 AI safety verification.",

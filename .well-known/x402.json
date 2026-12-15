@@ -17,6 +17,7 @@
     "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/soulpass/certify",
     "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/guardrail/usdc-scan",
     "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/l1-bridge/audit",
-    "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/l1-validator/certify"
+    "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/l1-validator/certify",
+    "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/bittensor/certify"
   ]
 }
