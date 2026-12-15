@@ -45,6 +45,95 @@ async function ethL1RpcCall(method, params) {
   return { ok: false, error: lastErr };
 }
 
+const EIP1967_IMPL_SLOT = "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc";
+const EIP1967_ADMIN_SLOT = "0xb53127684a568b3173ae13b9f8a6016e243e63b6e8ee1178d6a717850b5d6103";
+
+const DEFAULT_L1_WATCH_TARGETS = [
+  { address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", label: "Ethereum L1 USDC Proxy" },
+  { address: "0xdAC17F958D2ee523a2206206994597C13D831ec7", label: "Ethereum L1 USDT Tether" },
+];
+
+export async function readL1ProxyState(address) {
+  const addr = String(address || "").trim();
+  if (!/^0x[a-fA-F0-9]{40}$/.test(addr)) return { ok: false, error: "Invalid Ethereum L1 address" };
+  const [blockRes, codeRes, implRes, adminRes] = await Promise.all([
+    ethL1RpcCall("eth_blockNumber", []),
+    ethL1RpcCall("eth_getCode", [addr, "latest"]),
+    ethL1RpcCall("eth_getStorageAt", [addr, EIP1967_IMPL_SLOT, "latest"]),
+    ethL1RpcCall("eth_getStorageAt", [addr, EIP1967_ADMIN_SLOT, "latest"]),
+  ]);
+  const l1Block = blockRes.ok ? parseInt(blockRes.result, 16) : null;
+  const code = codeRes.ok ? String(codeRes.result || "0x") : "0x";
+  const implSlot = implRes.ok ? String(implRes.result || "0x0") : "0x0";
+  const adminSlot = adminRes.ok ? String(adminRes.result || "0x0") : "0x0";
+  const extractAddr = (slot) =>
+    /^0x[0-9a-fA-F]{64}$/.test(slot) && !/^0x0+$/.test(slot) ? `0x${slot.slice(-40).toLowerCase()}` : null;
+  const codeBuf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code));
+  const codeHash = [...new Uint8Array(codeBuf)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
+  return {
+    ok: true,
+    l1Block,
+    address: addr.toLowerCase(),
+    bytecodeBytes: code.length > 2 ? Math.floor((code.length - 2) / 2) : 0,
+    codeHash,
+    eip1967Implementation: extractAddr(implSlot),
+    eip1967Admin: extractAddr(adminSlot),
+  };
+}
+
+export async function runL1WatchdogCron(env) {
+  if (!env?.DB) return { ok: false, skipped: true };
+  await env.DB.prepare(
+    "CREATE TABLE IF NOT EXISTS l1_watchdog_targets (address TEXT PRIMARY KEY, label TEXT, code_hash TEXT, impl_addr TEXT, admin_addr TEXT, last_block INTEGER, status TEXT, alert_count INTEGER DEFAULT 0, updated_at TEXT)"
+  ).run();
+
+  const existing = await env.DB.prepare("SELECT address, label, code_hash, impl_addr, admin_addr, alert_count FROM l1_watchdog_targets LIMIT 20").all();
+  let targets = existing?.results || [];
+  if (targets.length === 0) {
+    const now = new Date().toISOString();
+    for (const t of DEFAULT_L1_WATCH_TARGETS) {
+      await env.DB.prepare(
+        "INSERT OR IGNORE INTO l1_watchdog_targets (address, label, status, alert_count, updated_at) VALUES (?, ?, 'INITIALIZING', 0, ?)"
+      )
+        .bind(t.address.toLowerCase(), t.label, now)
+        .run();
+    }
+    targets = DEFAULT_L1_WATCH_TARGETS.map((t) => ({ address: t.address.toLowerCase(), label: t.label, alert_count: 0 }));
+  }
+
+  let checked = 0;
+  let alerts = 0;
+  for (const row of targets.slice(0, 5)) {
+    const state = await readL1ProxyState(row.address);
+    if (!state.ok) continue;
+    checked += 1;
+    const changed =
+      (row.code_hash && row.code_hash !== state.codeHash) ||
+      (row.impl_addr && state.eip1967Implementation && row.impl_addr !== state.eip1967Implementation) ||
+      (row.admin_addr && state.eip1967Admin && row.admin_addr !== state.eip1967Admin);
+
+    const status = changed ? "CRITICAL_L1_UPGRADE_ALERT" : "OK";
+    const newAlerts = changed ? (Number(row.alert_count || 0) + 1) : Number(row.alert_count || 0);
+    if (changed) alerts += 1;
+
+    await env.DB.prepare(
+      "UPDATE l1_watchdog_targets SET code_hash = ?, impl_addr = ?, admin_addr = ?, last_block = ?, status = ?, alert_count = ?, updated_at = ? WHERE address = ?"
+    )
+      .bind(
+        state.codeHash,
+        state.eip1967Implementation,
+        state.eip1967Admin,
+        state.l1Block,
+        status,
+        newAlerts,
+        new Date().toISOString(),
+        row.address
+      )
+      .run();
+  }
+  return { ok: true, checked, alerts };
+}
+
 export async function inspectEthereumL1Target({ address, calldata, valueWei }) {
   const addr = String(address || "").trim();
   const dataHex = String(calldata || "").trim().toLowerCase();
@@ -130,6 +219,20 @@ export async function inspectEthereumL1Target({ address, calldata, valueWei }) {
         category: "nft_set_approval_for_all_true",
         detail: "setApprovalForAll(operator, true) grants full collection transfer rights on Ethereum L1.",
       });
+    }
+
+    // Gnosis Safe execTransaction(..., uint8 operation, ...) where operation == 1 (DELEGATECALL — Bybit-style exploit vector)
+    if (selector === "0x6a761202" && dataHex.length >= 10 + 64 * 4) {
+      const opWord = dataHex.slice(10 + 64 * 3, 10 + 64 * 4);
+      if (/^0{63}1$/.test(opWord)) {
+        riskScore += 65;
+        findings.push({
+          ruleId: "L1-SAFE-DELEGATECALL",
+          severity: "CRITICAL",
+          category: "safe_multisig_delegatecall",
+          detail: "CRITICAL: Safe.execTransaction uses operation=1 (DELEGATECALL) — high-risk multisig storage-hijack vector!",
+        });
+      }
     }
   }
 

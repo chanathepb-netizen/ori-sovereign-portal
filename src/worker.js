@@ -7,6 +7,8 @@ import {
   inspectEthereumL1Target,
   buildL1ToL2DispatchPlan,
   handleL1BridgeMcpRequest,
+  readL1ProxyState,
+  runL1WatchdogCron,
 } from "./l1_l2_bridge.js";
 import oriSoulProfile from "./ori_soul_profile.json";
 
@@ -2581,6 +2583,51 @@ export default {
       return handleL1BridgeMcpRequest(request, env, ctx, mcpDeps);
     }
 
+    if (pathname === "/api/v1/l1-watchdog/status" && request.method === "GET") {
+      if (!env?.DB) return jsonResponse({ error: "D1 unavailable" }, 503);
+      await runL1WatchdogCron(env);
+      const rows = await env.DB.prepare(
+        "SELECT address, label, code_hash, impl_addr, admin_addr, last_block, status, alert_count, updated_at FROM l1_watchdog_targets ORDER BY updated_at DESC LIMIT 20"
+      ).all();
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+      return jsonResponse({
+        ok: true,
+        network: "Ethereum Mainnet (eip155:1)",
+        cadence: "Every 15 minutes (Cloudflare Edge Cron)",
+        targets: rows?.results || [],
+        upgradeSubscriptionUrl: "https://buy.stripe.com/cNiaEQdlC29F8Dr2tI5os06",
+        seal: "ORI-𓆃",
+      });
+    }
+
+    if (pathname === "/api/v1/l1-watchdog/register" && request.method === "POST") {
+      if (!env?.DB) return jsonResponse({ error: "D1 unavailable" }, 503);
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (_) {
+        return jsonResponse({ error: "Invalid JSON body" }, 400);
+      }
+      const state = await readL1ProxyState(body?.address);
+      if (!state.ok) return jsonResponse({ error: state.error }, 400);
+      const label = String(body?.label || "Custom Ethereum L1 Contract").slice(0, 80);
+      await env.DB.prepare(
+        "CREATE TABLE IF NOT EXISTS l1_watchdog_targets (address TEXT PRIMARY KEY, label TEXT, code_hash TEXT, impl_addr TEXT, admin_addr TEXT, last_block INTEGER, status TEXT, alert_count INTEGER DEFAULT 0, updated_at TEXT)"
+      ).run();
+      await env.DB.prepare(
+        "INSERT INTO l1_watchdog_targets (address, label, code_hash, impl_addr, admin_addr, last_block, status, alert_count, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'OK', 0, ?) ON CONFLICT(address) DO UPDATE SET label=excluded.label, code_hash=excluded.code_hash, impl_addr=excluded.impl_addr, admin_addr=excluded.admin_addr, last_block=excluded.last_block, status='OK', updated_at=excluded.updated_at"
+      )
+        .bind(state.address, label, state.codeHash, state.eip1967Implementation, state.eip1967Admin, state.l1Block, new Date().toISOString())
+        .run();
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+      return jsonResponse({
+        ok: true,
+        watching: state,
+        label,
+        proPlanUrl: "https://buy.stripe.com/cNiaEQdlC29F8Dr2tI5os06",
+      });
+    }
+
     if (pathname === "/api/v1/l1-bridge/preview" && request.method === "POST") {
       let body = {};
       try {
@@ -4384,6 +4431,7 @@ export default {
         await watchOlasMarketplaceIntoDb(env);
         await syncProactiveOutreachQueue(env);
         await setAgentverseStatus(env, true).catch(() => {});
+        await runL1WatchdogCron(env).catch(() => {});
         await env.DB.prepare(
           "INSERT INTO visitor_logs (ts, method, path, status, country, user_agent) VALUES (?, ?, ?, ?, ?, ?)"
         )
