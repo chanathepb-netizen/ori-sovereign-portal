@@ -73,6 +73,11 @@
       "name": "OlasMech",
       "endpoint": "https://basescan.org/address/0x2CeeD8A498e710c649Da245d6E92ef9c0DB2b8aA",
       "version": "service-789"
+    },
+    {
+      "name": "L1-Operator-Sidecar-GHCR",
+      "endpoint": "ghcr.io/chanathepb-netizen/ori-l1-sidecar:latest",
+      "version": "1.1.0"
     }
   ],
   "provider": {

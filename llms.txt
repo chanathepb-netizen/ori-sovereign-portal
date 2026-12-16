@@ -14,6 +14,8 @@
 - Paid x402 MCP — Bittensor Validator Anti-Weight-Manipulation & Subtensor EVM 964 Shield ($0.005 USDC): https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/bittensor
 - Paid x402 MCP — Multi-Chain Validator Shield (EigenLayer AVS, Obol/SSV, Akash/Cosmos Gov, Solana — $0.01 USDC): https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/multichain-validator
 - 24/7 Ethereum L1 EIP-1967 Proxy Watchdog: https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/l1-watchdog/status
+- Universal L1 Operator Sidecar (Public GHCR Multi-Arch Docker Image — AVS Operators, CoW/UniswapX Solvers, Ritual Infernet `/service_output`, Safe MultiSend & L1 `eth_call` Dry-Run): `docker pull ghcr.io/chanathepb-netizen/ori-l1-sidecar:latest`
+- L1 Operator Integration Guide (Docker Compose + Helm Chart + Solver Middleware + Ritual Infernet Config): https://github.com/chanathepb-netizen/ori-sovereign-portal/blob/main/L1_OPERATOR_INTEGRATION.md
 - Fetch.ai / ASI:One Agent (`@origuardian`): `agent1qdsdeml223sjhhxwvynl90zcm0s6f4vsx7q9cdpkxn5lnssvhc96jrs34p2`
 - Web Checkout (Base USDC QR / Stripe USD / Thai PromptPay THB / Pro $9/mo): https://ori-sovereign-portal.chanathep-b.workers.dev/audit
 - A2A Agent Card: https://ori-sovereign-portal.chanathep-b.workers.dev/.well-known/agent.json
