@@ -24,8 +24,10 @@ services:
       - SIGNER_MODE=${SIGNER_MODE:-readonly}
       - OPERATOR_WALLET=${OPERATOR_WALLET:-0xfa73bbc991238dcfbb4796e4f170a97e32625dfd}
       # Optional: forward pre-flight verdicts to your KMS relayer / Safe module / Solver bot
+      - ORI_API_KEY=${ORI_API_KEY:-}
       - SETTLEMENT_WEBHOOK_URL=${SETTLEMENT_WEBHOOK_URL:-}
       - WEBHOOK_SECRET=${WEBHOOK_SECRET:-}
+      - ORI_CACHE_TTL_MS=${ORI_CACHE_TTL_MS:-60000}
       - ORI_TIMEOUT_MS=${ORI_TIMEOUT_MS:-12000}
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8402/healthz"]

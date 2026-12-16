@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * ORI Universal L1 Operator Sidecar (v1.0.0)
+ * ORI Universal L1 Operator Sidecar (v1.1.0)
  *
  * Zero-dependency HTTP / JSON-RPC 2.0 / Webhook / Ritual Infernet sidecar
  * designed to run alongside:
@@ -9,15 +9,17 @@
  *   3. DeAI & Compute Aggregators (Ritual Infernet, Bittensor, Olas)
  *   4. DeFi Treasury & Risk Automation (Safe / Gnosis Safe, Yearn, Morpho, Pendle)
  *
- * Security model:
- *   - Default SIGNER_MODE=readonly (never requires a hot L1 private key).
- *   - Supports external KMS / Safe relayer webhooks via SETTLEMENT_WEBHOOK_URL.
- *   - Bridges to ORI Sovereign Edge (Cloudflare Workers + Base L2 x402).
+ * v1.1.0 upgrades:
+ *   - Recursive Gnosis Safe MultiSend (0x8d80ff0a) packed-transaction decoder
+ *   - Permit2, EIP-1967 upgradeTo/upgradeToAndCall, setFallbackHandler, transferOwnership detectors
+ *   - Optional live L1 eth_call dry-run simulation via L1_RPC_URL
+ *   - 60s In-Memory TTL cache + ORI_API_KEY forwarding for Stripe Pro/Enterprise subscribers
  */
 
 import http from "node:http";
 import crypto from "node:crypto";
 
+const VERSION = "1.1.0";
 const PORT = Number(process.env.ORI_SIDECAR_PORT || process.env.PORT || 8402);
 const HOST = process.env.ORI_SIDECAR_HOST || "0.0.0.0";
 const ORI_EDGE_URL = (process.env.ORI_EDGE_URL || "https://ori-sovereign-portal.chanathep-b.workers.dev").replace(/\/+$/, "");
@@ -25,9 +27,12 @@ const L1_RPC_URL = process.env.L1_RPC_URL || "https://ethereum-rpc.publicnode.co
 const BASE_RPC_URL = process.env.BASE_RPC_URL || "https://mainnet.base.org";
 const SIGNER_MODE = process.env.SIGNER_MODE || "readonly"; // readonly | external-kms | session-key
 const OPERATOR_WALLET = process.env.OPERATOR_WALLET || "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd";
+const ORI_API_KEY = process.env.ORI_API_KEY || "";
 const SETTLEMENT_WEBHOOK_URL = process.env.SETTLEMENT_WEBHOOK_URL || "";
 const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET || "";
 const REQUEST_TIMEOUT_MS = Number(process.env.ORI_TIMEOUT_MS || 12000);
+const CACHE_TTL_MS = Number(process.env.ORI_CACHE_TTL_MS || 60000);
+const MAX_CACHE_ENTRIES = 500;
 
 const metrics = {
   startedAt: Date.now(),
@@ -37,8 +42,32 @@ const metrics = {
   webhookCallsTotal: 0,
   blockedTotal: 0,
   safeTotal: 0,
+  cacheHitsTotal: 0,
+  simulationsTotal: 0,
+  multisendDecodedTotal: 0,
   errorsTotal: 0,
 };
+
+const responseCache = new Map();
+
+function getCached(key) {
+  const entry = responseCache.get(key);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    responseCache.delete(key);
+    return null;
+  }
+  metrics.cacheHitsTotal += 1;
+  return entry.value;
+}
+
+function setCached(key, value) {
+  if (responseCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = responseCache.keys().next().value;
+    if (oldestKey) responseCache.delete(oldestKey);
+  }
+  responseCache.set(key, { value, expiresAt: Date.now() + CACHE_TTL_MS });
+}
 
 function readJsonBody(req, maxBytes = 512 * 1024) {
   return new Promise((resolve, reject) => {
@@ -69,7 +98,7 @@ function sendJson(res, status, payload, extraHeaders = {}) {
   const body = JSON.stringify(payload);
   res.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
-    "x-ori-sidecar": "1.0.0",
+    "x-ori-sidecar": VERSION,
     "x-ori-signer-mode": SIGNER_MODE,
     ...extraHeaders,
   });
@@ -80,12 +109,14 @@ async function fetchEdge(path, method = "POST", body = null) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
+    const headers = {
+      "content-type": "application/json",
+      "user-agent": `ori-l1-sidecar/${VERSION}`,
+    };
+    if (ORI_API_KEY) headers["x-ori-api-key"] = ORI_API_KEY;
     const res = await fetch(`${ORI_EDGE_URL}${path}`, {
       method,
-      headers: {
-        "content-type": "application/json",
-        "user-agent": "ori-l1-sidecar/1.0.0",
-      },
+      headers,
       body: body ? JSON.stringify(body) : undefined,
       signal: controller.signal,
     });
@@ -97,6 +128,156 @@ async function fetchEdge(path, method = "POST", body = null) {
       json = { raw: text };
     }
     return { status: res.status, headers: Object.fromEntries(res.headers.entries()), data: json };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Decode Gnosis Safe MultiSend (0x8d80ff0a) ABI-encoded `bytes transactions` payload.
+ * Packed format per sub-tx:
+ *   operation (1 byte) | to (20 bytes) | value (32 bytes) | dataLength (32 bytes) | data (dataLength bytes)
+ */
+function decodeSafeMultiSend(calldataHex) {
+  const clean = String(calldataHex || "").toLowerCase().replace(/^0x/, "");
+  if (!clean.startsWith("8d80ff0a") || clean.length < 8 + 128) return [];
+  try {
+    const args = clean.slice(8);
+    const offsetBytes = parseInt(args.slice(0, 64), 16);
+    const lenHexStart = offsetBytes * 2;
+    const byteLen = parseInt(args.slice(lenHexStart, lenHexStart + 64), 16);
+    const packedHex = args.slice(lenHexStart + 64, lenHexStart + 64 + byteLen * 2);
+    const buf = Buffer.from(packedHex, "hex");
+    const txs = [];
+    let pos = 0;
+    while (pos + 85 <= buf.length && txs.length < 32) {
+      const operation = buf.readUInt8(pos);
+      pos += 1;
+      const to = "0x" + buf.subarray(pos, pos + 20).toString("hex");
+      pos += 20;
+      const valueHex = "0x" + buf.subarray(pos, pos + 32).toString("hex");
+      pos += 32;
+      const dataLen = Number(BigInt("0x" + buf.subarray(pos, pos + 32).toString("hex")));
+      pos += 32;
+      if (dataLen < 0 || pos + dataLen > buf.length) break;
+      const data = "0x" + buf.subarray(pos, pos + dataLen).toString("hex");
+      pos += dataLen;
+      txs.push({ operation, to, valueHex, data });
+    }
+    if (txs.length > 0) metrics.multisendDecodedTotal += 1;
+    return txs;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Inspect single or nested calldata for institutional L1 attack vectors.
+ */
+function inspectCalldataFlags(calldata, operation = 0, prefix = "") {
+  const flags = [];
+  const lower = String(calldata || "").toLowerCase();
+  const tag = prefix ? `[${prefix}] ` : "";
+
+  if (Number(operation) === 1) {
+    flags.push({
+      code: "SAFE_DELEGATECALL_DETECTED",
+      severity: "HIGH",
+      detail: `${tag}Operation=1 (DELEGATECALL) can overwrite Safe/Treasury storage slots.`,
+    });
+  }
+  if (lower.startsWith("0x095ea7b3") && lower.includes("ffffffffffffffffffffffffffffffff")) {
+    flags.push({
+      code: "UNLIMITED_ERC20_APPROVAL",
+      severity: "MEDIUM",
+      detail: `${tag}Unlimited ERC-20 approve(uint256.max) detected in calldata.`,
+    });
+  }
+  if (lower.startsWith("0xa22cb465") && lower.endsWith("1")) {
+    flags.push({
+      code: "SET_APPROVAL_FOR_ALL_TRUE",
+      severity: "HIGH",
+      detail: `${tag}setApprovalForAll(operator, true) grants full NFT/ERC-1155 transfer rights.`,
+    });
+  }
+  if (lower.startsWith("0xf08a0323")) {
+    flags.push({
+      code: "SAFE_FALLBACK_HANDLER_CHANGE",
+      severity: "HIGH",
+      detail: `${tag}setFallbackHandler(address) alters Safe fallback execution surface (common takeover vector).`,
+    });
+  }
+  if (lower.startsWith("0x3659cfe6") || lower.startsWith("0x4f1ef286")) {
+    flags.push({
+      code: "PROXY_UPGRADE_CALL",
+      severity: "HIGH",
+      detail: `${tag}EIP-1967 upgradeTo / upgradeToAndCall detected — verify timelock & audited implementation.`,
+    });
+  }
+  if (lower.startsWith("0xf2fde38b")) {
+    flags.push({
+      code: "OWNERSHIP_TRANSFER_CALL",
+      severity: "HIGH",
+      detail: `${tag}transferOwnership(address) detected — verify destination multisig.`,
+    });
+  }
+  if (lower.startsWith("0x30f28b7a") || lower.startsWith("0x2b67b570") || lower.startsWith("0x927da105")) {
+    flags.push({
+      code: "PERMIT2_SIGNATURE_TRANSFER",
+      severity: "MEDIUM",
+      detail: `${tag}Permit2 batch/signature transfer detected — verify spender & deadline bounds.`,
+    });
+  }
+
+  // Recursive Safe MultiSend inspection
+  if (lower.startsWith("0x8d80ff0a")) {
+    const nested = decodeSafeMultiSend(lower);
+    nested.forEach((tx, idx) => {
+      const subFlags = inspectCalldataFlags(tx.data, tx.operation, `MultiSend#${idx}:${tx.to}`);
+      flags.push(...subFlags);
+    });
+  }
+  return flags;
+}
+
+/**
+ * Optional L1 RPC eth_call dry-run simulation to detect reverts before signing.
+ */
+async function simulateL1EthCall({ from, to, data, value }) {
+  if (!to || !/^0x[0-9a-fA-F]{40}$/.test(to)) {
+    return { executed: false, reason: "missing_or_invalid_target" };
+  }
+  metrics.simulationsTotal += 1;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.min(REQUEST_TIMEOUT_MS, 8000));
+  try {
+    const txObj = { to };
+    if (from && /^0x[0-9a-fA-F]{40}$/.test(from)) txObj.from = from;
+    if (data && data.startsWith("0x")) txObj.data = data;
+    if (value) txObj.value = value;
+
+    const res = await fetch(L1_RPC_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_call", params: [txObj, "latest"] }),
+      signal: controller.signal,
+    });
+    const json = await res.json();
+    if (json.error) {
+      return {
+        executed: true,
+        reverted: true,
+        errorCode: json.error.code,
+        errorMessage: json.error.message,
+      };
+    }
+    return {
+      executed: true,
+      reverted: false,
+      returnDataPrefix: String(json.result || "0x").slice(0, 66),
+    };
+  } catch (err) {
+    return { executed: false, error: err.message };
   } finally {
     clearTimeout(timer);
   }
@@ -125,69 +306,71 @@ async function dispatchSettlementWebhook(eventType, payload) {
   }
 }
 
-/**
- * Core pre-flight evaluator combining local fast-path rules + ORI Edge verification.
- * Ideal for Intent Solvers (CoW/UniswapX/Across), Safe Guards, and AVS Operators.
- */
 async function evaluatePreFlight(params = {}) {
   const target = params.target || params.to || params.contractAddress || "";
   const calldata = String(params.calldata || params.data || "");
-  const operation = Number(params.operation ?? 0); // Safe: 0=CALL, 1=DELEGATECALL
+  const operation = Number(params.operation ?? 0);
   const chain = String(params.chain || params.network || "ethereum").toLowerCase();
+  const shouldSimulate = Boolean(params.simulate) && chain === "ethereum";
 
-  // Fast-path deterministic L1 hazard checks (<1ms local edge)
-  const localFlags = [];
-  if (operation === 1) {
-    localFlags.push({
-      code: "SAFE_DELEGATECALL_DETECTED",
-      severity: "HIGH",
-      detail: "Operation=1 (DELEGATECALL) can overwrite Safe/Treasury storage slots.",
-    });
-  }
-  const lowerData = calldata.toLowerCase();
-  if (lowerData.startsWith("0x095ea7b3") && lowerData.includes("ffffffffffffffffffffffffffffffff")) {
-    localFlags.push({
-      code: "UNLIMITED_ERC20_APPROVAL",
-      severity: "MEDIUM",
-      detail: "Unlimited ERC-20 approve(uint256.max) detected in calldata.",
-    });
-  }
-  if (lowerData.startsWith("0xa22cb465") && lowerData.endsWith("1")) {
-    localFlags.push({
-      code: "SET_APPROVAL_FOR_ALL_TRUE",
-      severity: "HIGH",
-      detail: "setApprovalForAll(operator, true) grants full NFT/ERC-1155 transfer rights.",
-    });
+  const cacheKey = crypto
+    .createHash("sha256")
+    .update(JSON.stringify({ chain, target, calldata, operation, shouldSimulate, extra: params.proposal_id || params.operator || "" }))
+    .digest("hex");
+
+  if (params.noCache !== true) {
+    const cached = getCached(cacheKey);
+    if (cached) return { ...cached, cache: "HIT" };
   }
 
-  // Query ORI Edge for live L1 / multi-chain intelligence
+  const localFlags = inspectCalldataFlags(calldata, operation);
+
+  let simulation = null;
+  if (shouldSimulate) {
+    simulation = await simulateL1EthCall({ from: params.from, to: target, data: calldata, value: params.value });
+    if (simulation.reverted) {
+      localFlags.push({
+        code: "L1_ETH_CALL_REVERTED",
+        severity: "MEDIUM",
+        detail: `L1 eth_call dry-run reverted: ${simulation.errorMessage || "execution reverted"}`,
+      });
+    }
+  }
+
   let edgeResult = null;
   if (["eigenlayer", "obol_ssv", "akash", "cosmos", "solana"].includes(chain)) {
-    const r = await fetchEdge("/api/v1/multichain-validator/preview", "POST", {
-      network: chain,
-      ...params,
-    });
+    const r = await fetchEdge("/api/v1/multichain-validator/preview", "POST", { network: chain, ...params });
     edgeResult = r.data;
   } else {
     const r = await fetchEdge("/api/v1/l1-watchdog/status", "GET");
     edgeResult = r.data;
   }
 
-  const blocked = localFlags.some((f) => f.severity === "HIGH") || edgeResult?.verdict === "BLOCK" || edgeResult?.verdict === "CRITICAL";
+  const blocked =
+    localFlags.some((f) => f.severity === "HIGH") ||
+    edgeResult?.verdict === "BLOCK" ||
+    edgeResult?.verdict === "CRITICAL";
+
   if (blocked) metrics.blockedTotal += 1;
   else metrics.safeTotal += 1;
 
   const result = {
     ok: true,
+    version: VERSION,
+    cache: "MISS",
     verdict: blocked ? "BLOCK" : localFlags.length > 0 ? "WARN" : "ALLOW",
     chain,
     target: target || null,
     signerMode: SIGNER_MODE,
+    authMode: ORI_API_KEY ? "api-key-pro" : "free-preview-x402-ready",
     localFlags,
+    simulation,
     edgeIntelligence: edgeResult,
     x402CertifyEndpoint: `${ORI_EDGE_URL}/api/v1/x402/multichain-validator/certify`,
     checkedAt: new Date().toISOString(),
   };
+
+  setCached(cacheKey, result);
 
   if (params.dispatchWebhook !== false && SETTLEMENT_WEBHOOK_URL) {
     result.webhook = await dispatchSettlementWebhook("ori.preflight.verdict", result);
@@ -212,7 +395,7 @@ async function handleJsonRpc(body) {
         id,
         result: {
           status: "ok",
-          version: "1.0.0",
+          version: VERSION,
           signerMode: SIGNER_MODE,
           oriEdge: ORI_EDGE_URL,
           l1Rpc: L1_RPC_URL,
@@ -246,7 +429,19 @@ async function handleJsonRpc(body) {
         jsonrpc: "2.0",
         id,
         result: {
+          version: VERSION,
           methods: ["ori_health", "ori_preFlightCheck", "ori_auditCalldata", "ori_scoreValidator", "ori_getCapabilities"],
+          detectors: [
+            "SAFE_DELEGATECALL_DETECTED",
+            "SAFE_MULTISEND_RECURSIVE_DECODER",
+            "SAFE_FALLBACK_HANDLER_CHANGE",
+            "PROXY_UPGRADE_CALL",
+            "OWNERSHIP_TRANSFER_CALL",
+            "PERMIT2_SIGNATURE_TRANSFER",
+            "UNLIMITED_ERC20_APPROVAL",
+            "SET_APPROVAL_FOR_ALL_TRUE",
+            "L1_ETH_CALL_DRY_RUN",
+          ],
           adapters: {
             jsonRpc: "POST /rpc",
             ritualInfernet: "POST /service_output",
@@ -263,11 +458,6 @@ async function handleJsonRpc(body) {
   }
 }
 
-/**
- * Ritual Infernet Container Adapter: POST /service_output
- * Accepts standard Infernet job payloads and returns deterministic JSON output
- * ready for on-chain callback settlement by an Infernet node.
- */
 async function handleInfernetServiceOutput(body) {
   metrics.infernetCallsTotal += 1;
   const inputPayload = body?.data && typeof body.data === "object" ? body.data : body || {};
@@ -312,6 +502,15 @@ function renderPrometheusMetrics() {
     "# HELP ori_sidecar_webhook_calls_total Total Intent/Safe webhook calls",
     "# TYPE ori_sidecar_webhook_calls_total counter",
     `ori_sidecar_webhook_calls_total ${metrics.webhookCallsTotal}`,
+    "# HELP ori_sidecar_cache_hits_total Total in-memory TTL cache hits",
+    "# TYPE ori_sidecar_cache_hits_total counter",
+    `ori_sidecar_cache_hits_total ${metrics.cacheHitsTotal}`,
+    "# HELP ori_sidecar_simulations_total Total L1 eth_call dry-run simulations",
+    "# TYPE ori_sidecar_simulations_total counter",
+    `ori_sidecar_simulations_total ${metrics.simulationsTotal}`,
+    "# HELP ori_sidecar_multisend_decoded_total Total Safe MultiSend payloads decoded",
+    "# TYPE ori_sidecar_multisend_decoded_total counter",
+    `ori_sidecar_multisend_decoded_total ${metrics.multisendDecodedTotal}`,
     "# HELP ori_sidecar_verdicts_total Verdicts split by outcome",
     "# TYPE ori_sidecar_verdicts_total counter",
     `ori_sidecar_verdicts_total{outcome="allow"} ${metrics.safeTotal}`,
@@ -332,9 +531,10 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         ok: true,
         service: "ori-l1-operator-sidecar",
-        version: "1.0.0",
+        version: VERSION,
         signerMode: SIGNER_MODE,
         oriEdge: ORI_EDGE_URL,
+        cacheEntries: responseCache.size,
         uptimeSec: Math.floor((Date.now() - metrics.startedAt) / 1000),
       });
     }
@@ -385,6 +585,7 @@ server.listen(PORT, HOST, () => {
   console.log(
     JSON.stringify({
       event: "ori_l1_sidecar_started",
+      version: VERSION,
       host: HOST,
       port: PORT,
       signerMode: SIGNER_MODE,

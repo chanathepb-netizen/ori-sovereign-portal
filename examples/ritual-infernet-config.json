@@ -1,0 +1,23 @@
+{
+  "description": "Drop-in Ritual Infernet Node container entry for ORI Universal L1 Operator Sidecar",
+  "containers": [
+    {
+      "id": "ori-l1-guardian",
+      "image": "ghcr.io/chanathepb-netizen/ori-l1-sidecar:latest",
+      "external": true,
+      "port": "8402",
+      "allowed_ips": [],
+      "allowed_addresses": [],
+      "allowed_delegate_addresses": [],
+      "command": "",
+      "env": {
+        "SIGNER_MODE": "readonly",
+        "ORI_EDGE_URL": "https://ori-sovereign-portal.chanathep-b.workers.dev",
+        "L1_RPC_URL": "https://ethereum-rpc.publicnode.com"
+      },
+      "volumes": [],
+      "accepted_payments": {},
+      "generates_proofs": false
+    }
+  ]
+}
