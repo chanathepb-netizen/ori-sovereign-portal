@@ -2994,6 +2994,15 @@ export default {
       if (!env?.DB) {
         return jsonResponse({ error: "D1 database not bound" }, 503);
       }
+      if (env?.ORI_CACHE && url.searchParams.get("fresh") !== "1") {
+        const cached = await env.ORI_CACHE.get("telemetry_summary_v1");
+        if (cached) {
+          return new Response(cached, {
+            status: 200,
+            headers: { ...CORS_HEADERS, "Content-Type": "application/json; charset=utf-8", "X-ORI-Cache": "HIT" },
+          });
+        }
+      }
       await ensureDb(env.DB);
       const totalHits = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM visitor_logs").first();
       const paidReceipts = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM used_x402_payments").first();
@@ -3007,7 +3016,7 @@ export default {
       const byCountry = await env.DB.prepare(
         "SELECT country, COUNT(*) AS hits FROM visitor_logs GROUP BY country ORDER BY hits DESC LIMIT 10"
       ).all();
-      return jsonResponse({
+      const payload = JSON.stringify({
         service: "ORI Deer Garden Edge Telemetry (D1)",
         totalLoggedRequests: totalHits?.cnt || 0,
         verifiedPaidReceipts: paidReceipts?.cnt || 0,
@@ -3016,6 +3025,13 @@ export default {
         topPaths: byPath?.results || [],
         topCountries: byCountry?.results || [],
         seal: "ORI-𓆃",
+      });
+      if (env?.ORI_CACHE) {
+        ctx.waitUntil(env.ORI_CACHE.put("telemetry_summary_v1", payload, { expirationTtl: 60 }));
+      }
+      return new Response(payload, {
+        status: 200,
+        headers: { ...CORS_HEADERS, "Content-Type": "application/json; charset=utf-8", "X-ORI-Cache": "MISS" },
       });
     }
 
@@ -3639,9 +3655,19 @@ export default {
       if (!env?.DB) {
         return jsonResponse({ error: "D1 database not bound." }, 503);
       }
-      await ensureDb(env.DB);
       const limitParam = parseInt(url.searchParams.get("limit") || "30", 10);
       const limit = Number.isFinite(limitParam) ? Math.min(Math.max(limitParam, 1), 100) : 30;
+      const cacheKey = `proactive_audits_v1_${limit}`;
+      if (env?.ORI_CACHE && url.searchParams.get("fresh") !== "1") {
+        const cached = await env.ORI_CACHE.get(cacheKey);
+        if (cached) {
+          return new Response(cached, {
+            status: 200,
+            headers: { ...CORS_HEADERS, "Content-Type": "application/json; charset=utf-8", "X-ORI-Cache": "HIT" },
+          });
+        }
+      }
+      await ensureDb(env.DB);
 
       const [auditsRes, statsRow] = await Promise.all([
         env.DB.prepare("SELECT * FROM proactive_audits ORDER BY scanned_at DESC LIMIT ?").bind(limit).all(),
@@ -3661,7 +3687,7 @@ export default {
       const atRisk = Number(statsRow?.atRiskCount || 0) + Number(statsRow?.mediumCount || 0);
       const originUrl = new URL(request.url).origin;
 
-      return jsonResponse({
+      const payload = JSON.stringify({
         service: "ORI Proactive Audit Bot — Public Ecosystem Security Board",
         sources: ["mcp-registry", "glama (optional key)", "base-erc8004"],
         stats: {
@@ -3674,6 +3700,13 @@ export default {
         socialDigest: `ORI Proactive Audit Bot scanned ${total} endpoints/agents: ${passed} passed, ${atRisk} need hardening. Owners can unlock full vulnerability reports ($1.00 USDC) or claim $ORI-SOUL (#10) ($2.50 USDC) at ${originUrl}/audit.html`,
         audits: auditsRes.results || [],
         seal: "ORI-𓆃",
+      });
+      if (env?.ORI_CACHE) {
+        ctx.waitUntil(env.ORI_CACHE.put(cacheKey, payload, { expirationTtl: 60 }));
+      }
+      return new Response(payload, {
+        status: 200,
+        headers: { ...CORS_HEADERS, "Content-Type": "application/json; charset=utf-8", "X-ORI-Cache": "MISS" },
       });
     }
 
