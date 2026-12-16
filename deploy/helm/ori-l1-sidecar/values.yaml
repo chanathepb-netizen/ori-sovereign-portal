@@ -1,0 +1,27 @@
+replicaCount: 2
+
+image:
+  repository: ghcr.io/chanathepb-netizen/ori-l1-sidecar
+  tag: "1.0.0"
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 8402
+
+env:
+  ORI_EDGE_URL: "https://ori-sovereign-portal.chanathep-b.workers.dev"
+  L1_RPC_URL: "https://ethereum-rpc.publicnode.com"
+  BASE_RPC_URL: "https://mainnet.base.org"
+  SIGNER_MODE: "readonly"
+  OPERATOR_WALLET: "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
+  SETTLEMENT_WEBHOOK_URL: ""
+  ORI_TIMEOUT_MS: "12000"
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi

@@ -1,0 +1,62 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-ori-l1-sidecar
+  labels:
+    app: ori-l1-sidecar
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app: ori-l1-sidecar
+  template:
+    metadata:
+      labels:
+        app: ori-l1-sidecar
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "{{ .Values.service.port }}"
+        prometheus.io/path: "/metrics"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+        - name: ori-l1-sidecar
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.port }}
+          env:
+            - name: ORI_EDGE_URL
+              value: {{ .Values.env.ORI_EDGE_URL | quote }}
+            - name: L1_RPC_URL
+              value: {{ .Values.env.L1_RPC_URL | quote }}
+            - name: BASE_RPC_URL
+              value: {{ .Values.env.BASE_RPC_URL | quote }}
+            - name: SIGNER_MODE
+              value: {{ .Values.env.SIGNER_MODE | quote }}
+            - name: OPERATOR_WALLET
+              value: {{ .Values.env.OPERATOR_WALLET | quote }}
+            - name: SETTLEMENT_WEBHOOK_URL
+              value: {{ .Values.env.SETTLEMENT_WEBHOOK_URL | quote }}
+            - name: ORI_TIMEOUT_MS
+              value: {{ .Values.env.ORI_TIMEOUT_MS | quote }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}

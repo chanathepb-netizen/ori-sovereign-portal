@@ -1,0 +1,40 @@
+# ORI Universal L1 Operator Sidecar — Single-File Deployment
+# Supports: Restaking/AVS Operators, Intent Solvers, Ritual Infernet Nodes, and Safe Treasuries.
+#
+# Quick start:
+#   cp .env.sidecar.example .env.sidecar
+#   docker compose -f docker-compose.l1-sidecar.yml up -d
+#
+services:
+  ori-l1-sidecar:
+    build:
+      context: .
+      dockerfile: Dockerfile.sidecar
+    container_name: ori-l1-sidecar
+    restart: unless-stopped
+    ports:
+      - "${ORI_SIDECAR_PORT:-8402}:8402"
+    environment:
+      - ORI_SIDECAR_HOST=0.0.0.0
+      - ORI_SIDECAR_PORT=8402
+      - ORI_EDGE_URL=${ORI_EDGE_URL:-https://ori-sovereign-portal.chanathep-b.workers.dev}
+      - L1_RPC_URL=${L1_RPC_URL:-https://ethereum-rpc.publicnode.com}
+      - BASE_RPC_URL=${BASE_RPC_URL:-https://mainnet.base.org}
+      # readonly (default, zero key exposure) | external-kms | session-key
+      - SIGNER_MODE=${SIGNER_MODE:-readonly}
+      - OPERATOR_WALLET=${OPERATOR_WALLET:-0xfa73bbc991238dcfbb4796e4f170a97e32625dfd}
+      # Optional: forward pre-flight verdicts to your KMS relayer / Safe module / Solver bot
+      - SETTLEMENT_WEBHOOK_URL=${SETTLEMENT_WEBHOOK_URL:-}
+      - WEBHOOK_SECRET=${WEBHOOK_SECRET:-}
+      - ORI_TIMEOUT_MS=${ORI_TIMEOUT_MS:-12000}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8402/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: 0.5

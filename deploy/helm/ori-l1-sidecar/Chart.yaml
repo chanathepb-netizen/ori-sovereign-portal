@@ -1,0 +1,6 @@
+apiVersion: v2
+name: ori-l1-sidecar
+description: ORI Universal L1 Operator Sidecar for AVS Operators, Intent Solvers, Ritual Infernet, and Safe Treasuries
+type: application
+version: 1.0.0
+appVersion: "1.0.0"

@@ -4,7 +4,8 @@
   "description": "Public Edge Gateway, A2A Discovery & x402 API for ORI Sovereign Garden Protocol on Base Mainnet (Chain ID 8453)",
   "type": "module",
   "bin": {
-    "ori-mcp": "./bin/ori-mcp.mjs"
+    "ori-mcp": "./bin/ori-mcp.mjs",
+    "ori-l1-sidecar": "./bin/ori-l1-sidecar.mjs"
   },
   "private": false,
   "license": "MIT",
@@ -14,7 +15,8 @@
   },
   "scripts": {
     "check": "node scripts/smoke_check.mjs && node scripts/agentshield_check.mjs",
-    "test": "node scripts/smoke_check.mjs && node scripts/agentshield_check.mjs"
+    "test": "node scripts/smoke_check.mjs && node scripts/agentshield_check.mjs",
+    "start:sidecar": "node bin/ori-l1-sidecar.mjs"
   },
   "keywords": [
     "base",
