@@ -3,13 +3,14 @@ version: "2.0"
 
 services:
   ori-guardian-node:
-    image: node:22-alpine
-    command:
-      - "sh"
-      - "-c"
-      - "npx -y ori-sovereign-portal"
+    image: ghcr.io/chanathepb-netizen/ori-l1-sidecar:latest
     env:
-      - ORI_MCP_BASE_URL=https://ori-sovereign-portal.chanathep-b.workers.dev
+      - ORI_SIDECAR_HOST=0.0.0.0
+      - ORI_SIDECAR_PORT=8080
+      - ORI_EDGE_URL=https://ori-sovereign-portal.chanathep-b.workers.dev
+      - L1_RPC_URL=https://ethereum-rpc.publicnode.com
+      - BASE_RPC_URL=https://mainnet.base.org
+      - SIGNER_MODE=readonly
       - OPERATOR_WALLET=0xfa73bbc991238dcfbb4796e4f170a97e32625dfd
     expose:
       - port: 8080
@@ -22,11 +23,11 @@ profiles:
     ori-guardian-node:
       resources:
         cpu:
-          units: 1.0
+          units: 0.5
         memory:
-          size: 512Mi
+          size: 256Mi
         storage:
-          size: 512Mi
+          size: 256Mi
   placement:
     dcloud:
       pricing:

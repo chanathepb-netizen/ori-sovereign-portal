@@ -14,12 +14,22 @@ services:
         npm ci --omit=dev &&
         node examples/virtuals-acp-daemon.mjs
     env:
-      - PORT=8080
       - ORI_BASE_URL=https://ori-sovereign-portal.chanathep-b.workers.dev
       - NVIDIA_API_KEY=REPLACE_WITH_NVIDIA_API_KEY
       - VERDIKTA_API_KEY=REPLACE_WITH_VERDIKTA_API_KEY
       - ACP_AGENT_ID=01a25cb8-d99e-7a46-82b6-036c806a91ca
       - OLAS_MECH_ADDRESS=0x2CeeD8A498e710c649Da245d6E92ef9c0DB2b8aA
+
+  ori-l1-sidecar:
+    image: ghcr.io/chanathepb-netizen/ori-l1-sidecar:latest
+    env:
+      - ORI_SIDECAR_HOST=0.0.0.0
+      - ORI_SIDECAR_PORT=8080
+      - ORI_EDGE_URL=https://ori-sovereign-portal.chanathep-b.workers.dev
+      - L1_RPC_URL=https://ethereum-rpc.publicnode.com
+      - BASE_RPC_URL=https://mainnet.base.org
+      - SIGNER_MODE=readonly
+      - OPERATOR_WALLET=0xfa73bbc991238dcfbb4796e4f170a97e32625dfd
     expose:
       - port: 8080
         as: 80
@@ -33,13 +43,24 @@ profiles:
         cpu:
           units: 0.5
         memory:
-          size: 1Gi
+          size: 512Mi
         storage:
-          size: 2Gi
+          size: 1Gi
+    ori-l1-sidecar:
+      resources:
+        cpu:
+          units: 0.5
+        memory:
+          size: 256Mi
+        storage:
+          size: 256Mi
   placement:
     dcloud:
       pricing:
         ori-sovereign-node:
+          denom: uakt
+          amount: 1000
+        ori-l1-sidecar:
           denom: uakt
           amount: 1000
 
@@ -47,4 +68,8 @@ deployment:
   ori-sovereign-node:
     dcloud:
       profile: ori-sovereign-node
+      count: 1
+  ori-l1-sidecar:
+    dcloud:
+      profile: ori-l1-sidecar
       count: 1
