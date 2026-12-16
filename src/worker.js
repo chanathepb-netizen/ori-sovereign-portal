@@ -22,6 +22,10 @@ import {
   runMultiChainValidatorShield,
   handleMultiChainValidatorMcpRequest,
 } from "./multichain_validator_shield.js";
+import {
+  getEip712AttesterInfo,
+  signEip712Attestation,
+} from "./eip712_attestation.js";
 import oriSoulProfile from "./ori_soul_profile.json";
 
 const FOUNDER_WALLET = "0x140A34794519C9dD52538345c1A6BC4779dd38C5";
@@ -2641,18 +2645,48 @@ export default {
       });
     }
 
+    if (pathname === "/api/v1/attestation/signer" && request.method === "GET") {
+      const chainIdParam = Number(url.searchParams.get("chainId") || 1);
+      const verifyingContract = url.searchParams.get("verifyingContract") || BUYBACK_ROUTER;
+      const info = await getEip712AttesterInfo(env, Number.isFinite(chainIdParam) ? chainIdParam : 1, verifyingContract);
+      const kp = await getPqKeypair(env);
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+      return jsonResponse({
+        ok: true,
+        dualSignature: true,
+        eip712: info,
+        postQuantum: {
+          scheme: "NIST-FIPS-204-ML-DSA-65",
+          publicKeyBase64: kp.publicKeyBase64,
+        },
+        stripeProSubscribeUrl: "https://buy.stripe.com/cNiaEQdlC29F8Dr2tI5os06",
+      });
+    }
+
     if (pathname === "/api/v1/x402/multichain-validator/certify") {
-      const auth = await authorizeX402Request(
-        request,
-        env,
-        ctx,
-        pathname,
-        request.url,
-        "Multi-Chain Validator & Governance Shield (EigenLayer AVS, Obol/SSV, Akash/Cosmos, Solana — $0.01 Base USDC + NIST ML-DSA-65 Receipt)",
-        null,
-        "10000"
-      );
-      if (!auth.ok) return auth.response;
+      const providedKey = (request.headers.get("x-ori-api-key") || "").trim();
+      const allowedKeys = String(env.ORI_PRO_API_KEYS || "")
+        .split(",")
+        .map((k) => k.trim())
+        .filter((k) => k.length >= 16);
+      const proKeyMatched = Boolean(providedKey && allowedKeys.includes(providedKey));
+
+      let auth = null;
+      if (proKeyMatched) {
+        auth = { ok: true, txCheck: { txHash: "stripe-pro-api-key", settlementHeader: null } };
+      } else {
+        auth = await authorizeX402Request(
+          request,
+          env,
+          ctx,
+          pathname,
+          request.url,
+          "Multi-Chain Validator & Governance Shield (EigenLayer AVS, Obol/SSV, Akash/Cosmos, Solana — $0.01 Base USDC + Dual EIP-712 & NIST ML-DSA-65 Receipt)",
+          null,
+          "10000"
+        );
+        if (!auth.ok) return auth.response;
+      }
       let body = {};
       try {
         body = await request.json();
@@ -2667,16 +2701,28 @@ export default {
       const mlDsa65SignatureBase64 = toBase64Bytes(
         ml_dsa65.sign(new TextEncoder().encode(attestationMessage), kp.secretKey)
       );
+      const eip712ChainId = Number(body?.chainId || 1);
+      const eip712Target = body?.target || body?.operator || body?.contractAddress || "0x0000000000000000000000000000000000000000";
+      const eip712Attestation = await signEip712Attestation(env, {
+        digestHex: digest,
+        verdict: report.verdict || (report.ethicalScore >= 60 ? "ALLOW" : "WARN"),
+        target: eip712Target,
+        chainId: Number.isFinite(eip712ChainId) ? eip712ChainId : 1,
+        verifyingContract: body?.verifyingContract || BUYBACK_ROUTER,
+      });
       ctx.waitUntil(logVisit(env, request, pathname, 200));
       const extraHeaders = auth.txCheck.settlementHeader ? { "PAYMENT-RESPONSE": auth.txCheck.settlementHeader } : {};
       return jsonResponse(
         {
           ok: true,
           receiptId,
+          billingMode: proKeyMatched ? "stripe-pro-api-key" : "x402-base-usdc",
+          dualSignature: true,
           ...report,
           attestationMessage,
           mlDsa65SignatureBase64,
           mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+          eip712Attestation,
           issuedAt,
           verifiedOnChain: true,
         },

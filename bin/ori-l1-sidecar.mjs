@@ -19,7 +19,7 @@
 import http from "node:http";
 import crypto from "node:crypto";
 
-const VERSION = "1.1.0";
+const VERSION = "1.2.0";
 const PORT = Number(process.env.ORI_SIDECAR_PORT || process.env.PORT || 8402);
 const HOST = process.env.ORI_SIDECAR_HOST || "0.0.0.0";
 const ORI_EDGE_URL = (process.env.ORI_EDGE_URL || "https://ori-sovereign-portal.chanathep-b.workers.dev").replace(/\/+$/, "");
@@ -28,6 +28,8 @@ const BASE_RPC_URL = process.env.BASE_RPC_URL || "https://mainnet.base.org";
 const SIGNER_MODE = process.env.SIGNER_MODE || "readonly"; // readonly | external-kms | session-key
 const OPERATOR_WALLET = process.env.OPERATOR_WALLET || "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd";
 const ORI_API_KEY = process.env.ORI_API_KEY || "";
+const ORI_BILLING_MODE = (process.env.ORI_BILLING_MODE || "auto").toLowerCase(); // auto | pro-key | x402 | preview
+const X402_SIGNER_WEBHOOK = process.env.X402_SIGNER_WEBHOOK || "";
 const SETTLEMENT_WEBHOOK_URL = process.env.SETTLEMENT_WEBHOOK_URL || "";
 const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET || "";
 const REQUEST_TIMEOUT_MS = Number(process.env.ORI_TIMEOUT_MS || 12000);
@@ -43,6 +45,8 @@ const metrics = {
   blockedTotal: 0,
   safeTotal: 0,
   cacheHitsTotal: 0,
+  paidUpgradesTotal: 0,
+  x402SavedTotal: 0,
   simulationsTotal: 0,
   multisendDecodedTotal: 0,
   errorsTotal: 0,
@@ -105,13 +109,14 @@ function sendJson(res, status, payload, extraHeaders = {}) {
   res.end(body);
 }
 
-async function fetchEdge(path, method = "POST", body = null) {
+async function fetchEdge(path, method = "POST", body = null, extraHeaders = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
     const headers = {
       "content-type": "application/json",
       "user-agent": `ori-l1-sidecar/${VERSION}`,
+      ...extraHeaders,
     };
     if (ORI_API_KEY) headers["x-ori-api-key"] = ORI_API_KEY;
     const res = await fetch(`${ORI_EDGE_URL}${path}`, {
@@ -131,6 +136,70 @@ async function fetchEdge(path, method = "POST", body = null) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Paid Dual-Signature Certification (EIP-712 ECDSA + NIST ML-DSA-65).
+ * Supports Stripe Pro API Key (`ORI_API_KEY`), automated x402 payer webhook (`X402_SIGNER_WEBHOOK`),
+ * and 60s receipt caching to prevent duplicate spend.
+ */
+async function requestDualCertification(params = {}) {
+  const cacheKey = crypto
+    .createHash("sha256")
+    .update("DUAL_CERT|" + JSON.stringify(params))
+    .digest("hex");
+  if (params.noCache !== true) {
+    const cached = getCached(cacheKey);
+    if (cached) {
+      metrics.x402SavedTotal += 1;
+      return { ...cached, cache: "HIT" };
+    }
+  }
+
+  const extraHeaders = {};
+  if (params.paymentSignature) extraHeaders["payment-signature"] = params.paymentSignature;
+
+  let res = await fetchEdge("/api/v1/x402/multichain-validator/certify", "POST", params, extraHeaders);
+
+  // Automatic x402 402 -> sign via external KMS/payer webhook -> retry flow
+  if (res.status === 402 && X402_SIGNER_WEBHOOK && ORI_BILLING_MODE !== "preview") {
+    const paymentRequired = res.headers["payment-required"] || "";
+    try {
+      const signRes = await fetch(X402_SIGNER_WEBHOOK, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          endpoint: `${ORI_EDGE_URL}/api/v1/x402/multichain-validator/certify`,
+          paymentRequired,
+          operatorWallet: OPERATOR_WALLET,
+        }),
+      });
+      if (signRes.ok) {
+        const signed = await signRes.json();
+        if (signed.paymentSignature) {
+          res = await fetchEdge("/api/v1/x402/multichain-validator/certify", "POST", params, {
+            "payment-signature": signed.paymentSignature,
+          });
+        }
+      }
+    } catch (_) {}
+  }
+
+  if (res.status === 200 && res.data?.ok) {
+    metrics.paidUpgradesTotal += 1;
+    const out = { ...res.data, cache: "MISS" };
+    setCached(cacheKey, out);
+    return out;
+  }
+
+  return {
+    ok: false,
+    httpStatus: res.status,
+    paymentRequired: res.status === 402,
+    paymentTermsHeader: res.headers["payment-required"] || null,
+    details: res.data,
+    upgradeHint: "Set ORI_API_KEY (Stripe Pro $9/mo) or X402_SIGNER_WEBHOOK ($0.01 Base USDC) to auto-upgrade to Dual EIP-712 + ML-DSA-65 certificates.",
+  };
 }
 
 /**
@@ -424,13 +493,33 @@ async function handleJsonRpc(body) {
       return { jsonrpc: "2.0", id, result: r.data };
     }
 
+    case "ori_getAttester": {
+      const chainId = Number(params.chainId || 1);
+      const r = await fetchEdge(`/api/v1/attestation/signer?chainId=${encodeURIComponent(chainId)}`, "GET");
+      return { jsonrpc: "2.0", id, result: r.data };
+    }
+
+    case "ori_certifyDual": {
+      const result = await requestDualCertification(params);
+      return { jsonrpc: "2.0", id, result };
+    }
+
     case "ori_getCapabilities":
       return {
         jsonrpc: "2.0",
         id,
         result: {
           version: VERSION,
-          methods: ["ori_health", "ori_preFlightCheck", "ori_auditCalldata", "ori_scoreValidator", "ori_getCapabilities"],
+          billingMode: ORI_BILLING_MODE,
+          methods: [
+            "ori_health",
+            "ori_preFlightCheck",
+            "ori_auditCalldata",
+            "ori_scoreValidator",
+            "ori_getAttester",
+            "ori_certifyDual",
+            "ori_getCapabilities",
+          ],
           detectors: [
             "SAFE_DELEGATECALL_DETECTED",
             "SAFE_MULTISEND_RECURSIVE_DECODER",
@@ -505,6 +594,12 @@ function renderPrometheusMetrics() {
     "# HELP ori_sidecar_cache_hits_total Total in-memory TTL cache hits",
     "# TYPE ori_sidecar_cache_hits_total counter",
     `ori_sidecar_cache_hits_total ${metrics.cacheHitsTotal}`,
+    "# HELP ori_sidecar_paid_upgrades_total Total Dual-Signed paid certifications issued",
+    "# TYPE ori_sidecar_paid_upgrades_total counter",
+    `ori_sidecar_paid_upgrades_total ${metrics.paidUpgradesTotal}`,
+    "# HELP ori_sidecar_x402_saved_total Duplicate paid x402 calls avoided via receipt cache",
+    "# TYPE ori_sidecar_x402_saved_total counter",
+    `ori_sidecar_x402_saved_total ${metrics.x402SavedTotal}`,
     "# HELP ori_sidecar_simulations_total Total L1 eth_call dry-run simulations",
     "# TYPE ori_sidecar_simulations_total counter",
     `ori_sidecar_simulations_total ${metrics.simulationsTotal}`,

@@ -44,7 +44,7 @@ jobs:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
             type=raw,value=latest
-            type=raw,value=1.1.0
+            type=raw,value=1.2.0
             type=sha,prefix=sha-
 
       - name: Build and push multi-arch sidecar image
