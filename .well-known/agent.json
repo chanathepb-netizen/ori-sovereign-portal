@@ -60,6 +60,11 @@
       "version": "1.0.0"
     },
     {
+      "name": "MCP-MultiChainValidatorShield",
+      "endpoint": "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/multichain-validator",
+      "version": "1.0.0"
+    },
+    {
       "name": "Agentverse-ASI1",
       "endpoint": "https://ori-sovereign-portal.chanathep-b.workers.dev/av/chat",
       "version": "uagents-chat-v0.3.0"
