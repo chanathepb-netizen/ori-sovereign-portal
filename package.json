@@ -5,7 +5,8 @@
   "type": "module",
   "bin": {
     "ori-mcp": "./bin/ori-mcp.mjs",
-    "ori-l1-sidecar": "./bin/ori-l1-sidecar.mjs"
+    "ori-l1-sidecar": "./bin/ori-l1-sidecar.mjs",
+    "ori-base-yield-keeper": "./bin/ori-base-yield-keeper.mjs"
   },
   "private": false,
   "license": "MIT",
@@ -16,7 +17,8 @@
   "scripts": {
     "check": "node scripts/smoke_check.mjs && node scripts/agentshield_check.mjs",
     "test": "node scripts/smoke_check.mjs && node scripts/agentshield_check.mjs",
-    "start:sidecar": "node bin/ori-l1-sidecar.mjs"
+    "start:sidecar": "node bin/ori-l1-sidecar.mjs",
+    "start:yield-keeper": "node bin/ori-base-yield-keeper.mjs"
   },
   "keywords": [
     "base",
