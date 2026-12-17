@@ -135,7 +135,7 @@ function pad32Bytes32(hexStr) {
 // ─── EIP-712 Constants (Must Match contracts/OriEip712Verifier.sol) ─────────
 export const EIP712_DOMAIN_NAME = "ORI Sovereign Attestation";
 export const EIP712_DOMAIN_VERSION = "1";
-export const DEFAULT_VERIFYING_CONTRACT = "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd";
+export const DEFAULT_VERIFYING_CONTRACT = "0x59880421Bc35f2799a53C296A18C0E5d5a79D5eC"; // Live #19 OriEip712Verifier on Base Mainnet
 
 const EIP712_DOMAIN_TYPEHASH = keccak256Bytes(
   "EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"

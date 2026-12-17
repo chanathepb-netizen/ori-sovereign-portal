@@ -193,6 +193,25 @@
       "blockscout": "https://base.blockscout.com/address/0xfa73bbc991238dcfbb4796e4f170a97e32625dfd",
       "status": "LIVE_DEPLOYED",
       "role": "Automated ETH/WETH/USDC Real-Yield Buyback into wORI (Uniswap v3), 30% Ops/Gas Reserve, 50/50 Founder & Sanctuary Split, Golem #13 Guard & Anchor #02 Receipt"
+    },
+    "19_OriEip712Verifier": {
+      "name": "ORI Cross-Chain EIP-712 Attestation Verifier",
+      "address": "0x59880421Bc35f2799a53C296A18C0E5d5a79D5eC",
+      "oriAttester": "0x594663914ff8c0b7f8f2ddc3a96f1b6d359e6c63",
+      "basescan": "https://basescan.org/address/0x59880421Bc35f2799a53C296A18C0E5d5a79D5eC",
+      "sourcify": "https://repo.sourcify.dev/8453/0x59880421Bc35f2799a53C296A18C0E5d5a79D5eC/",
+      "status": "LIVE_DEPLOYED_VERIFIED",
+      "role": "Trustless on-chain EIP-712 ECDSA verifier (with Ethereum L1 <-> Base L2 cross-chain replay protection) paired with NIST ML-DSA-65 receipts for Safe Guards, EigenLayer AVS, and Ritual Infernet"
+    },
+    "20_OriMorphoEthicalLiquidator": {
+      "name": "ORI Morpho Blue Ethical Liquidator (0%-Fee Flash Callback)",
+      "address": "0x2562F4c9Cd4e7430f3568A13a78294A835532BEF",
+      "morphoSingleton": "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb",
+      "profitReceiver": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd",
+      "basescan": "https://basescan.org/address/0x2562F4c9Cd4e7430f3568A13a78294A835532BEF",
+      "sourcify": "https://repo.sourcify.dev/8453/0x2562F4c9Cd4e7430f3568A13a78294A835532BEF/",
+      "status": "LIVE_DEPLOYED_VERIFIED",
+      "role": "Zero-capital Morpho Blue 0%-fee callback ethical liquidator routing 100% net profit directly to #18 OriAutoBuybackRouter"
     }
   }
 }

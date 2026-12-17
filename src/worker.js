@@ -2659,9 +2659,9 @@ export default {
     }
 
     if (pathname === "/api/v1/attestation/signer" && request.method === "GET") {
-      const chainIdParam = Number(url.searchParams.get("chainId") || 1);
-      const verifyingContract = url.searchParams.get("verifyingContract") || BUYBACK_ROUTER;
-      const info = await getEip712AttesterInfo(env, Number.isFinite(chainIdParam) ? chainIdParam : 1, verifyingContract);
+      const chainIdParam = Number(url.searchParams.get("chainId") || 8453);
+      const verifyingContract = url.searchParams.get("verifyingContract") || "0x59880421Bc35f2799a53C296A18C0E5d5a79D5eC";
+      const info = await getEip712AttesterInfo(env, Number.isFinite(chainIdParam) ? chainIdParam : 8453, verifyingContract);
       const kp = await getPqKeypair(env);
       ctx.waitUntil(logVisit(env, request, pathname, 200));
       return jsonResponse({

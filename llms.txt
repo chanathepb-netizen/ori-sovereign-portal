@@ -23,7 +23,7 @@
 - x402 Discovery Manifest: https://ori-sovereign-portal.chanathep-b.workers.dev/.well-known/x402
 - x402 Gateway Info: https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/info
 - Global Agent Threat Feed: https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/threat-feed
-- 18 Verified Contracts Registry: https://ori-sovereign-portal.chanathep-b.workers.dev/contracts.json
+- 20 Verified Contracts Registry: https://ori-sovereign-portal.chanathep-b.workers.dev/contracts.json
 
 ## Olas Mech Marketplace (Base Mainnet)
 - Service ID: `#789`
@@ -57,7 +57,7 @@
    - Post-Quantum A2A Payload Attestation & NIST FIPS 204 ML-DSA-65 Verifiable Receipt.
    - Pricing: `0.005 USDC` (`5000` atomic) or `0.05 ORI-COUNCIL`.
 
-## Key Base Mainnet Contracts (All 17/17 Verified on BaseScan)
+## Key Base Mainnet Contracts (20/20 Live & Verified on BaseScan / Sourcify)
 - Chain ID: `8453` (`https://mainnet.base.org`)
 - Sovereign Founder: `0x140A34794519C9dD52538345c1A6BC4779dd38C5`
 - $ORI Council Token (#01): `0xa8Ca1BfBBca1a803a9400f7D74529f79538DF473`
@@ -69,6 +69,8 @@
 - GolemAutoimmuneFirewall (#15): `0xb5Af7f0FC9659B034361C5F5B940c3e8E617DD4F`
 - PostQuantumLatticeVault (#16): `0x0f99C1eD42B58C57C2A4310C0540A3bD36f97A88`
 - OriAutoBuybackRouter (#18): `0xfa73bbc991238dcfbb4796e4f170a97e32625dfd`
+- OriEip712Verifier (#19 — Sourcify Verified): `0x59880421Bc35f2799a53C296A18C0E5d5a79D5eC`
+- OriMorphoEthicalLiquidator (#20 — Sourcify Verified): `0x2562F4c9Cd4e7430f3568A13a78294A835532BEF`
 
 ## Quickstart (curl)
 ```bash
