@@ -14,9 +14,17 @@
  */
 
 const POLYMARKET_API =
-  "https://gamma-api.polymarket.com/markets?active=true&closed=false&limit=30&order=volume24hr&ascending=false";
+  "https://gamma-api.polymarket.com/markets?active=true&closed=false&limit=60&order=volume24hr&ascending=false";
 const DEFILLAMA_YIELDS_API = "https://yields.llama.fi/pools";
 const ETH_L1_RPC = "https://ethereum-rpc.publicnode.com";
+
+// Exclude high-variance live sports/esports where AI/on-chain data has no edge
+const SPORTS_ESPORTS_REGEX =
+  /(\bvs\.?\b|\bbo[357]\b|counter-strike|cs2|dota\s*2|league of legends|valorant|esports|nba|nfl|nhl|mlb|ufc|mma|boxing|tennis|atp|wta|blumenau|challenger|playoffs|premier league|champions league|la liga|serie a|bundesliga|fifa|world cup|f1|grand prix|ncaa|map \d|match winner|over\/under|spread:|moneyline)/i;
+
+// Domains where AI + on-chain + macro data actually provide an informational edge
+const AI_EDGE_DOMAIN_REGEX =
+  /(bitcoin|btc|ethereum|eth|solana|sol|crypto|defi|base|coinbase|binance|usdc|usdt|etf|sec|fed|fomc|rate|cpi|inflation|gdp|recession|treasury|ai|openai|anthropic|google|nvidia|apple|microsoft|tesla|election|senate|congress|tariff|governance|upgrade|mainnet|hack|exploit)/i;
 
 const BLUECHIP_BASE_PROTOCOLS = new Set([
   "aave-v3",
@@ -92,10 +100,20 @@ export async function scanPredictionMarkets() {
     const nowMs = Date.now();
     const signals = [];
 
+    let filteredOutSports = 0;
     for (const m of Array.isArray(markets) ? markets : []) {
+      const qText = String(m.question || "");
+      const slugText = String(m.slug || "");
+      if (SPORTS_ESPORTS_REGEX.test(qText) || SPORTS_ESPORTS_REGEX.test(slugText)) {
+        filteredOutSports += 1;
+        continue;
+      }
+
       const outcomes = parseJsonArray(m.outcomes);
       const prices = parseJsonArray(m.outcomePrices).map((p) => safeNumber(p, -1));
       if (outcomes.length < 2 || prices.length < 2 || prices[0] <= 0 || prices[1] <= 0) continue;
+
+      const isAiEdgeDomain = AI_EDGE_DOMAIN_REGEX.test(qText) || AI_EDGE_DOMAIN_REGEX.test(slugText);
 
       const yesPrice = prices[0];
       const noPrice = prices[1];
@@ -128,11 +146,11 @@ export async function scanPredictionMarkets() {
         continue;
       }
 
-      // Strategy B: High-liquidity Near-Certainty Yield ("Bonding": 0.86..0.965, expiry <= 45d, liq >= $20k)
+      // Strategy B: High-liquidity Near-Certainty Yield ("Bonding": 0.86..0.965, expiry <= 45d, liq >= $25k)
       const dominantIdx = yesPrice >= noPrice ? 0 : 1;
       const dominantSide = outcomes[dominantIdx];
       const dominantPrice = dominantIdx === 0 ? yesPrice : noPrice;
-      if (dominantPrice >= 0.86 && dominantPrice <= 0.965 && liquidity >= 20000 && daysToExpiry <= 45) {
+      if (dominantPrice >= 0.86 && dominantPrice <= 0.965 && liquidity >= 25000 && daysToExpiry <= 45) {
         const feeSlippageBuffer = 0.01; // 1% conservative spread + maker/taker fee buffer
         const effectiveEntry = Math.min(0.99, Number((dominantPrice + feeSlippageBuffer).toFixed(4)));
         const netReturnPct = Number((((1 - effectiveEntry) / effectiveEntry) * 100).toFixed(2));
@@ -142,6 +160,7 @@ export async function scanPredictionMarkets() {
             marketId: String(m.id || m.conditionId || m.slug),
             slug: m.slug || "",
             question: m.question || "Unknown Market",
+            domain: isAiEdgeDomain ? "CRYPTO_MACRO_AI" : "GENERAL_NON_SPORTS",
             strategy: "NEAR_CERTAINTY_BONDING",
             side: String(dominantSide).toUpperCase(),
             outcomeIndex: dominantIdx,
@@ -154,7 +173,7 @@ export async function scanPredictionMarkets() {
             daysToExpiry: Number(daysToExpiry.toFixed(1)),
             liquidityUsd: Math.round(liquidity),
             volume24hUsd: Math.round(volume24h),
-            confidence: liquidity >= 100000 ? "HIGH" : "MEDIUM",
+            confidence: isAiEdgeDomain && liquidity >= 75000 ? "HIGH" : "MEDIUM",
             url: m.slug ? `https://polymarket.com/event/${m.slug}` : "https://polymarket.com",
           });
         }
@@ -164,13 +183,16 @@ export async function scanPredictionMarkets() {
     signals.sort((a, b) => {
       if (a.strategy === "INTRA_MARKET_ARB" && b.strategy !== "INTRA_MARKET_ARB") return -1;
       if (b.strategy === "INTRA_MARKET_ARB" && a.strategy !== "INTRA_MARKET_ARB") return 1;
+      if (a.domain === "CRYPTO_MACRO_AI" && b.domain !== "CRYPTO_MACRO_AI") return -1;
+      if (b.domain === "CRYPTO_MACRO_AI" && a.domain !== "CRYPTO_MACRO_AI") return 1;
       return b.annualizedYieldPct - a.annualizedYieldPct;
     });
 
     return {
       ok: true,
-      source: "polymarket-gamma-live",
+      source: "polymarket-gamma-live-v1.2-no-sports",
       scannedMarkets: Array.isArray(markets) ? markets.length : 0,
+      filteredOutSports,
       signalsCount: signals.length,
       signals: signals.slice(0, 8),
     };
@@ -429,16 +451,24 @@ export async function runShadowTradingCycle(env) {
     markedCount += 1;
   }
 
-  // Re-fetch open positions to enforce strict bounded risk limits
+  // Re-fetch open positions to enforce strict bounded risk limits & thesis diversification
   const { results: afterMarkOpen } = await env.DB.prepare(
-    `SELECT market_id, stake_usd FROM shadow_trades WHERE status = 'OPEN'`
+    `SELECT market_id, title, stake_usd FROM shadow_trades WHERE status = 'OPEN'`
   ).all();
   const openMarketIds = new Set((afterMarkOpen || []).map((r) => r.market_id));
+  const openTitlePrefixes = new Set(
+    (afterMarkOpen || []).map((r) => String(r.title || "").toLowerCase().slice(0, 28))
+  );
   const deployedUsd = (afterMarkOpen || []).reduce((acc, r) => acc + safeNumber(r.stake_usd, 0), 0);
 
   let openedTrade = null;
   if (openMarketIds.size < MAX_OPEN_POSITIONS && deployedUsd + MAX_POSITION_USD <= INITIAL_BANKROLL_USD) {
-    const bestSignal = (pm.signals || []).find((s) => !openMarketIds.has(s.marketId));
+    const bestSignal = (pm.signals || []).find((s) => {
+      if (openMarketIds.has(s.marketId)) return false;
+      const prefix = String(s.question || "").toLowerCase().slice(0, 28);
+      if (openTitlePrefixes.has(prefix)) return false; // avoid duplicate correlated bets
+      return true;
+    });
     if (bestSignal && bestSignal.entryPrice > 0) {
       const stake = MAX_POSITION_USD;
       const shares = Number((stake / bestSignal.entryPrice).toFixed(4));
