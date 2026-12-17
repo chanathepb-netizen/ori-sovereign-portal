@@ -8,7 +8,7 @@
  */
 
 const BASE_RPC = "https://mainnet.base.org";
-const MORPHO_GRAPHQL = "https://blue-api.morpho.org/graphql";
+const MORPHO_GRAPHQL = "https://api.morpho.org/graphql";
 export const MORPHO_BLUE_BASE = "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb";
 export const BUYBACK_ROUTER = "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd";
 
@@ -34,8 +34,9 @@ export async function fetchMorphoBaseMarkets(limit = 12) {
         where: { chainId_in: [8453], listed: true }
       ) {
         items {
-          uniqueKey
           lltv
+          oracleAddress
+          irmAddress
           loanAsset { address symbol decimals }
           collateralAsset { address symbol decimals }
           state {
@@ -74,10 +75,11 @@ export async function fetchMorphoBaseMarkets(limit = 12) {
         const lif = Math.min(1.15, 1 / Math.max(0.01, 1 - 0.3 * (1 - lltvDec)));
         const liqBonusPct = Number(((lif - 1) * 100).toFixed(2));
         return {
-          marketId: m.uniqueKey,
           pair: `${m.collateralAsset.symbol}/${m.loanAsset.symbol}`,
           collateralToken: m.collateralAsset.address,
           loanToken: m.loanAsset.address,
+          oracleAddress: m.oracleAddress || null,
+          irmAddress: m.irmAddress || null,
           lltvPct,
           liquidationBonusPct: liqBonusPct,
           borrowAssetsUsd: Math.round(Number(m.state?.borrowAssetsUsd || 0)),
