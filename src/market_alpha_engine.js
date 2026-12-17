@@ -110,22 +110,27 @@ export async function scanPredictionMarkets() {
       }
 
       // Strategy B: High-liquidity Near-Certainty Yield ("Bonding": 0.86..0.965, expiry <= 45d, liq >= $20k)
-      const dominantSide = yesPrice >= noPrice ? outcomes[0] : outcomes[1];
-      const dominantPrice = Math.max(yesPrice, noPrice);
+      const dominantIdx = yesPrice >= noPrice ? 0 : 1;
+      const dominantSide = outcomes[dominantIdx];
+      const dominantPrice = dominantIdx === 0 ? yesPrice : noPrice;
       if (dominantPrice >= 0.86 && dominantPrice <= 0.965 && liquidity >= 20000 && daysToExpiry <= 45) {
-        const grossReturnPct = Number((((1 - dominantPrice) / dominantPrice) * 100).toFixed(2));
-        const annualizedYieldPct = Number(((grossReturnPct / Math.max(daysToExpiry, 1)) * 365).toFixed(1));
-        if (annualizedYieldPct >= 25) {
+        const feeSlippageBuffer = 0.01; // 1% conservative spread + maker/taker fee buffer
+        const effectiveEntry = Math.min(0.99, Number((dominantPrice + feeSlippageBuffer).toFixed(4)));
+        const netReturnPct = Number((((1 - effectiveEntry) / effectiveEntry) * 100).toFixed(2));
+        const annualizedYieldPct = Number(((netReturnPct / Math.max(daysToExpiry, 1)) * 365).toFixed(1));
+        if (netReturnPct >= 2.0 && annualizedYieldPct >= 25) {
           signals.push({
             marketId: String(m.id || m.conditionId || m.slug),
             slug: m.slug || "",
             question: m.question || "Unknown Market",
             strategy: "NEAR_CERTAINTY_BONDING",
             side: String(dominantSide).toUpperCase(),
+            outcomeIndex: dominantIdx,
             entryPrice: dominantPrice,
+            effectiveEntryAfterFees: effectiveEntry,
             yesPrice,
             noPrice,
-            edgePct: grossReturnPct,
+            edgePct: netReturnPct,
             annualizedYieldPct,
             daysToExpiry: Number(daysToExpiry.toFixed(1)),
             liquidityUsd: Math.round(liquidity),
@@ -285,12 +290,18 @@ export async function runShadowTradingCycle(env) {
   for (const row of openRows || []) {
     const live = liveById.get(row.market_id);
     if (!live) continue;
-    const currentMark =
-      row.side === "BOTH_YES_NO"
-        ? Number((live.yesPrice + live.noPrice).toFixed(4))
-        : row.side === "YES"
-          ? live.yesPrice
-          : live.noPrice;
+    // Match exact outcome index (supports both YES/NO and named team/candidate outcomes)
+    const idxMatch = String(row.notes || "").match(/idx=(\d)/);
+    let currentMark = 0;
+    if (row.side === "BOTH_YES_NO") {
+      currentMark = Number((live.yesPrice + live.noPrice).toFixed(4));
+    } else if (idxMatch) {
+      currentMark = Number(idxMatch[1]) === 0 ? live.yesPrice : live.noPrice;
+    } else if (row.side === "YES" || row.side === live.side) {
+      currentMark = live.outcomeIndex === 1 ? live.noPrice : live.yesPrice;
+    } else {
+      currentMark = live.noPrice;
+    }
     if (currentMark <= 0) continue;
 
     const currentValue = row.shares * currentMark;
@@ -324,7 +335,7 @@ export async function runShadowTradingCycle(env) {
       const stake = MAX_POSITION_USD;
       const shares = Number((stake / bestSignal.entryPrice).toFixed(4));
       const tradeId = `shd_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-      const notes = `est_ann_yield=${bestSignal.annualizedYieldPct}%|liq=$${bestSignal.liquidityUsd}|days=${bestSignal.daysToExpiry}`;
+      const notes = `idx=${bestSignal.outcomeIndex ?? 0}|net_edge=${bestSignal.edgePct}%|est_ann_yield=${bestSignal.annualizedYieldPct}%|liq=$${bestSignal.liquidityUsd}|days=${bestSignal.daysToExpiry}`;
       await env.DB.prepare(
         `INSERT INTO shadow_trades (id, venue, market_id, title, strategy, side, entry_price, mark_price, stake_usd, shares, unrealized_pnl_usd, realized_pnl_usd, status, opened_at, updated_at, notes)
          VALUES (?, 'polymarket', ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 'OPEN', ?, ?, ?)`
