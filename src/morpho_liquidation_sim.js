@@ -35,16 +35,12 @@ export async function fetchMorphoBaseMarkets(limit = 12) {
       ) {
         items {
           lltv
-          oracleAddress
-          irmAddress
           loanAsset { address symbol decimals }
           collateralAsset { address symbol decimals }
           state {
             supplyAssetsUsd
             borrowAssetsUsd
             utilization
-            supplyApy
-            borrowApy
           }
         }
       }
@@ -78,8 +74,6 @@ export async function fetchMorphoBaseMarkets(limit = 12) {
           pair: `${m.collateralAsset.symbol}/${m.loanAsset.symbol}`,
           collateralToken: m.collateralAsset.address,
           loanToken: m.loanAsset.address,
-          oracleAddress: m.oracleAddress || null,
-          irmAddress: m.irmAddress || null,
           lltvPct,
           liquidationBonusPct: liqBonusPct,
           borrowAssetsUsd: Math.round(Number(m.state?.borrowAssetsUsd || 0)),
