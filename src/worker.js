@@ -35,6 +35,9 @@ import {
 import {
   fetchMorphoBaseMarkets,
   simulateBaseLiquidation,
+  getLiquidatorStatus,
+  recordLiquidatorHeartbeat,
+  recordLiquidatorExecution,
 } from "./morpho_liquidation_sim.js";
 import oriSoulProfile from "./ori_soul_profile.json";
 
@@ -2746,6 +2749,34 @@ export default {
       const sim = await simulateBaseLiquidation(body);
       ctx.waitUntil(logVisit(env, request, pathname, sim.ok ? 200 : 400));
       return jsonResponse(sim, sim.ok ? 200 : 400);
+    }
+
+    if (pathname === "/api/v1/liq/status" && request.method === "GET") {
+      const data = await getLiquidatorStatus(env);
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+      return jsonResponse(data);
+    }
+
+    if (pathname === "/api/v1/liq/heartbeat" && request.method === "POST") {
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (_) {
+        return jsonResponse({ ok: false, error: "Invalid JSON body" }, 400);
+      }
+      const out = await recordLiquidatorHeartbeat(env, body);
+      return jsonResponse(out, out.ok ? 200 : 400);
+    }
+
+    if (pathname === "/api/v1/liq/execution" && request.method === "POST") {
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (_) {
+        return jsonResponse({ ok: false, error: "Invalid JSON body" }, 400);
+      }
+      const out = await recordLiquidatorExecution(env, body);
+      return jsonResponse(out, out.ok ? 200 : 400);
     }
 
     if (pathname === "/api/v1/x402/alpha/signals") {
