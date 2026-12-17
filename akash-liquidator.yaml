@@ -16,7 +16,9 @@ services:
       - NODE_ID=akash-morpho-keeper-1
       - ORI_EDGE_URL=https://ori-sovereign-portal.chanathep-b.workers.dev
       - BASE_RPC_URL=https://mainnet.base.org
-      - KEEPER_WALLET=0xfa73bbc991238dcfbb4796e4f170a97e32625dfd
+      - LIQUIDATOR_CONTRACT=0x2562F4c9Cd4e7430f3568A13a78294A835532BEF
+      - VERIFIER_CONTRACT=0x59880421Bc35f2799a53C296A18C0E5d5a79D5eC
+      - KEEPER_WALLET=0x140A34794519C9dD52538345c1A6BC4779dd38C5
       - DRY_RUN=true
       - BLOCK_POLL_MS=4000
 

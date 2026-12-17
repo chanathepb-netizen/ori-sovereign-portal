@@ -17,7 +17,9 @@
 const ORI_EDGE_URL = (process.env.ORI_EDGE_URL || "https://ori-sovereign-portal.chanathep-b.workers.dev").replace(/\/+$/, "");
 const BASE_RPC_URL = process.env.BASE_RPC_URL || "https://mainnet.base.org";
 const NODE_ID = process.env.NODE_ID || "akash-morpho-keeper-1";
-const KEEPER_WALLET = process.env.KEEPER_WALLET || "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd";
+const LIQUIDATOR_CONTRACT = process.env.LIQUIDATOR_CONTRACT || "0x2562F4c9Cd4e7430f3568A13a78294A835532BEF"; // Live #20 OriMorphoEthicalLiquidator
+const VERIFIER_CONTRACT = process.env.VERIFIER_CONTRACT || "0x59880421Bc35f2799a53C296A18C0E5d5a79D5eC"; // Live #19 OriEip712Verifier
+const KEEPER_WALLET = process.env.KEEPER_WALLET || "0x140A34794519C9dD52538345c1A6BC4779dd38C5";
 const DRY_RUN = String(process.env.DRY_RUN ?? "true").toLowerCase() !== "false";
 const RUN_ONCE = process.argv.includes("--once");
 const MARKET_REFRESH_MS = 60 * 60 * 1000; // 1 hour (protects D1 quota)
@@ -69,6 +71,8 @@ async function sendHeartbeat() {
       JSON.stringify({
         event: "ori_morpho_keeper_heartbeat",
         nodeId: NODE_ID,
+        liquidatorContract: LIQUIDATOR_CONTRACT,
+        verifierContract: VERIFIER_CONTRACT,
         gasBalanceEth,
         ramMarkets: ramMarkets.length,
         lastBlockNumber,
