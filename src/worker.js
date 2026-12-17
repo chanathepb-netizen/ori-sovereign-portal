@@ -26,6 +26,12 @@ import {
   getEip712AttesterInfo,
   signEip712Attestation,
 } from "./eip712_attestation.js";
+import {
+  scanPredictionMarkets,
+  scanBaseDeFiYields,
+  runShadowTradingCycle,
+  getShadowPortfolio,
+} from "./market_alpha_engine.js";
 import oriSoulProfile from "./ori_soul_profile.json";
 
 const FOUNDER_WALLET = "0x140A34794519C9dD52538345c1A6BC4779dd38C5";
@@ -2663,6 +2669,117 @@ export default {
       });
     }
 
+    if (pathname === "/api/v1/alpha/scan" && request.method === "GET") {
+      const cacheKey = "alpha:scan:v1";
+      if (env.ORI_CACHE) {
+        const cached = await env.ORI_CACHE.get(cacheKey);
+        if (cached) {
+          return new Response(cached, {
+            status: 200,
+            headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "HIT" },
+          });
+        }
+      }
+      const [polymarket, baseDefi] = await Promise.all([scanPredictionMarkets(), scanBaseDeFiYields()]);
+      const payload = {
+        ok: true,
+        service: "ORI Market Alpha & Base DeFi Yield Scanner",
+        mode: "live-free-preview",
+        polymarket,
+        baseDefi,
+        shadowPortfolioUrl: "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/alpha/portfolio",
+        paidSignedSignalsUrl: "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/alpha/signals",
+        priceUsdc: "0.005",
+        scannedAt: new Date().toISOString(),
+      };
+      const bodyStr = JSON.stringify(payload);
+      if (env.ORI_CACHE) {
+        ctx.waitUntil(env.ORI_CACHE.put(cacheKey, bodyStr, { expirationTtl: 60 }));
+      }
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+      return new Response(bodyStr, {
+        status: 200,
+        headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "MISS" },
+      });
+    }
+
+    if (pathname === "/api/v1/alpha/portfolio" && request.method === "GET") {
+      const portfolio = await getShadowPortfolio(env);
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+      return jsonResponse(portfolio);
+    }
+
+    if (pathname === "/api/v1/alpha/shadow-run" && request.method === "POST") {
+      const result = await runShadowTradingCycle(env);
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+      return jsonResponse(result);
+    }
+
+    if (pathname === "/api/v1/x402/alpha/signals") {
+      const providedKey = (request.headers.get("x-ori-api-key") || "").trim();
+      const allowedKeys = String(env.ORI_PRO_API_KEYS || "")
+        .split(",")
+        .map((k) => k.trim())
+        .filter((k) => k.length >= 16);
+      const proKeyMatched = Boolean(providedKey && allowedKeys.includes(providedKey));
+
+      let auth = null;
+      if (proKeyMatched) {
+        auth = { ok: true, txCheck: { txHash: "stripe-pro-api-key", settlementHeader: null } };
+      } else {
+        auth = await authorizeX402Request(
+          request,
+          env,
+          ctx,
+          pathname,
+          request.url,
+          "ORI Live Market Alpha Signals (Polymarket Mispricing + Base Blue-Chip DeFi Yields — $0.005 Base USDC + Dual EIP-712 & NIST ML-DSA-65 Receipt)",
+          null,
+          "5000"
+        );
+        if (!auth.ok) return auth.response;
+      }
+      const [polymarket, baseDefi, portfolio] = await Promise.all([
+        scanPredictionMarkets(),
+        scanBaseDeFiYields(),
+        getShadowPortfolio(env),
+      ]);
+      const report = { polymarket, baseDefi, shadowPerformance: portfolio?.summary || null };
+      const issuedAt = new Date().toISOString();
+      const receiptId = `alpha_${randomHex(8)}`;
+      const digest = await sha256Hex(JSON.stringify(report));
+      const attestationMessage = `ORI-ALPHA-V1|${receiptId}|${digest}|${auth.txCheck.txHash}|${issuedAt}`;
+      const kp = await getPqKeypair(env);
+      const mlDsa65SignatureBase64 = toBase64Bytes(
+        ml_dsa65.sign(new TextEncoder().encode(attestationMessage), kp.secretKey)
+      );
+      const eip712Attestation = await signEip712Attestation(env, {
+        digestHex: digest,
+        verdict: "ALLOW",
+        target: BUYBACK_ROUTER,
+        chainId: 8453,
+        verifyingContract: BUYBACK_ROUTER,
+      });
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+      const extraHeaders = auth.txCheck.settlementHeader ? { "PAYMENT-RESPONSE": auth.txCheck.settlementHeader } : {};
+      return jsonResponse(
+        {
+          ok: true,
+          receiptId,
+          billingMode: proKeyMatched ? "stripe-pro-api-key" : "x402-base-usdc",
+          dualSignature: true,
+          ...report,
+          attestationMessage,
+          mlDsa65SignatureBase64,
+          mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+          eip712Attestation,
+          issuedAt,
+        },
+        200,
+        extraHeaders
+      );
+    }
+
     if (pathname === "/api/v1/x402/multichain-validator/certify") {
       const providedKey = (request.headers.get("x-ori-api-key") || "").trim();
       const allowedKeys = String(env.ORI_PRO_API_KEYS || "")
@@ -4743,6 +4860,7 @@ export default {
         await syncProactiveOutreachQueue(env);
         await setAgentverseStatus(env, true).catch(() => {});
         await runL1WatchdogCron(env).catch(() => {});
+        await runShadowTradingCycle(env).catch(() => {});
         await env.DB.prepare(
           "INSERT INTO visitor_logs (ts, method, path, status, country, user_agent) VALUES (?, ?, ?, ?, ?, ?)"
         )
