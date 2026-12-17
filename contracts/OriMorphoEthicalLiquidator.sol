@@ -3,20 +3,18 @@ pragma solidity ^0.8.24;
 
 /**
  * @title OriMorphoEthicalLiquidator
- * @notice Minimal, zero-capital Morpho Blue Ethical Liquidator for Base Mainnet (Chain ID 8453).
+ * @notice Minimal, zero-capital Multi-Chain Morpho Blue Ethical Liquidator
+ *         for BOTH Ethereum L1 (Chain ID 1) and Base Mainnet (Chain ID 8453).
  *
- *         Uses Morpho Blue's built-in 0%-fee `onMorphoLiquidate` flash callback:
+ *         Morpho Blue Singleton (0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb) is identical
+ *         on Ethereum L1 and Base Mainnet. Uses Morpho's built-in 0%-fee `onMorphoLiquidate`
+ *         flash callback:
  *           1. Calls `MORPHO.liquidate(marketParams, borrower, seizedAssets, 0, callbackData)`
- *           2. Morpho transfers seized collateral to this contract FIRST, then calls `onMorphoLiquidate`
+ *           2. Morpho transfers seized collateral FIRST, then calls `onMorphoLiquidate`
  *           3. Callback swaps collateral -> loanToken via a WHITELISTED DEX aggregator (Odos / 0x / KyberSwap)
  *           4. Approves `repaidAssets` back to Morpho Blue
  *           5. Enforces `profit >= minProfit` (atomic revert if unprofitable) and routes 100% of net profit
- *              directly to `#18 OriAutoBuybackRouter` (0xfa73bbc991238dcfbb4796e4f170a97e32625dfd).
- *
- *         Security invariants:
- *           - `onlyOwner` entry gate + `onlyMorpho` callback gate + reentrancy guard
- *           - Strict aggregator router whitelist (never calls arbitrary unverified targets)
- *           - Zero principal required; atomic revert guarantees zero capital loss on bad quotes
+ *              to `profitReceiver` (`#18 OriAutoBuybackRouter` on Base, or L1 Sovereign Treasury/Bridge on Ethereum L1).
  */
 
 interface IERC20 {
@@ -44,10 +42,10 @@ interface IMorphoBlue {
 }
 
 contract OriMorphoEthicalLiquidator {
-    // Base Mainnet Morpho Blue Singleton
+    // Morpho Blue Singleton (identical on Ethereum L1 & Base Mainnet)
     address public constant MORPHO = 0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb;
-    // #18 OriAutoBuybackRouter on Base Mainnet
-    address public constant BUYBACK_ROUTER = 0xfa73bbc991238dcfbb4796e4f170a97e32625dfd;
+    // Immutable profit sink: #18 OriAutoBuybackRouter on Base, or L1 Treasury/Bridge on Ethereum L1
+    address public immutable profitReceiver;
 
     address public owner;
     bool private locked;
@@ -76,6 +74,8 @@ contract OriMorphoEthicalLiquidator {
     error SwapFailed();
     error InsufficientProfit(uint256 actual, uint256 required);
 
+    error InvalidProfitReceiver();
+
     modifier onlyOwner() {
         if (msg.sender != owner) revert OnlyOwner();
         _;
@@ -88,8 +88,10 @@ contract OriMorphoEthicalLiquidator {
         locked = false;
     }
 
-    constructor(address[] memory initialAggregators) {
+    constructor(address _profitReceiver, address[] memory initialAggregators) {
+        if (_profitReceiver == address(0)) revert InvalidProfitReceiver();
         owner = msg.sender;
+        profitReceiver = _profitReceiver;
         for (uint256 i = 0; i < initialAggregators.length; i++) {
             whitelistedAggregators[initialAggregators[i]] = true;
             emit AggregatorUpdated(initialAggregators[i], true);
@@ -131,7 +133,7 @@ contract OriMorphoEthicalLiquidator {
         if (profit < minProfit) revert InsufficientProfit(profit, minProfit);
 
         if (profit > 0) {
-            require(IERC20(marketParams.loanToken).transfer(BUYBACK_ROUTER, profit), "Router transfer failed");
+            require(IERC20(marketParams.loanToken).transfer(profitReceiver, profit), "Profit transfer failed");
         }
         emit LiquidationSettled(borrower, marketParams.loanToken, repaid, profit);
     }

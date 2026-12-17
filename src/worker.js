@@ -2730,7 +2730,8 @@ export default {
 
     if (pathname === "/api/v1/alpha/morpho-markets" && request.method === "GET") {
       const limit = Math.min(25, Math.max(1, Number(url.searchParams.get("limit") || 12)));
-      const data = await fetchMorphoBaseMarkets(limit);
+      const chain = url.searchParams.get("chain") || "both";
+      const data = await fetchMorphoBaseMarkets(limit, chain);
       ctx.waitUntil(logVisit(env, request, pathname, 200));
       return jsonResponse(data);
     }
