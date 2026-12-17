@@ -2670,8 +2670,9 @@ export default {
     }
 
     if (pathname === "/api/v1/alpha/scan" && request.method === "GET") {
-      const cacheKey = "alpha:scan:v1";
-      if (env.ORI_CACHE) {
+      const cacheKey = "alpha:scan:v1.1";
+      const bypassCache = url.searchParams.get("fresh") === "1";
+      if (env.ORI_CACHE && !bypassCache) {
         const cached = await env.ORI_CACHE.get(cacheKey);
         if (cached) {
           return new Response(cached, {
@@ -2680,13 +2681,21 @@ export default {
           });
         }
       }
-      const [polymarket, baseDefi] = await Promise.all([scanPredictionMarkets(), scanBaseDeFiYields()]);
+      const [polymarket, defiScan] = await Promise.all([scanPredictionMarkets(), scanBaseDeFiYields()]);
       const payload = {
         ok: true,
-        service: "ORI Market Alpha & Base DeFi Yield Scanner",
+        version: "1.1.0",
+        service: "ORI Market Alpha & Cross-Chain (Ethereum L1 <-> Base L2) Yield Scanner",
         mode: "live-free-preview",
         polymarket,
-        baseDefi,
+        baseDefi: {
+          ok: defiScan.ok,
+          source: defiScan.source,
+          qualifiedPools: defiScan.qualifiedPools,
+          topPools: defiScan.topPools,
+        },
+        ethereumL1: defiScan.ethereumL1,
+        l1VsL2Spread: defiScan.l1VsL2Spread,
         shadowPortfolioUrl: "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/alpha/portfolio",
         paidSignedSignalsUrl: "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/alpha/signals",
         priceUsdc: "0.005",

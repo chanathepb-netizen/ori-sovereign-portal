@@ -16,6 +16,7 @@
 const POLYMARKET_API =
   "https://gamma-api.polymarket.com/markets?active=true&closed=false&limit=30&order=volume24hr&ascending=false";
 const DEFILLAMA_YIELDS_API = "https://yields.llama.fi/pools";
+const ETH_L1_RPC = "https://ethereum-rpc.publicnode.com";
 
 const BLUECHIP_BASE_PROTOCOLS = new Set([
   "aave-v3",
@@ -31,6 +32,24 @@ const BLUECHIP_BASE_PROTOCOLS = new Set([
   "fluid-lending",
   "euler-v2",
   "seamless-protocol",
+]);
+
+const BLUECHIP_L1_PROTOCOLS = new Set([
+  "aave-v3",
+  "morpho-blue",
+  "morpho",
+  "compound-v3",
+  "spark",
+  "sky-lending",
+  "ethena-usde",
+  "ethena",
+  "lido",
+  "rocket-pool",
+  "pendle",
+  "fluid-lending",
+  "euler-v2",
+  "curve-dex",
+  "uniswap-v3",
 ]);
 
 const INITIAL_BANKROLL_USD = 100.0;
@@ -162,74 +181,163 @@ export async function scanPredictionMarkets() {
   }
 }
 
+async function fetchLiveL1GasGwei() {
+  try {
+    const res = await fetch(ETH_L1_RPC, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_gasPrice", params: [] }),
+    });
+    const json = await res.json();
+    const wei = BigInt(json?.result || "0x0");
+    return Number((Number(wei) / 1e9).toFixed(3));
+  } catch {
+    return 1.5; // conservative fallback gwei
+  }
+}
+
 /**
- * 2. Scan live Base Mainnet DeFi yields via DefiLlama with ORI Anti-Rug / Blue-Chip filter.
+ * 2. Scan live Base L2 + Ethereum L1 Blue-Chip DeFi yields & compute L1 <-> L2 Net Spread.
  */
 export async function scanBaseDeFiYields() {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 10000);
+  const timer = setTimeout(() => controller.abort(), 11000);
   try {
-    const res = await fetch(DEFILLAMA_YIELDS_API, {
-      headers: { "user-agent": "ori-alpha-engine/1.0", accept: "application/json" },
-      signal: controller.signal,
-    });
+    const [res, l1GasGwei] = await Promise.all([
+      fetch(DEFILLAMA_YIELDS_API, {
+        headers: { "user-agent": "ori-alpha-engine/1.1", accept: "application/json" },
+        signal: controller.signal,
+      }),
+      fetchLiveL1GasGwei(),
+    ]);
     if (!res.ok) {
-      return { ok: false, source: "defillama", error: `HTTP ${res.status}`, pools: [] };
+      return { ok: false, source: "defillama", error: `HTTP ${res.status}`, topPools: [], ethereumL1: { ok: false, topPools: [] }, l1VsL2Spread: null };
     }
     const json = await res.json();
     const allPools = Array.isArray(json?.data) ? json.data : [];
 
-    const candidates = [];
+    const baseCandidates = [];
+    const l1Candidates = [];
+
     for (const p of allPools) {
-      if (p.chain !== "Base") continue;
       const tvl = safeNumber(p.tvlUsd, 0);
       const apy = safeNumber(p.apy, 0);
       const apyBase = safeNumber(p.apyBase, 0);
-      if (tvl < 1_000_000 || apy <= 1.5 || apy > 120) continue;
-
       const project = String(p.project || "").toLowerCase();
-      const isBluechip = BLUECHIP_BASE_PROTOCOLS.has(project);
       const stablecoin = Boolean(p.stablecoin);
       const noIl = String(p.ilRisk || "").toLowerCase() === "no";
 
-      // ORI Risk-Adjusted Score: prioritize audited bluechips + stablecoins + no IL + deep TVL
-      let safetyScore = 50;
-      if (isBluechip) safetyScore += 25;
-      if (stablecoin) safetyScore += 12;
-      if (noIl) safetyScore += 8;
-      if (tvl >= 10_000_000) safetyScore += 5;
-      if (apy > 40 && !isBluechip) safetyScore -= 20;
+      if (p.chain === "Base" && tvl >= 1_000_000 && apy > 1.5 && apy <= 120) {
+        const isBluechip = BLUECHIP_BASE_PROTOCOLS.has(project);
+        let safetyScore = 50;
+        if (isBluechip) safetyScore += 25;
+        if (stablecoin) safetyScore += 12;
+        if (noIl) safetyScore += 8;
+        if (tvl >= 10_000_000) safetyScore += 5;
+        if (apy > 40 && !isBluechip) safetyScore -= 20;
+        if (safetyScore < 70) continue;
 
-      if (safetyScore < 70) continue;
+        baseCandidates.push({
+          chain: "Base",
+          poolId: p.pool,
+          project: p.project,
+          symbol: p.symbol,
+          tvlUsd: Math.round(tvl),
+          apyPct: Number(apy.toFixed(2)),
+          apyBasePct: Number(apyBase.toFixed(2)),
+          stablecoin,
+          ilRisk: p.ilRisk || "unknown",
+          bluechip: isBluechip,
+          oriSafetyScore: safetyScore,
+          riskAdjustedScore: Number((apy * (safetyScore / 100)).toFixed(2)),
+          estMonthlyOn100Usd: Number(((100 * (apy / 100)) / 12).toFixed(2)),
+          estMonthlyOn1000Usd: Number(((1000 * (apy / 100)) / 12).toFixed(2)),
+        });
+      } else if (p.chain === "Ethereum" && tvl >= 10_000_000 && apy > 1.5 && apy <= 80) {
+        const isBluechip = BLUECHIP_L1_PROTOCOLS.has(project);
+        if (!isBluechip) continue;
+        let safetyScore = 72;
+        if (stablecoin) safetyScore += 13;
+        if (noIl) safetyScore += 8;
+        if (tvl >= 100_000_000) safetyScore += 5;
+        if (safetyScore < 75) continue;
 
-      const riskAdjustedScore = Number((apy * (safetyScore / 100)).toFixed(2));
-      candidates.push({
-        poolId: p.pool,
-        project: p.project,
-        symbol: p.symbol,
-        tvlUsd: Math.round(tvl),
-        apyPct: Number(apy.toFixed(2)),
-        apyBasePct: Number(apyBase.toFixed(2)),
-        stablecoin,
-        ilRisk: p.ilRisk || "unknown",
-        bluechip: isBluechip,
-        oriSafetyScore: safetyScore,
-        riskAdjustedScore,
-        estMonthlyOn100Usd: Number(((100 * (apy / 100)) / 12).toFixed(2)),
-        estMonthlyOn1000Usd: Number(((1000 * (apy / 100)) / 12).toFixed(2)),
-      });
+        l1Candidates.push({
+          chain: "Ethereum",
+          poolId: p.pool,
+          project: p.project,
+          symbol: p.symbol,
+          tvlUsd: Math.round(tvl),
+          apyPct: Number(apy.toFixed(2)),
+          apyBasePct: Number(apyBase.toFixed(2)),
+          stablecoin,
+          ilRisk: p.ilRisk || "unknown",
+          bluechip: true,
+          oriSafetyScore: Math.min(98, safetyScore),
+          riskAdjustedScore: Number((apy * (Math.min(98, safetyScore) / 100)).toFixed(2)),
+        });
+      }
     }
 
-    candidates.sort((a, b) => b.riskAdjustedScore - a.riskAdjustedScore);
+    baseCandidates.sort((a, b) => b.riskAdjustedScore - a.riskAdjustedScore);
+    l1Candidates.sort((a, b) => b.riskAdjustedScore - a.riskAdjustedScore);
+
+    // Compare best stablecoin zero-IL pools on Ethereum L1 vs Base L2
+    const bestBaseStable = baseCandidates.find((p) => p.stablecoin && p.ilRisk === "no") || baseCandidates[0] || null;
+    const bestL1Stable = l1Candidates.find((p) => p.stablecoin && p.ilRisk === "no") || l1Candidates[0] || null;
+
+    // Round-trip L1 Gas (approve+deposit+withdraw ~320k gas) + ~$1 CCTP/Across bridge
+    const estEthUsd = 3000;
+    const estL1RoundTripCostUsd = Number(((320000 * l1GasGwei * 1e-9 * estEthUsd) + 1.0).toFixed(2));
+    const estBaseRoundTripCostUsd = 0.02;
+
+    let l1VsL2Spread = null;
+    if (bestBaseStable && bestL1Stable) {
+      const apyDiffPct = Number((bestL1Stable.apyPct - bestBaseStable.apyPct).toFixed(2));
+      const extraCostUsd = Math.max(0.01, Number((estL1RoundTripCostUsd - estBaseRoundTripCostUsd).toFixed(2)));
+      // Break-even capital for a 30-day hold to recover extra L1 gas + bridge cost
+      const breakEven30dCapitalUsd =
+        apyDiffPct > 0 ? Math.round((extraCostUsd / ((apyDiffPct / 100) / 12))) : null;
+
+      l1VsL2Spread = {
+        liveL1GasGwei: l1GasGwei,
+        estL1RoundTripCostUsd,
+        estBaseRoundTripCostUsd,
+        bestBaseStable: {
+          project: bestBaseStable.project,
+          symbol: bestBaseStable.symbol,
+          apyPct: bestBaseStable.apyPct,
+          tvlUsd: bestBaseStable.tvlUsd,
+        },
+        bestL1Stable: {
+          project: bestL1Stable.project,
+          symbol: bestL1Stable.symbol,
+          apyPct: bestL1Stable.apyPct,
+          tvlUsd: bestL1Stable.tvlUsd,
+        },
+        l1MinusBaseApyPct: apyDiffPct,
+        breakEven30dCapitalUsd,
+        routingRecommendation:
+          apyDiffPct <= 0
+            ? "STAY_BASE_L2 (Base L2 beats Ethereum L1 on both APY and gas)"
+            : `STAY_BASE_L2 for capital < $${breakEven30dCapitalUsd}; BRIDGE_TO_L1 for capital >= $${breakEven30dCapitalUsd} (30d horizon)`,
+      };
+    }
 
     return {
       ok: true,
-      source: "defillama-yields-base-live",
-      qualifiedPools: candidates.length,
-      topPools: candidates.slice(0, 8),
+      source: "defillama-yields-base-and-ethereum-l1-live",
+      qualifiedPools: baseCandidates.length,
+      topPools: baseCandidates.slice(0, 8),
+      ethereumL1: {
+        ok: true,
+        qualifiedPools: l1Candidates.length,
+        topPools: l1Candidates.slice(0, 6),
+      },
+      l1VsL2Spread,
     };
   } catch (err) {
-    return { ok: false, source: "defillama", error: err.message, pools: [] };
+    return { ok: false, source: "defillama", error: err.message, topPools: [], ethereumL1: { ok: false, topPools: [] }, l1VsL2Spread: null };
   } finally {
     clearTimeout(timer);
   }
