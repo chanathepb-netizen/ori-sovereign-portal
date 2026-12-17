@@ -32,6 +32,10 @@ import {
   runShadowTradingCycle,
   getShadowPortfolio,
 } from "./market_alpha_engine.js";
+import {
+  fetchMorphoBaseMarkets,
+  simulateBaseLiquidation,
+} from "./morpho_liquidation_sim.js";
 import oriSoulProfile from "./ori_soul_profile.json";
 
 const FOUNDER_WALLET = "0x140A34794519C9dD52538345c1A6BC4779dd38C5";
@@ -2722,6 +2726,25 @@ export default {
       const result = await runShadowTradingCycle(env);
       ctx.waitUntil(logVisit(env, request, pathname, 200));
       return jsonResponse(result);
+    }
+
+    if (pathname === "/api/v1/alpha/morpho-markets" && request.method === "GET") {
+      const limit = Math.min(25, Math.max(1, Number(url.searchParams.get("limit") || 12)));
+      const data = await fetchMorphoBaseMarkets(limit);
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+      return jsonResponse(data);
+    }
+
+    if (pathname === "/api/v1/alpha/liquidation-sim" && request.method === "POST") {
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (_) {
+        return jsonResponse({ ok: false, error: "Invalid JSON body" }, 400);
+      }
+      const sim = await simulateBaseLiquidation(body);
+      ctx.waitUntil(logVisit(env, request, pathname, sim.ok ? 200 : 400));
+      return jsonResponse(sim, sim.ok ? 200 : 400);
     }
 
     if (pathname === "/api/v1/x402/alpha/signals") {
