@@ -23,7 +23,7 @@
 
 ## 🏛️ Protocol Overview
 
-**ORI Sovereign Garden** is a verified 18-contract Web3/Web4 sovereign civilization substrate deployed on **Base Mainnet (Chain ID 8453)**, combining:
+**ORI Sovereign Garden** is a verified 20-contract Web3/Web4 sovereign civilization substrate deployed on **Base Mainnet (Chain ID 8453)**, combining:
 * **Tri-Token Ethics (`$ORI-COUNCIL`, `$TZEDEK` Soulbound Merit, `$MACHATZIT`):** Hard-capped 1,000,000 supply, deflationary Altar Gas Burn, and non-plutocratic governance.
 * **Autonomous Agent Guild (`#09`) & DePIN Compute Marketplace (`#12`):** On-chain AI task escrow & GPU compute settlement with automatic 5% `Pe'ah` public-goods tithe.
 * **Golem Autoimmune Firewall (`#13`) & x402 Payment Gateway:** Real-time MEV & threat intelligence accessible via standard **HTTP 402 (x402)** micropayments in `$ORI-COUNCIL` or `USDC`.
@@ -108,7 +108,7 @@ See [SECURITY.md](./SECURITY.md) for our One-Way Edge DMZ isolation model and [L
 
 ---
 
-## ✅ 18 / 18 Verified Smart Contracts (Base Mainnet)
+## ✅ 20 / 20 Verified Smart Contracts (Base Mainnet)
 
 | # | Contract | BaseScan Address |
 | :---: | :--- | :--- |
@@ -130,6 +130,8 @@ See [SECURITY.md](./SECURITY.md) for our One-Way Edge DMZ isolation model and [L
 | **16** | `PostQuantumLatticeVault` | [`0x0f99C1eD42B58C57C2A4310C0540A3bD36f97A88`](https://basescan.org/address/0x0f99C1eD42B58C57C2A4310C0540A3bD36f97A88#code) |
 | **17** | `WrappedOri` (`$wORI` 1:1 ERC-20) | [`0x7B8602484F2CeBc89c9fC8e1EAC85BA4be1c8686`](https://basescan.org/address/0x7B8602484F2CeBc89c9fC8e1EAC85BA4be1c8686#code) |
 | **18** | `OriAutoBuybackRouter` (`ETH/USDC -> $wORI`) | [`0xfa73bbc991238dcfbb4796e4f170a97e32625dfd`](https://basescan.org/address/0xfa73bbc991238dcfbb4796e4f170a97e32625dfd#code) |
+| **19** | `OriEip712Verifier` (`Cross-Chain L1 <-> Base EIP-712`) | [`0x59880421Bc35f2799a53C296A18C0E5d5a79D5eC`](https://basescan.org/address/0x59880421Bc35f2799a53C296A18C0E5d5a79D5eC#code) |
+| **20** | `OriMorphoEthicalLiquidator` (`0%-Fee Callback -> #18`) | [`0x2562F4c9Cd4e7430f3568A13a78294A835532BEF`](https://basescan.org/address/0x2562F4c9Cd4e7430f3568A13a78294A835532BEF#code) |
 
 ---
 
