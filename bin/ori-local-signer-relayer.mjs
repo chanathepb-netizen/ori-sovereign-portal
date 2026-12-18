@@ -61,9 +61,13 @@ const KYBERSWAP_BASE_API = "https://aggregator-api.kyberswap.com/base/api/v1";
 const KYBERSWAP_ROUTER_LOWER = "0x6131b5fae19ea4f9d964eac0408e4408b66337b5";
 const NATIVE_ETH_SENTINEL = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE";
 
-// Strict Immutable Target Whitelist (Base Mainnet)
+// Strict Immutable Target Whitelist (Base Mainnet — DeFi + DeAI)
 const ALLOWED_TARGETS = new Set([
-  LIQUIDATOR_CONTRACT,
+  LIQUIDATOR_CONTRACT, // Live #20 v2 OriMorphoEthicalLiquidator
+  "0x59880421bc35f2799a53c296a18c0e5d5a79d5ec", // Live #19 OriEip712Verifier
+  "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd", // Live #18 OriAutoBuybackRouter
+  "0x2ceed8a498e710c649da245d6e92ef9c0db2b8aa", // Olas Mech #789 (Base Mainnet)
+  "0xf24ee42eda0fc9b33b7d41b06ee8ccd2ef7c5020", // Olas Mech Marketplace Proxy (Base)
   "0xee8f4ec5672f09119b96ab6fb59c27e1b7e44b61", // Gauntlet USDC Prime (Morpho)
   "0xbeef010f9cb27031ad51e3333f9af9c6b1228183", // Steakhouse USDC (Morpho)
   "0xc1256ae5ff1cf2719d4937adb3bbccab2e00a2ca", // Moonwell Flagship USDC (Morpho)

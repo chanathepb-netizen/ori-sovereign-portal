@@ -185,6 +185,12 @@ async function handleJobFunded(ev) {
     ...report,
     ...(nvidiaSafetyReview ? { nvidiaSafetyReview } : {}),
     routedEndpoint: endpoint,
+    onChainVerifier: {
+      chainId: 8453,
+      verifierContract: "0x59880421Bc35f2799a53C296A18C0E5d5a79D5eC",
+      attesterAddress: "0x594663914ff8c0b7f8f2ddc3a96f1b6d359e6c63",
+      signerDiscoveryUrl: "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/attestation/signer",
+    },
     seal: "ORI-𓆃",
   });
 

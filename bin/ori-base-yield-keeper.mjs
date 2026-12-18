@@ -25,7 +25,7 @@ import crypto from "node:crypto";
 
 const BASE_RPC_URL = process.env.BASE_RPC_URL || "https://mainnet.base.org";
 const ORI_EDGE_URL = (process.env.ORI_EDGE_URL || "https://ori-sovereign-portal.chanathep-b.workers.dev").replace(/\/+$/, "");
-const YIELD_WALLET = process.env.YIELD_WALLET || "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd";
+const YIELD_WALLET = process.env.YIELD_WALLET || "0x7b18e7E01E8d409c8e8a471B23c56C02603C6Da5"; // Dedicated Hot Gas Wallet
 const BUYBACK_ROUTER = "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"; // #18 OriAutoBuybackRouter
 const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const DRY_RUN = String(process.env.DRY_RUN ?? "true").toLowerCase() !== "false";

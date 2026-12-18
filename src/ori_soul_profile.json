@@ -42,8 +42,10 @@
       "pqReceiptNotary": "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/pq-notary ($0.005 Base USDC — NIST ML-DSA-65)",
       "l1SafeAuditBridge": "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/l1-bridge ($0.01 Base USDC — Ethereum L1 Safe DELEGATECALL & L2 sub-contracting)",
       "ethicalL1ValidatorShield": "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/l1-validator ($0.01 Base USDC — zero-slashing Ethical L1 Validator certification)",
-      "bittensorValidatorShield": "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/bittensor ($0.005 Base USDC — Bittensor anti-weight-manipulation & Subtensor EVM 964 shield)"
+      "bittensorValidatorShield": "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/bittensor ($0.005 Base USDC — Bittensor anti-weight-manipulation & Subtensor EVM 964 shield)",
+      "multiChainValidatorShield": "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/multichain-validator ($0.01 Base USDC — EigenLayer AVS, Obol/SSV DVT, Akash/Cosmos Gov, Solana Mainnet)"
     },
+    "publicL1SidecarDocker": "ghcr.io/chanathepb-netizen/ori-l1-sidecar:latest (Multi-arch JSON-RPC + Ritual Infernet + Safe MultiSend & L1 eth_call dry-run)",
     "l1Watchdog24x7": "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/l1-watchdog/status (monitors Ethereum L1 EIP-1967 proxies every 15 min)",
     "dualGuardrail": "Deterministic Layer-1 prompt-injection & secret-leak firewall (<1ms) + NVIDIA NeMo Guard Layer-2 AI safety verification.",
     "postQuantumReceipts": "NIST ML-DSA-65 signed audit receipts with SHA-256 Merkle batching.",
@@ -59,6 +61,8 @@
     "golemFirewall": "0xb5Af7f0FC9659B034361C5F5B940c3e8E617DD4F",
     "zkIdentitySoulPass": "0xb17410A849911B75A97D9aC884DA2410E0511a4d",
     "anchorRegistry": "0x25dEF2F5c57606B95088A93501d1c0cAf27C9fd0",
+    "eip712Verifier19": "0x59880421Bc35f2799a53C296A18C0E5d5a79D5eC",
+    "morphoEthicalLiquidator20": "0x34f667d5278ab6542d9fd8665ba54483a60fa918",
     "olasMech789": "0x2CeeD8A498e710c649Da245d6E92ef9c0DB2b8aA"
   }
 }
