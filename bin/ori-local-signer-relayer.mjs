@@ -53,6 +53,13 @@ const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET || "";
 const LIQUIDATOR_CONTRACT = (process.env.LIQUIDATOR_CONTRACT || "0x2562F4c9Cd4e7430f3568A13a78294A835532BEF").toLowerCase();
 const MAX_DAILY_TX = Number(process.env.MAX_DAILY_TX || 0); // 0 = unlimited daily tx
 const DRY_RUN_RELAYER = String(process.env.RELAYER_DRY_RUN ?? "false").toLowerCase() === "true";
+const AUTO_REFILL_GAS = String(process.env.AUTO_REFILL_GAS ?? "true").toLowerCase() !== "false";
+const LOW_GAS_THRESHOLD_ETH = Number(process.env.LOW_GAS_THRESHOLD_ETH || 0.0005); // ~$1.50 on Base
+const REFILL_USDC_AMOUNT = Number(process.env.REFILL_USDC_AMOUNT || 2); // swap $2 USDC -> ETH
+const PAYMASTER_RPC_URL = process.env.PAYMASTER_RPC_URL || ""; // Optional Base ERC-4337 Paymaster
+const KYBERSWAP_BASE_API = "https://aggregator-api.kyberswap.com/base/api/v1";
+const KYBERSWAP_ROUTER_LOWER = "0x6131b5fae19ea4f9d964eac0408e4408b66337b5";
+const NATIVE_ETH_SENTINEL = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE";
 
 // Strict Immutable Target Whitelist (Base Mainnet)
 const ALLOWED_TARGETS = new Set([
@@ -61,6 +68,7 @@ const ALLOWED_TARGETS = new Set([
   "0xbeef010f9cb27031ad51e3333f9af9c6b1228183", // Steakhouse USDC (Morpho)
   "0xc1256ae5ff1cf2719d4937adb3bbccab2e00a2ca", // Moonwell Flagship USDC (Morpho)
   "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", // Base USDC (approve only)
+  KYBERSWAP_ROUTER_LOWER, // KyberSwap Router (USDC -> ETH auto gas refill)
 ]);
 const BASE_USDC_LOWER = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 
@@ -190,6 +198,80 @@ function sendJson(res, status, obj) {
   res.end(JSON.stringify(obj));
 }
 
+async function getGasTankStatus(walletAddr) {
+  if (!walletAddr) return { ethBalance: 0, usdcBalance: 0, needsRefill: false };
+  const padAddr = walletAddr.replace(/^0x/i, "").toLowerCase().padStart(64, "0");
+  const [ethRes, usdcRes] = await Promise.all([
+    baseRpc("eth_getBalance", [walletAddr, "latest"]),
+    baseRpc("eth_call", [{ to: BASE_USDC_LOWER, data: "0x70a08231" + padAddr }, "latest"]),
+  ]);
+  const ethBalance = Number((Number(BigInt(ethRes.result || "0x0")) / 1e18).toFixed(6));
+  const usdcBalance = Number((Number(BigInt(usdcRes.result || "0x0")) / 1e6).toFixed(4));
+  return {
+    ethBalance,
+    usdcBalance,
+    lowThresholdEth: LOW_GAS_THRESHOLD_ETH,
+    needsRefill: ethBalance < LOW_GAS_THRESHOLD_ETH,
+    canAutoRefill: ethBalance < LOW_GAS_THRESHOLD_ETH && usdcBalance >= REFILL_USDC_AMOUNT,
+    autoRefillEnabled: AUTO_REFILL_GAS,
+    paymasterConfigured: Boolean(PAYMASTER_RPC_URL),
+  };
+}
+
+/**
+ * Self-Funding Gas Top-Up: builds a KyberSwap USDC -> Base ETH swap route when ETH < threshold.
+ */
+async function checkAndRefillGas(signer) {
+  if (!AUTO_REFILL_GAS || !signer) return { refilled: false, reason: "disabled_or_no_signer" };
+  const tank = await getGasTankStatus(signer.address);
+  if (!tank.canAutoRefill) return { refilled: false, tank };
+
+  const amountInRaw = String(Math.floor(REFILL_USDC_AMOUNT * 1e6));
+  const r1 = await fetch(
+    `${KYBERSWAP_BASE_API}/routes?tokenIn=${BASE_USDC_LOWER}&tokenOut=${NATIVE_ETH_SENTINEL}&amountIn=${amountInRaw}`,
+    { headers: { "x-client-id": "ori-auto-gas-refill" } }
+  );
+  const j1 = await r1.json();
+  if (j1.code !== 0 || !j1.data?.routeSummary) {
+    return { refilled: false, reason: "no_kyber_refill_route", tank };
+  }
+  const r2 = await fetch(`${KYBERSWAP_BASE_API}/route/build`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-client-id": "ori-auto-gas-refill" },
+    body: JSON.stringify({
+      routeSummary: j1.data.routeSummary,
+      sender: signer.address,
+      recipient: signer.address,
+      slippageTolerance: 100, // 1%
+    }),
+  });
+  const j2 = await r2.json();
+  if (j2.code !== 0 || !j2.data?.data) {
+    return { refilled: false, reason: "kyber_build_failed", tank };
+  }
+  if (DRY_RUN_RELAYER) {
+    return { refilled: false, mode: "DRY_RUN_REFILL_READY", usdcSwapped: REFILL_USDC_AMOUNT, estEthOut: j1.data.routeSummary.amountOut, tank };
+  }
+  // Note: requires prior one-time USDC approval to KyberSwap router
+  const [nonceRes, feeRes] = await Promise.all([
+    baseRpc("eth_getTransactionCount", [signer.address, "pending"]),
+    baseRpc("eth_gasPrice", []),
+  ]);
+  const maxFeePerGas = BigInt(feeRes.result || "0x989680") * 2n + 1000000n;
+  const signed = await signEip1559Tx(signer.privBytes, {
+    chainId: 8453,
+    nonce: BigInt(nonceRes.result || "0x0"),
+    maxPriorityFeePerGas: 1000000n,
+    maxFeePerGas,
+    gasLimit: 350000n,
+    to: j2.data.routerAddress || KYBERSWAP_ROUTER_LOWER,
+    value: 0n,
+    data: j2.data.data,
+  });
+  const sendRes = await baseRpc("eth_sendRawTransaction", [signed.rawTxHex]);
+  return { refilled: !sendRes.error, txHash: sendRes.result || null, error: sendRes.error?.message || null, tank };
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const signer = getSignerKey();
   const server = http.createServer(async (req, res) => {
@@ -197,12 +279,56 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       return sendJson(res, 200, {
         ok: true,
         service: "ori-local-signer-relayer",
+        version: "1.1.0",
         chainId: 8453,
         hotWalletLoaded: Boolean(signer),
         hotWalletAddress: signer?.address || null,
         dailyTxCount,
         maxDailyTx: MAX_DAILY_TX,
+        autoRefillGas: AUTO_REFILL_GAS,
+        paymasterConfigured: Boolean(PAYMASTER_RPC_URL),
         whitelistedTargets: Array.from(ALLOWED_TARGETS),
+      });
+    }
+
+    if (req.method === "GET" && req.url === "/gas-status") {
+      const tank = await getGasTankStatus(signer?.address || null);
+      return sendJson(res, 200, { ok: true, wallet: signer?.address || null, ...tank });
+    }
+
+    if (req.method === "POST" && req.url === "/gas-refill") {
+      const out = await checkAndRefillGas(signer);
+      return sendJson(res, 200, { ok: true, ...out });
+    }
+
+    // Pay-on-Delivery / Zero-Gas Off-Chain Signed Quote (Taker/Buyer pays L1/L2 gas on settlement!)
+    if (req.method === "POST" && req.url === "/gasless-quote") {
+      if (!signer) return sendJson(res, 503, { ok: false, error: "HOT_GAS_PRIVATE_KEY_NOT_CONFIGURED" });
+      const rawBody = await readRawBody(req);
+      let body = {};
+      try {
+        body = JSON.parse(rawBody);
+      } catch {
+        return sendJson(res, 400, { ok: false, error: "INVALID_JSON" });
+      }
+      const payloadDigest = keccak256Bytes(rawBody);
+      const sigRecovered = await secp.signAsync(payloadDigest, signer.privBytes, {
+        prehash: false,
+        lowS: true,
+        format: "recovered",
+      });
+      const ethSig = new Uint8Array(65);
+      ethSig.set(sigRecovered.slice(1, 65), 0);
+      ethSig[64] = sigRecovered[0] + 27;
+      return sendJson(res, 200, {
+        ok: true,
+        mode: "GASLESS_TAKER_PAYS_ON_DELIVERY",
+        gasSpentByOriEth: 0,
+        signer: signer.address,
+        digest: bytesToHex(payloadDigest),
+        signature: bytesToHex(ethSig),
+        payload: body,
+        issuedAt: new Date().toISOString(),
       });
     }
 
