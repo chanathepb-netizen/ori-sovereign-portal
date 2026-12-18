@@ -12,7 +12,7 @@
  *        - Audited Base Morpho ERC-4626 Vaults (Gauntlet, Steakhouse, Moonwell)
  *        - Base USDC (ONLY for approve(spender, amount) to whitelisted vaults)
  *   3. Zero ETH Value Out: rejects any tx with `value != 0`.
- *   4. Daily Tx Cap (`MAX_DAILY_TX=20`) + HMAC-SHA256 `X-ORI-Signature` authentication.
+ *   4. Unlimited daily throughput by default (`MAX_DAILY_TX=0`; set >0 only if you want an optional cap) + HMAC-SHA256 auth.
  *   5. Final `eth_call` pre-flight check right before `eth_sendRawTransaction` (Zero-Burn).
  *   6. Automatically logs real `tx_hash` to Cloudflare D1 `/api/v1/liq/execution`.
  *
@@ -51,7 +51,7 @@ const BASE_RPC_URL = process.env.BASE_RPC_URL || "https://mainnet.base.org";
 const ORI_EDGE_URL = (process.env.ORI_EDGE_URL || "https://ori-sovereign-portal.chanathep-b.workers.dev").replace(/\/+$/, "");
 const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET || "";
 const LIQUIDATOR_CONTRACT = (process.env.LIQUIDATOR_CONTRACT || "0x2562F4c9Cd4e7430f3568A13a78294A835532BEF").toLowerCase();
-const MAX_DAILY_TX = Number(process.env.MAX_DAILY_TX || 20);
+const MAX_DAILY_TX = Number(process.env.MAX_DAILY_TX || 0); // 0 = unlimited daily tx
 const DRY_RUN_RELAYER = String(process.env.RELAYER_DRY_RUN ?? "false").toLowerCase() === "true";
 
 // Strict Immutable Target Whitelist (Base Mainnet)
@@ -172,7 +172,7 @@ function validateTxPolicy({ to, data, value }) {
     dailyTxCount = 0;
     dailyWindowStart = Date.now();
   }
-  if (dailyTxCount >= MAX_DAILY_TX) return "DAILY_TX_CAP_REACHED";
+  if (MAX_DAILY_TX > 0 && dailyTxCount >= MAX_DAILY_TX) return "DAILY_TX_CAP_REACHED";
   return null;
 }
 
