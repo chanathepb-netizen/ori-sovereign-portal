@@ -28,7 +28,7 @@ const KYBERSWAP_BASE_API = "https://aggregator-api.kyberswap.com/base/api/v1";
 const KYBERSWAP_ROUTER = "0x6131B5fae19EA4f9D964eAc0408E4408b66337b5";
 
 const NODE_ID = process.env.NODE_ID || "akash-morpho-keeper-1";
-const LIQUIDATOR_CONTRACT = process.env.LIQUIDATOR_CONTRACT || "0x2562F4c9Cd4e7430f3568A13a78294A835532BEF"; // Live #20
+const LIQUIDATOR_CONTRACT = process.env.LIQUIDATOR_CONTRACT || "0x34f667d5278ab6542d9fd8665ba54483a60fa918"; // Live #20 v2 (Keeper-Enabled)
 const VERIFIER_CONTRACT = process.env.VERIFIER_CONTRACT || "0x59880421Bc35f2799a53C296A18C0E5d5a79D5eC"; // Live #19
 const KEEPER_WALLET = process.env.KEEPER_WALLET || "0x7b18e7E01E8d409c8e8a471B23c56C02603C6Da5"; // Dedicated Hot Gas Wallet
 const DRY_RUN = String(process.env.DRY_RUN ?? "true").toLowerCase() !== "false";

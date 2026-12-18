@@ -204,14 +204,15 @@
       "role": "Trustless on-chain EIP-712 ECDSA verifier (with Ethereum L1 <-> Base L2 cross-chain replay protection) paired with NIST ML-DSA-65 receipts for Safe Guards, EigenLayer AVS, and Ritual Infernet"
     },
     "20_OriMorphoEthicalLiquidator": {
-      "name": "ORI Morpho Blue Ethical Liquidator (0%-Fee Flash Callback)",
-      "address": "0x2562F4c9Cd4e7430f3568A13a78294A835532BEF",
+      "name": "ORI Morpho Blue Ethical Liquidator v2 (0%-Fee Flash Callback + Keeper Role)",
+      "address": "0x34f667d5278ab6542d9fd8665ba54483a60fa918",
+      "keeper": "0x7b18e7E01E8d409c8e8a471B23c56C02603C6Da5",
       "morphoSingleton": "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb",
       "profitReceiver": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd",
-      "basescan": "https://basescan.org/address/0x2562F4c9Cd4e7430f3568A13a78294A835532BEF",
-      "sourcify": "https://repo.sourcify.dev/8453/0x2562F4c9Cd4e7430f3568A13a78294A835532BEF/",
-      "status": "LIVE_DEPLOYED_VERIFIED",
-      "role": "Zero-capital Morpho Blue 0%-fee callback ethical liquidator routing 100% net profit directly to #18 OriAutoBuybackRouter"
+      "basescan": "https://basescan.org/address/0x34f667d5278ab6542d9fd8665ba54483a60fa918",
+      "v1LegacyAddress": "0x2562F4c9Cd4e7430f3568A13a78294A835532BEF",
+      "status": "LIVE_DEPLOYED",
+      "role": "Zero-capital Morpho Blue 0%-fee callback ethical liquidator with dedicated Hot Gas Keeper role routing 100% net profit directly to #18 OriAutoBuybackRouter"
     }
   }
 }

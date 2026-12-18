@@ -50,7 +50,7 @@ const PORT = Number(process.env.RELAYER_PORT || 8409);
 const BASE_RPC_URL = process.env.BASE_RPC_URL || "https://mainnet.base.org";
 const ORI_EDGE_URL = (process.env.ORI_EDGE_URL || "https://ori-sovereign-portal.chanathep-b.workers.dev").replace(/\/+$/, "");
 const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET || "";
-const LIQUIDATOR_CONTRACT = (process.env.LIQUIDATOR_CONTRACT || "0x2562F4c9Cd4e7430f3568A13a78294A835532BEF").toLowerCase();
+const LIQUIDATOR_CONTRACT = (process.env.LIQUIDATOR_CONTRACT || "0x34f667d5278ab6542d9fd8665ba54483a60fa918").toLowerCase();
 const MAX_DAILY_TX = Number(process.env.MAX_DAILY_TX || 0); // 0 = unlimited daily tx
 const DRY_RUN_RELAYER = String(process.env.RELAYER_DRY_RUN ?? "false").toLowerCase() === "true";
 const AUTO_REFILL_GAS = String(process.env.AUTO_REFILL_GAS ?? "true").toLowerCase() !== "false";

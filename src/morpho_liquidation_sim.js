@@ -15,7 +15,7 @@ const RPCS = {
 const MORPHO_GRAPHQL = "https://api.morpho.org/graphql";
 export const MORPHO_BLUE_SINGLETON = "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb";
 export const BUYBACK_ROUTER_BASE = "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd";
-export const DEPLOYED_LIQUIDATOR_BASE = "0x2562F4c9Cd4e7430f3568A13a78294A835532BEF"; // Live #20 OriMorphoEthicalLiquidator (Sourcify Verified)
+export const DEPLOYED_LIQUIDATOR_BASE = "0x34f667d5278ab6542d9fd8665ba54483a60fa918"; // Live #20 v2 OriMorphoEthicalLiquidator (Keeper-Enabled)
 export const SOVEREIGN_TREASURY_L1 = "0x140A34794519C9dD52538345c1A6BC4779dd38C5";
 
 async function evmRpcCall(chainKey, method, params = []) {

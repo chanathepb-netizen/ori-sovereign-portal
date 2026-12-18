@@ -103,7 +103,7 @@
     "postQuantumVault": "0x0f99C1eD42B58C57C2A4310C0540A3bD36f97A88",
     "autoBuybackRouter": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd",
     "eip712Verifier": "0x59880421Bc35f2799a53C296A18C0E5d5a79D5eC",
-    "morphoEthicalLiquidator": "0x2562F4c9Cd4e7430f3568A13a78294A835532BEF"
+    "morphoEthicalLiquidator": "0x34f667d5278ab6542d9fd8665ba54483a60fa918"
   },
   "olasMech": {
     "network": "eip155:8453",

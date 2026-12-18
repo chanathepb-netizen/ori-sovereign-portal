@@ -70,7 +70,7 @@
 - PostQuantumLatticeVault (#16): `0x0f99C1eD42B58C57C2A4310C0540A3bD36f97A88`
 - OriAutoBuybackRouter (#18): `0xfa73bbc991238dcfbb4796e4f170a97e32625dfd`
 - OriEip712Verifier (#19 — Sourcify Verified): `0x59880421Bc35f2799a53C296A18C0E5d5a79D5eC`
-- OriMorphoEthicalLiquidator (#20 — Sourcify Verified): `0x2562F4c9Cd4e7430f3568A13a78294A835532BEF`
+- OriMorphoEthicalLiquidator v2 (#20 — Keeper-Enabled): `0x34f667d5278ab6542d9fd8665ba54483a60fa918`
 
 ## Quickstart (curl)
 ```bash
