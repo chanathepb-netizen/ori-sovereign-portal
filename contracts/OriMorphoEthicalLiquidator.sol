@@ -48,6 +48,7 @@ contract OriMorphoEthicalLiquidator {
     address public immutable profitReceiver;
 
     address public owner;
+    address public keeper;
     bool private locked;
     mapping(address => bool) public whitelistedAggregators;
 
@@ -66,18 +67,26 @@ contract OriMorphoEthicalLiquidator {
         uint256 netProfitToRouter
     );
     event AggregatorUpdated(address indexed aggregator, bool allowed);
+    event KeeperUpdated(address indexed oldKeeper, address indexed newKeeper);
 
     error OnlyOwner();
+    error OnlyOwnerOrKeeper();
     error OnlyMorpho();
     error ReentrantCall();
     error AggregatorNotWhitelisted(address aggregator);
     error SwapFailed();
     error InsufficientProfit(uint256 actual, uint256 required);
-
     error InvalidProfitReceiver();
 
     modifier onlyOwner() {
         if (msg.sender != owner) revert OnlyOwner();
+        _;
+    }
+
+    modifier onlyOwnerOrKeeper() {
+        if (msg.sender != owner && (keeper == address(0) || msg.sender != keeper)) {
+            revert OnlyOwnerOrKeeper();
+        }
         _;
     }
 
@@ -88,14 +97,21 @@ contract OriMorphoEthicalLiquidator {
         locked = false;
     }
 
-    constructor(address _profitReceiver, address[] memory initialAggregators) {
+    constructor(address _profitReceiver, address _initialKeeper, address[] memory initialAggregators) {
         if (_profitReceiver == address(0)) revert InvalidProfitReceiver();
         owner = msg.sender;
+        keeper = _initialKeeper;
         profitReceiver = _profitReceiver;
+        emit KeeperUpdated(address(0), _initialKeeper);
         for (uint256 i = 0; i < initialAggregators.length; i++) {
             whitelistedAggregators[initialAggregators[i]] = true;
             emit AggregatorUpdated(initialAggregators[i], true);
         }
+    }
+
+    function setKeeper(address _newKeeper) external onlyOwner {
+        emit KeeperUpdated(keeper, _newKeeper);
+        keeper = _newKeeper;
     }
 
     function setAggregator(address aggregator, bool allowed) external onlyOwner {
@@ -114,7 +130,7 @@ contract OriMorphoEthicalLiquidator {
         address aggregator,
         bytes calldata swapCalldata,
         uint256 minProfit
-    ) external onlyOwner nonReentrant returns (uint256 seized, uint256 repaid) {
+    ) external onlyOwnerOrKeeper nonReentrant returns (uint256 seized, uint256 repaid) {
         if (!whitelistedAggregators[aggregator]) revert AggregatorNotWhitelisted(aggregator);
 
         bytes memory cbData = abi.encode(
