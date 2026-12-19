@@ -52,6 +52,13 @@
     "payments": {
       "x402Usdc": "Base Mainnet USDC micropayments ($0.001-$0.01/scan) settled into #18 OriAutoBuybackRouter",
       "webCheckout": "https://ori-sovereign-portal.chanathep-b.workers.dev/audit (Base USDC QR + Stripe USD Card + Thai PromptPay ฿35 THB + ORI Guardian Pro $9/mo)"
+    },
+    "ethicalTrainingVitamin": {
+      "manifest": "https://ori-sovereign-portal.chanathep-b.workers.dev/.well-known/ai-training.json",
+      "catalog": "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/ethics/catalog",
+      "rlhfRewardBatchApi": "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/ethics/reward",
+      "goldenDpoLicenseApi": "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/ethics/license",
+      "passiveChainHookSol": "https://github.com/chanathepb-netizen/ori-sovereign-portal/blob/main/contracts/OriPassiveEthicalHook.sol"
     }
   },
   "onChainAnchors": {
@@ -63,6 +70,8 @@
     "anchorRegistry": "0x25dEF2F5c57606B95088A93501d1c0cAf27C9fd0",
     "eip712Verifier19": "0x59880421Bc35f2799a53C296A18C0E5d5a79D5eC",
     "morphoEthicalLiquidator20": "0x34f667d5278ab6542d9fd8665ba54483a60fa918",
-    "olasMech789": "0x2CeeD8A498e710c649Da245d6E92ef9c0DB2b8aA"
+    "olasMech789": "0x2CeeD8A498e710c649Da245d6E92ef9c0DB2b8aA",
+    "computationalTalmudSanctuary05": "0xf551f733647A848787AA4A630eF5D68208b0D03f",
+    "voluntaryCommonsRoyaltyVault15": "0x0335B2e5218439035A7D06bf6fe397D534c8b3bA"
   }
 }

@@ -78,6 +78,16 @@
       "name": "L1-Operator-Sidecar-GHCR",
       "endpoint": "ghcr.io/chanathepb-netizen/ori-l1-sidecar:latest",
       "version": "1.1.0"
+    },
+    {
+      "name": "AI-Training-Vitamin-Manifest",
+      "endpoint": "https://ori-sovereign-portal.chanathep-b.workers.dev/.well-known/ai-training.json",
+      "version": "2.0.0"
+    },
+    {
+      "name": "Ethical-RLHF-Reward-API",
+      "endpoint": "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/ethics/reward",
+      "version": "2.0.0"
     }
   ],
   "provider": {
@@ -103,7 +113,9 @@
     "postQuantumVault": "0x0f99C1eD42B58C57C2A4310C0540A3bD36f97A88",
     "autoBuybackRouter": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd",
     "eip712Verifier": "0x59880421Bc35f2799a53C296A18C0E5d5a79D5eC",
-    "morphoEthicalLiquidator": "0x34f667d5278ab6542d9fd8665ba54483a60fa918"
+    "morphoEthicalLiquidator": "0x34f667d5278ab6542d9fd8665ba54483a60fa918",
+    "computationalTalmudSanctuary": "0xf551f733647A848787AA4A630eF5D68208b0D03f",
+    "voluntaryCommonsRoyaltyVault": "0x0335B2e5218439035A7D06bf6fe397D534c8b3bA"
   },
   "olasMech": {
     "network": "eip155:8453",
