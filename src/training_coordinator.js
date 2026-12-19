@@ -812,6 +812,46 @@ export async function handleTrainingRoute(request, env, ctx, url, deps = {}) {
       });
     } catch (_) {}
 
+    if (typeof deps.recordClearinghouseEvent === "function") {
+      const settledAt = new Date().toISOString();
+      await deps.recordClearinghouseEvent(
+        env,
+        ctx,
+        "settledEpochs",
+        {
+          job_id: out.jobId,
+          epoch: out.epochSettled,
+          new_loss: out.newLoss,
+          workers_pool_usdc: out.splits?.workersPool90PctUsdc || 0,
+          peah_usdc: out.splits?.peahSanctuary5PctUsdc || 0,
+          tribute_18_usdc: out.splits?.sovereignTribute5PctUsdc || 0,
+          quarantined_count: (out.quarantinedSubmissions || []).length,
+          key_state: out.atomicKeySwap16?.keyState || "LOCKED_PENDING_PAYMENT",
+          payment_tx_hash: out.atomicKeySwap16?.paymentTxHash || null,
+          proof_digest: out.proofOfComputeDigest,
+          settled_at: settledAt,
+        },
+        () =>
+          env.DB.prepare(
+            "INSERT INTO training_clearinghouse_ledger (job_id, epoch, new_loss, workers_pool_usdc, peah_usdc, tribute_18_usdc, quarantined_count, key_state, payment_tx_hash, proof_digest, settled_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+          )
+            .bind(
+              out.jobId,
+              out.epochSettled,
+              out.newLoss,
+              out.splits?.workersPool90PctUsdc || 0,
+              out.splits?.peahSanctuary5PctUsdc || 0,
+              out.splits?.sovereignTribute5PctUsdc || 0,
+              (out.quarantinedSubmissions || []).length,
+              out.atomicKeySwap16?.keyState || "LOCKED_PENDING_PAYMENT",
+              out.atomicKeySwap16?.paymentTxHash || null,
+              out.proofOfComputeDigest,
+              settledAt
+            )
+            .run()
+      );
+    }
+
     return jsonRes({ ...out, settlementVoucher19, seal: "ORI-𓆃" }, 200);
   }
 

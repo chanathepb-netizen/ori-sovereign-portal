@@ -19,6 +19,11 @@ services:
       - VERDIKTA_API_KEY=REPLACE_WITH_VERDIKTA_API_KEY
       - ACP_AGENT_ID=01a25cb8-d99e-7a46-82b6-036c806a91ca
       - OLAS_MECH_ADDRESS=0x2CeeD8A498e710c649Da245d6E92ef9c0DB2b8aA
+      - DEPIN_MARKETPLACE_12=0x35f1961165CbBb8761018a55A6956dFc4a73F588
+      - ROYALTY_VAULT_15=0x0335B2e5218439035A7D06bf6fe397D534c8b3bA
+      - PQ_LATTICE_VAULT_16=0x0f99C1eD42B58C57C2A4310C0540A3bD36f97A88
+      - BUYBACK_ROUTER_18=0xfa73bbc991238dcfbb4796e4f170a97e32625dfd
+      - VERIFIER_19=0x59880421Bc35f2799a53C296A18C0E5d5a79D5eC
 
   ori-l1-sidecar:
     image: ghcr.io/chanathepb-netizen/ori-l1-sidecar:latest
@@ -30,11 +35,31 @@ services:
       - BASE_RPC_URL=https://mainnet.base.org
       - SIGNER_MODE=readonly
       - OPERATOR_WALLET=0xfa73bbc991238dcfbb4796e4f170a97e32625dfd
+      - VERIFIER_19=0x59880421Bc35f2799a53C296A18C0E5d5a79D5eC
     expose:
       - port: 8080
         as: 80
         to:
           - global: true
+
+  ori-clearinghouse-validator:
+    image: node:22-alpine
+    command:
+      - sh
+      - -c
+      - |
+        apk add --no-cache git &&
+        git clone --depth 1 https://github.com/chanathepb-netizen/ori-sovereign-portal.git /app &&
+        cd /app &&
+        node bin/ori-training-spotcheck-validator.mjs --daemon
+    env:
+      - NODE_ID=akash-clearinghouse-validator-1
+      - ORI_EDGE_URL=https://ori-sovereign-portal.chanathep-b.workers.dev
+      - VALIDATOR_POLL_MS=60000
+      - DEPIN_MARKETPLACE_12=0x35f1961165CbBb8761018a55A6956dFc4a73F588
+      - ROYALTY_VAULT_15=0x0335B2e5218439035A7D06bf6fe397D534c8b3bA
+      - BUYBACK_ROUTER_18=0xfa73bbc991238dcfbb4796e4f170a97e32625dfd
+      - VERIFIER_19=0x59880421Bc35f2799a53C296A18C0E5d5a79D5eC
 
 profiles:
   compute:
@@ -54,6 +79,14 @@ profiles:
           size: 256Mi
         storage:
           size: 256Mi
+    ori-clearinghouse-validator:
+      resources:
+        cpu:
+          units: 0.25
+        memory:
+          size: 256Mi
+        storage:
+          size: 256Mi
   placement:
     dcloud:
       pricing:
@@ -61,6 +94,9 @@ profiles:
           denom: uakt
           amount: 1000
         ori-l1-sidecar:
+          denom: uakt
+          amount: 1000
+        ori-clearinghouse-validator:
           denom: uakt
           amount: 1000
 
@@ -72,4 +108,8 @@ deployment:
   ori-l1-sidecar:
     dcloud:
       profile: ori-l1-sidecar
+      count: 1
+  ori-clearinghouse-validator:
+    dcloud:
+      profile: ori-clearinghouse-validator
       count: 1

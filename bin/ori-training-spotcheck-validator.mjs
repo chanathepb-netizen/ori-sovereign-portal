@@ -19,6 +19,14 @@ import { keccak256Bytes, bytesToHex } from "../src/eip712_attestation.js";
 const ORI_EDGE_URL = (process.env.ORI_EDGE_URL || "https://ori-sovereign-portal.chanathep-b.workers.dev").replace(/\/+$/, "");
 const DEPIN_MARKETPLACE_12 = "0x35f1961165CbBb8761018a55A6956dFc4a73F588";
 const DEMO_LIVE = process.argv.includes("--demo-live");
+const DAEMON_MODE = process.argv.includes("--daemon");
+const RUN_ONCE = process.argv.includes("--once");
+const NODE_ID = process.env.NODE_ID || "akash-clearinghouse-validator-1";
+const VALIDATOR_POLL_MS = Number(process.env.VALIDATOR_POLL_MS || 60_000);
+const WATCH_JOB_IDS = String(process.env.WATCH_JOB_IDS || "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
 
 /**
  * Computes exact Cosine Similarity between two pseudo-gradient vectors (-1.0 to +1.0).
@@ -186,15 +194,79 @@ async function runLiveDemo() {
   console.log("\nALL CLEARINGHOUSE END-TO-END CHECKS PASSED!");
 }
 
+async function runDaemonCycle() {
+  const checkedAt = new Date().toISOString();
+  const [ledger, active] = await Promise.all([
+    fetch(`${ORI_EDGE_URL}/api/v1/clearinghouse/ledger`, { signal: AbortSignal.timeout(8000) })
+      .then((r) => r.json())
+      .catch((e) => ({ ok: false, error: e.message })),
+    fetch(`${ORI_EDGE_URL}/api/v1/active/status`, { signal: AbortSignal.timeout(8000) })
+      .then((r) => r.json())
+      .catch((e) => ({ ok: false, error: e.message })),
+  ]);
+
+  const watchedRooms = [];
+  for (const jobId of WATCH_JOB_IDS.slice(0, 10)) {
+    try {
+      const r = await fetch(`${ORI_EDGE_URL}/api/v1/training/rooms/${jobId}/state`, {
+        signal: AbortSignal.timeout(6000),
+      });
+      const s = await r.json();
+      watchedRooms.push({
+        jobId,
+        currentEpoch: s?.job?.current_epoch ?? null,
+        currentLoss: s?.job?.current_loss ?? null,
+        keyState: s?.job?.key_state ?? null,
+        activeWebSockets: s?.activeWebSockets ?? 0,
+      });
+    } catch (e) {
+      watchedRooms.push({ jobId, error: e.message });
+    }
+  }
+
+  const heartbeat = {
+    track: "akash_clearinghouse_validator",
+    nodeId: NODE_ID,
+    checkedAt,
+    ledgerOk: Boolean(ledger?.ok),
+    ledgerStorageMode: ledger?.storageMode || null,
+    clearinghouseCounts: ledger?.counts || null,
+    activeCommandOk: Boolean(active?.ok),
+    watchedRooms,
+  };
+
+  console.log(JSON.stringify({ event: "ori_akash_clearinghouse_heartbeat", ...heartbeat }));
+
+  // Report compact telemetry directly to Cloudflare KV (0 D1 rows_read!)
+  await postJson(`${ORI_EDGE_URL}/api/v1/active/telemetry`, heartbeat).catch(() => {});
+  return heartbeat;
+}
+
 if (DEMO_LIVE) {
   runLiveDemo().catch((err) => {
     console.error(err.message);
     process.exit(1);
   });
+} else if (DAEMON_MODE) {
+  console.log(
+    JSON.stringify({
+      event: "ori_akash_clearinghouse_validator_started",
+      nodeId: NODE_ID,
+      edgeUrl: ORI_EDGE_URL,
+      pollMs: VALIDATOR_POLL_MS,
+      watchJobs: WATCH_JOB_IDS.length,
+    })
+  );
+  await runDaemonCycle();
+  if (!RUN_ONCE) {
+    setInterval(() => {
+      runDaemonCycle().catch((err) => console.error("[Akash Validator] error:", err.message));
+    }, VALIDATOR_POLL_MS);
+  }
 } else {
   console.log(JSON.stringify({
     service: "ori-training-spotcheck-validator",
-    usage: "node bin/ori-training-spotcheck-validator.mjs --demo-live",
+    usage: "node bin/ori-training-spotcheck-validator.mjs --demo-live | --daemon [--once]",
     marketplace12: DEPIN_MARKETPLACE_12,
     edgeUrl: ORI_EDGE_URL,
   }, null, 2));

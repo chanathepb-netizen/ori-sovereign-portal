@@ -19,8 +19,28 @@ services:
       - LIQUIDATOR_CONTRACT=0x34f667d5278ab6542d9fd8665ba54483a60fa918
       - VERIFIER_CONTRACT=0x59880421Bc35f2799a53C296A18C0E5d5a79D5eC
       - KEEPER_WALLET=0x7b18e7E01E8d409c8e8a471B23c56C02603C6Da5
+      - BUYBACK_ROUTER_18=0xfa73bbc991238dcfbb4796e4f170a97e32625dfd
+      - ROYALTY_VAULT_15=0x0335B2e5218439035A7D06bf6fe397D534c8b3bA
       - DRY_RUN=true
       - BLOCK_POLL_MS=4000
+
+  ori-yield-buyback-sweeper:
+    image: node:22-alpine
+    command:
+      - sh
+      - -c
+      - |
+        apk add --no-cache git &&
+        git clone --depth 1 https://github.com/chanathepb-netizen/ori-sovereign-portal.git /app &&
+        cd /app &&
+        node bin/ori-base-yield-keeper.mjs
+    env:
+      - ORI_EDGE_URL=https://ori-sovereign-portal.chanathep-b.workers.dev
+      - BASE_RPC_URL=https://mainnet.base.org
+      - YIELD_WALLET=0x7b18e7E01E8d409c8e8a471B23c56C02603C6Da5
+      - BUYBACK_ROUTER=0xfa73bbc991238dcfbb4796e4f170a97e32625dfd
+      - DRY_RUN=true
+      - KEEPER_INTERVAL_SEC=900
 
 profiles:
   compute:
@@ -32,10 +52,21 @@ profiles:
           size: 256Mi
         storage:
           size: 256Mi
+    ori-yield-buyback-sweeper:
+      resources:
+        cpu:
+          units: 0.25
+        memory:
+          size: 256Mi
+        storage:
+          size: 256Mi
   placement:
     dcloud:
       pricing:
         ori-morpho-keeper:
+          denom: uakt
+          amount: 1000
+        ori-yield-buyback-sweeper:
           denom: uakt
           amount: 1000
 
@@ -43,4 +74,8 @@ deployment:
   ori-morpho-keeper:
     dcloud:
       profile: ori-morpho-keeper
+      count: 1
+  ori-yield-buyback-sweeper:
+    dcloud:
+      profile: ori-yield-buyback-sweeper
       count: 1

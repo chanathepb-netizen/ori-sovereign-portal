@@ -148,11 +148,54 @@ async function ensureDb(db) {
       "CREATE TABLE IF NOT EXISTS x402_conversion_events (id INTEGER PRIMARY KEY AUTOINCREMENT, event_type TEXT NOT NULL, resource TEXT NOT NULL, tx_hash TEXT, amount_usdc REAL DEFAULT 0, country TEXT, ts TEXT NOT NULL)"
     ),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_x402_conv_type ON x402_conversion_events(event_type)"),
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS enclave_tee_attestations (id INTEGER PRIMARY KEY AUTOINCREMENT, enclave_quote_hash TEXT UNIQUE NOT NULL, tee_type TEXT NOT NULL, worker_wallet TEXT NOT NULL, measurement_hex TEXT NOT NULL, verified INTEGER NOT NULL DEFAULT 0, verdict TEXT NOT NULL, mlkem16_handle TEXT, created_at TEXT NOT NULL)"
+    ),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_tee_worker_created ON enclave_tee_attestations(worker_wallet, created_at DESC)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_tee_created ON enclave_tee_attestations(created_at DESC)"),
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS compliance_ai_boms (id INTEGER PRIMARY KEY AUTOINCREMENT, bom_id TEXT UNIQUE NOT NULL, model_id TEXT NOT NULL, base_model TEXT NOT NULL, sponsor_wallet TEXT NOT NULL, billing_mode TEXT NOT NULL, digest_hex TEXT NOT NULL, unlearning_merkle_root TEXT NOT NULL, dual_signed INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL)"
+    ),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_aibom_created ON compliance_ai_boms(created_at DESC)"),
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS training_clearinghouse_ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL, epoch INTEGER NOT NULL, new_loss REAL NOT NULL, workers_pool_usdc REAL NOT NULL DEFAULT 0, peah_usdc REAL NOT NULL DEFAULT 0, tribute_18_usdc REAL NOT NULL DEFAULT 0, quarantined_count INTEGER NOT NULL DEFAULT 0, key_state TEXT NOT NULL, payment_tx_hash TEXT, proof_digest TEXT NOT NULL, settled_at TEXT NOT NULL)"
+    ),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_clearinghouse_job_epoch ON training_clearinghouse_ledger(job_id, epoch DESC)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_clearinghouse_settled ON training_clearinghouse_ledger(settled_at DESC)"),
   ]);
   try {
     await db.prepare("ALTER TABLE proactive_audits ADD COLUMN repo_url TEXT").run();
   } catch (_) {}
   dbInitialized = true;
+}
+
+const CLEARINGHOUSE_RING_KV_KEY = "ori:clearinghouse:ring:v1";
+const CLEARINGHOUSE_LEDGER_CACHE_KEY = "ori:clearinghouse:ledger_resp:v1";
+
+async function recordClearinghouseEvent(env, ctx, category, entry, d1InsertFn = null) {
+  const task = (async () => {
+    // 1. Update resilient KV ring-buffer (keeps latest 25 per category — always live even when D1 is capped!)
+    if (env?.ORI_CACHE) {
+      try {
+        const raw = await env.ORI_CACHE.get(CLEARINGHOUSE_RING_KV_KEY);
+        const ring = raw ? JSON.parse(raw) : { teeAttestations: [], aiBoms: [], settledEpochs: [] };
+        const arr = Array.isArray(ring[category]) ? ring[category] : [];
+        ring[category] = [entry, ...arr].slice(0, 25);
+        ring.updatedAt = new Date().toISOString();
+        await env.ORI_CACHE.put(CLEARINGHOUSE_RING_KV_KEY, JSON.stringify(ring), { expirationTtl: 86400 * 14 });
+        await env.ORI_CACHE.delete(CLEARINGHOUSE_LEDGER_CACHE_KEY).catch(() => {});
+      } catch (_) {}
+    }
+    // 2. Opportunistically persist into D1 (auto-succeeds cleanly once midnight UTC resets)
+    if (env?.DB && typeof d1InsertFn === "function") {
+      try {
+        await ensureDb(env.DB);
+        await d1InsertFn();
+      } catch (_) {}
+    }
+  })();
+  if (ctx?.waitUntil) ctx.waitUntil(task);
+  else await task;
 }
 
 async function buildMerkleTree(leaves) {
@@ -3064,6 +3107,86 @@ export default {
     }
 
     // ─── ORI Zero-Trust Enclave: Hardware TEE Attestation + Compliance AI-BOM (EU AI Act / SOC2) ───
+    if (pathname === "/api/v1/clearinghouse/ledger" && request.method === "GET") {
+      if (env?.ORI_CACHE) {
+        const cached = await env.ORI_CACHE.get(CLEARINGHOUSE_LEDGER_CACHE_KEY);
+        if (cached) {
+          return new Response(cached, {
+            status: 200,
+            headers: {
+              ...CORS_HEADERS,
+              "Content-Type": "application/json; charset=utf-8",
+              "x-ori-cache": "HIT",
+            },
+          });
+        }
+      }
+
+      let payload = null;
+      if (env?.DB) {
+        try {
+          await ensureDb(env.DB);
+          const [teeRows, bomRows, settleRows] = await Promise.all([
+            env.DB.prepare("SELECT enclave_quote_hash, tee_type, worker_wallet, verified, verdict, mlkem16_handle, created_at FROM enclave_tee_attestations ORDER BY created_at DESC LIMIT 10").all(),
+            env.DB.prepare("SELECT bom_id, model_id, base_model, sponsor_wallet, billing_mode, unlearning_merkle_root, dual_signed, created_at FROM compliance_ai_boms ORDER BY created_at DESC LIMIT 10").all(),
+            env.DB.prepare("SELECT job_id, epoch, new_loss, workers_pool_usdc, peah_usdc, tribute_18_usdc, quarantined_count, key_state, payment_tx_hash, settled_at FROM training_clearinghouse_ledger ORDER BY settled_at DESC LIMIT 10").all(),
+          ]);
+          const tRes = teeRows?.results || [];
+          const bRes = bomRows?.results || [];
+          const sRes = settleRows?.results || [];
+          if (tRes.length || bRes.length || sRes.length) {
+            payload = {
+              ok: true,
+              service: "ORI Sovereign Clearinghouse Ledger (TEE + AI-BOM + Training Epochs)",
+              storageMode: "D1_INDEXED_PRIMARY",
+              counts: { teeAttestations: tRes.length, aiBoms: bRes.length, settledEpochs: sRes.length },
+              teeAttestations: tRes,
+              aiBoms: bRes,
+              settledEpochs: sRes,
+              checkedAt: new Date().toISOString(),
+              seal: "ORI-𓆃",
+            };
+          }
+        } catch (_) {}
+      }
+
+      if (!payload) {
+        const rawRing = env?.ORI_CACHE ? await env.ORI_CACHE.get(CLEARINGHOUSE_RING_KV_KEY) : null;
+        const ring = rawRing ? JSON.parse(rawRing) : { teeAttestations: [], aiBoms: [], settledEpochs: [] };
+        const tArr = (ring.teeAttestations || []).slice(0, 10);
+        const bArr = (ring.aiBoms || []).slice(0, 10);
+        const sArr = (ring.settledEpochs || []).slice(0, 10);
+        payload = {
+          ok: true,
+          service: "ORI Sovereign Clearinghouse Ledger (TEE + AI-BOM + Training Epochs)",
+          storageMode: "KV_RESILIENT_FALLBACK_D1_RESETS_0000_UTC",
+          counts: {
+            teeAttestations: (ring.teeAttestations || []).length,
+            aiBoms: (ring.aiBoms || []).length,
+            settledEpochs: (ring.settledEpochs || []).length,
+          },
+          teeAttestations: tArr,
+          aiBoms: bArr,
+          settledEpochs: sArr,
+          checkedAt: new Date().toISOString(),
+          seal: "ORI-𓆃",
+        };
+      }
+
+      const bodyStr = JSON.stringify(payload);
+      if (env?.ORI_CACHE) {
+        ctx.waitUntil(env.ORI_CACHE.put(CLEARINGHOUSE_LEDGER_CACHE_KEY, bodyStr, { expirationTtl: 120 }).catch(() => {}));
+      }
+      return new Response(bodyStr, {
+        status: 200,
+        headers: {
+          ...CORS_HEADERS,
+          "Content-Type": "application/json; charset=utf-8",
+          "x-ori-cache": "MISS",
+        },
+      });
+    }
+
     if (pathname === "/api/v1/enclave/tee-attest" && request.method === "POST") {
       let body = {};
       try {
@@ -3072,6 +3195,37 @@ export default {
         return jsonResponse({ ok: false, error: "Invalid JSON body" }, 400);
       }
       const out = await verifyHardwareTeeQuote(env, body);
+      const nowIso = new Date().toISOString();
+      await recordClearinghouseEvent(
+        env,
+        ctx,
+        "teeAttestations",
+        {
+          enclave_quote_hash: out.enclaveQuoteHash,
+          tee_type: out.teeType || "UNKNOWN",
+          worker_wallet: out.workerWallet,
+          measurement_hex: String(body?.measurementHex || "").slice(0, 100),
+          verified: out.verified ? 1 : 0,
+          verdict: out.verdict,
+          mlkem16_handle: out.enclaveBoundKeyHandle?.handleId || null,
+          created_at: nowIso,
+        },
+        () =>
+          env.DB.prepare(
+            "INSERT OR IGNORE INTO enclave_tee_attestations (enclave_quote_hash, tee_type, worker_wallet, measurement_hex, verified, verdict, mlkem16_handle, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+          )
+            .bind(
+              out.enclaveQuoteHash,
+              out.teeType || "UNKNOWN",
+              out.workerWallet,
+              String(body?.measurementHex || "").slice(0, 100),
+              out.verified ? 1 : 0,
+              out.verdict,
+              out.enclaveBoundKeyHandle?.handleId || null,
+              nowIso
+            )
+            .run()
+      );
       return jsonResponse(out, out.verified ? 200 : 403);
     }
 
@@ -3096,6 +3250,38 @@ export default {
           mlDsa65PublicKeyBase64: kp.publicKeyBase64,
         };
       });
+      await recordClearinghouseEvent(
+        env,
+        ctx,
+        "aiBoms",
+        {
+          bom_id: out.aiBom.bomId,
+          model_id: out.aiBom.model.modelId,
+          base_model: out.aiBom.model.baseModel,
+          sponsor_wallet: out.aiBom.model.sponsorWallet,
+          billing_mode: "peah-free-preview",
+          digest_hex: out.digestHex,
+          unlearning_merkle_root: out.aiBom.proofOfUnlearning.merkleRoot,
+          dual_signed: out.dualSignature ? 1 : 0,
+          created_at: out.aiBom.issuedAt,
+        },
+        () =>
+          env.DB.prepare(
+            "INSERT OR IGNORE INTO compliance_ai_boms (bom_id, model_id, base_model, sponsor_wallet, billing_mode, digest_hex, unlearning_merkle_root, dual_signed, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+          )
+            .bind(
+              out.aiBom.bomId,
+              out.aiBom.model.modelId,
+              out.aiBom.model.baseModel,
+              out.aiBom.model.sponsorWallet,
+              "peah-free-preview",
+              out.digestHex,
+              out.aiBom.proofOfUnlearning.merkleRoot,
+              out.dualSignature ? 1 : 0,
+              out.aiBom.issuedAt
+            )
+            .run()
+      );
       return jsonResponse(
         { ...out, mode: "peah-free-preview", peahRemainingToday: quota.remaining },
         200,
@@ -3146,13 +3332,45 @@ export default {
           mlDsa65PublicKeyBase64: kp.publicKeyBase64,
         };
       });
+      await recordClearinghouseEvent(
+        env,
+        ctx,
+        "aiBoms",
+        {
+          bom_id: out.aiBom.bomId,
+          model_id: out.aiBom.model.modelId,
+          base_model: out.aiBom.model.baseModel,
+          sponsor_wallet: out.aiBom.model.sponsorWallet,
+          billing_mode: billingMode,
+          digest_hex: out.digestHex,
+          unlearning_merkle_root: out.aiBom.proofOfUnlearning.merkleRoot,
+          dual_signed: out.dualSignature ? 1 : 0,
+          created_at: out.aiBom.issuedAt,
+        },
+        () =>
+          env.DB.prepare(
+            "INSERT OR IGNORE INTO compliance_ai_boms (bom_id, model_id, base_model, sponsor_wallet, billing_mode, digest_hex, unlearning_merkle_root, dual_signed, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+          )
+            .bind(
+              out.aiBom.bomId,
+              out.aiBom.model.modelId,
+              out.aiBom.model.baseModel,
+              out.aiBom.model.sponsorWallet,
+              billingMode,
+              out.digestHex,
+              out.aiBom.proofOfUnlearning.merkleRoot,
+              out.dualSignature ? 1 : 0,
+              out.aiBom.issuedAt
+            )
+            .run()
+      );
       const extraHeaders = settlementHeader ? { "PAYMENT-RESPONSE": settlementHeader } : {};
       return jsonResponse({ ...out, billingMode }, 200, extraHeaders);
     }
 
     // ─── ORI Ethical Training Orchestrator & Verifiable Clearinghouse (Durable Object) ───
     if (pathname.startsWith("/api/v1/training/")) {
-      return handleTrainingRoute(request, env, ctx, url, { evaluateMoralIntent });
+      return handleTrainingRoute(request, env, ctx, url, { evaluateMoralIntent, recordClearinghouseEvent });
     }
 
     // ─── Global AI Training & RLHF Crawler Manifest ───
