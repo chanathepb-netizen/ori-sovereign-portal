@@ -14,6 +14,8 @@
     "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/l1-bridge/audit",
     "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/l1-validator/certify",
     "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/bittensor/certify",
-    "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/multichain-validator/certify"
+    "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/multichain-validator/certify",
+    "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/ethics/reward",
+    "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/ethics/license"
   ]
 }

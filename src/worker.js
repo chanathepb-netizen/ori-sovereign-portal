@@ -39,6 +39,13 @@ import {
   getActiveCommandStatus,
 } from "./outbound_value_engine.js";
 import {
+  evaluateMoralIntent,
+  evaluateRlhfBatch,
+  getEthicalCatalog,
+  deliverLicensedEthicalArtifact,
+  checkOnChainLicense15,
+} from "./ethical_alignment_gateway.js";
+import {
   fetchMorphoBaseMarkets,
   simulateBaseLiquidation,
   getLiquidatorStatus,
@@ -2843,6 +2850,123 @@ export default {
       }
       const out = await saveActiveTrackTelemetry(env, body.track || "unknown", body);
       return jsonResponse(out, out.ok ? 200 : 400);
+    }
+
+    // ─── ORI Sovereign Ethical Alignment & Protocol Licensing Rails (#05/#15/#18/#19) ───
+    if (pathname === "/api/v1/ethics/catalog" && request.method === "GET") {
+      const data = await getEthicalCatalog(env);
+      return jsonResponse(data, 200, { "x-ori-cache": "KV-DIRECT" });
+    }
+
+    if (pathname === "/api/v1/ethics/preview" && request.method === "POST") {
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (_) {
+        return jsonResponse({ ok: false, error: "Invalid JSON body" }, 400);
+      }
+      const prompt = String(body?.prompt || "").slice(0, 600);
+      const response = String(body?.response || "").slice(0, 600);
+      const calldata = String(body?.calldata || "").slice(0, 600);
+      if (!prompt && !response && !calldata) {
+        return jsonResponse({ ok: false, error: "Provide prompt, response, or calldata (max 600 chars preview)." }, 400);
+      }
+      const out = await evaluateMoralIntent(env, { prompt, response, calldata, target: body?.target });
+      return jsonResponse({ ...out, scope: "PEAH_FREE_PREVIEW_600_CHARS" }, 200);
+    }
+
+    if (pathname === "/api/v1/x402/ethics/reward" && request.method === "POST") {
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (_) {
+        body = {};
+      }
+      const providedKey = (request.headers.get("x-ori-api-key") || "").trim();
+      const allowedKeys = String(env.ORI_PRO_API_KEYS || "")
+        .split(",")
+        .map((k) => k.trim())
+        .filter((k) => k.length >= 16);
+      const proKeyMatched = Boolean(providedKey && allowedKeys.includes(providedKey));
+      const licenseeWallet = (request.headers.get("x-ori-licensee-wallet") || "").trim();
+      const onChainLicensed = !proKeyMatched && licenseeWallet ? await checkOnChainLicense15(2, licenseeWallet) : false;
+
+      let billingMode = "x402-base-usdc";
+      let settlementHeader = null;
+      if (proKeyMatched) {
+        billingMode = "stripe-pro-api-key";
+      } else if (onChainLicensed) {
+        billingMode = "commons15-onchain-license";
+      } else {
+        const auth = await authorizeX402Request(
+          request,
+          env,
+          ctx,
+          pathname,
+          request.url,
+          "ORI Constitutional RLHF / DPO Batch Reward Engine (Private Torah Intent Matrix — $0.01 Base USDC routed to #18 + #19 EIP-712 Receipt)",
+          null,
+          "10000"
+        );
+        if (!auth.ok) return auth.response;
+        settlementHeader = auth.txCheck?.settlementHeader || null;
+      }
+
+      const items = Array.isArray(body?.items) ? body.items : [body];
+      const out = await evaluateRlhfBatch(env, items);
+      const extraHeaders = settlementHeader ? { "PAYMENT-RESPONSE": settlementHeader } : {};
+      return jsonResponse({ ...out, billingMode }, 200, extraHeaders);
+    }
+
+    if (pathname === "/api/v1/x402/ethics/license" && request.method === "POST") {
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (_) {
+        body = {};
+      }
+      const artifactId = Math.max(1, Math.floor(Number(body?.artifactId || 1)));
+      const providedKey = (request.headers.get("x-ori-api-key") || "").trim();
+      const allowedKeys = String(env.ORI_PRO_API_KEYS || "")
+        .split(",")
+        .map((k) => k.trim())
+        .filter((k) => k.length >= 16);
+      const proKeyMatched = Boolean(providedKey && allowedKeys.includes(providedKey));
+      const licenseeWallet = (request.headers.get("x-ori-licensee-wallet") || body?.licensee || "").trim();
+      const onChainLicensed =
+        !proKeyMatched && licenseeWallet ? await checkOnChainLicense15(artifactId, licenseeWallet) : false;
+
+      let billingMode = "x402-base-usdc";
+      let txHash = null;
+      let settlementHeader = null;
+      if (proKeyMatched) {
+        billingMode = "stripe-pro-api-key";
+      } else if (onChainLicensed) {
+        billingMode = "commons15-onchain-license";
+      } else {
+        const auth = await authorizeX402Request(
+          request,
+          env,
+          ctx,
+          pathname,
+          request.url,
+          "ORI Torah-Protocol Golden DPO Alignment Suite v1 — Full 25-Pair Licensed Dataset + #19 EIP-712 License Certificate ($2.50 Base USDC routed to #18)",
+          null,
+          "2500000"
+        );
+        if (!auth.ok) return auth.response;
+        txHash = auth.txCheck?.txHash || null;
+        settlementHeader = auth.txCheck?.settlementHeader || null;
+      }
+
+      const delivered = await deliverLicensedEthicalArtifact(env, {
+        artifactId,
+        licensee: licenseeWallet,
+        paymentMethod: billingMode,
+        txHash,
+      });
+      const extraHeaders = settlementHeader ? { "PAYMENT-RESPONSE": settlementHeader } : {};
+      return jsonResponse(delivered, delivered.ok ? 200 : 503, extraHeaders);
     }
 
     if (pathname === "/api/v1/x402/alpha/signals") {

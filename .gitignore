@@ -4,4 +4,6 @@ node_modules/
 .env
 .env.*
 !.env.example
+private-sovereign-vault/
+*.private.json
 autonomous-economy/logs/
