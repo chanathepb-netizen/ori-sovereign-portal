@@ -33,6 +33,12 @@ import {
   getShadowPortfolio,
 } from "./market_alpha_engine.js";
 import {
+  runOutboundAdvisoryCycle,
+  getOutboundAdvisories,
+  saveActiveTrackTelemetry,
+  getActiveCommandStatus,
+} from "./outbound_value_engine.js";
+import {
   fetchMorphoBaseMarkets,
   simulateBaseLiquidation,
   getLiquidatorStatus,
@@ -2809,6 +2815,36 @@ export default {
       return jsonResponse(out, out.ok ? 200 : 400);
     }
 
+    if (pathname === "/api/v1/advisories" && request.method === "GET") {
+      let data = await getOutboundAdvisories(env);
+      if (!data.totalAdvisories) {
+        await runOutboundAdvisoryCycle(env, (e, p) => signEip712Attestation(e, p)).catch(() => {});
+        data = await getOutboundAdvisories(env);
+      }
+      return jsonResponse(data, 200);
+    }
+
+    if (pathname === "/api/v1/advisories/run" && request.method === "POST") {
+      const out = await runOutboundAdvisoryCycle(env, (e, p) => signEip712Attestation(e, p));
+      return jsonResponse(out, out.ok ? 200 : 500);
+    }
+
+    if (pathname === "/api/v1/active/status" && request.method === "GET") {
+      const out = await getActiveCommandStatus(env);
+      return jsonResponse(out, 200);
+    }
+
+    if (pathname === "/api/v1/active/telemetry" && request.method === "POST") {
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (_) {
+        return jsonResponse({ ok: false, error: "Invalid JSON body" }, 400);
+      }
+      const out = await saveActiveTrackTelemetry(env, body.track || "unknown", body);
+      return jsonResponse(out, out.ok ? 200 : 400);
+    }
+
     if (pathname === "/api/v1/x402/alpha/signals") {
       const providedKey = (request.headers.get("x-ori-api-key") || "").trim();
       const allowedKeys = String(env.ORI_PRO_API_KEYS || "")
@@ -5000,6 +5036,7 @@ export default {
         await setAgentverseStatus(env, true).catch(() => {});
         await runL1WatchdogCron(env).catch(() => {});
         await runShadowTradingCycle(env).catch(() => {});
+        await runOutboundAdvisoryCycle(env, (e, p) => signEip712Attestation(e, p)).catch(() => {});
         await env.DB.prepare(
           "INSERT INTO visitor_logs (ts, method, path, status, country, user_agent) VALUES (?, ?, ?, ?, ?, ?)"
         )
