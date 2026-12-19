@@ -2720,9 +2720,24 @@ export default {
     }
 
     if (pathname === "/api/v1/alpha/portfolio" && request.method === "GET") {
+      const ck = "alpha:portfolio:v1";
+      if (env.ORI_CACHE) {
+        const hit = await env.ORI_CACHE.get(ck);
+        if (hit) {
+          return new Response(hit, {
+            status: 200,
+            headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "HIT" },
+          });
+        }
+      }
       const portfolio = await getShadowPortfolio(env);
+      const bodyStr = JSON.stringify(portfolio);
+      if (env.ORI_CACHE) ctx.waitUntil(env.ORI_CACHE.put(ck, bodyStr, { expirationTtl: 60 }));
       ctx.waitUntil(logVisit(env, request, pathname, 200));
-      return jsonResponse(portfolio);
+      return new Response(bodyStr, {
+        status: 200,
+        headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "MISS" },
+      });
     }
 
     if (pathname === "/api/v1/alpha/shadow-run" && request.method === "POST") {
@@ -2752,9 +2767,24 @@ export default {
     }
 
     if (pathname === "/api/v1/liq/status" && request.method === "GET") {
+      const ck = "liq:status:v1";
+      if (env.ORI_CACHE) {
+        const hit = await env.ORI_CACHE.get(ck);
+        if (hit) {
+          return new Response(hit, {
+            status: 200,
+            headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "HIT" },
+          });
+        }
+      }
       const data = await getLiquidatorStatus(env);
+      const bodyStr = JSON.stringify(data);
+      if (env.ORI_CACHE) ctx.waitUntil(env.ORI_CACHE.put(ck, bodyStr, { expirationTtl: 60 }));
       ctx.waitUntil(logVisit(env, request, pathname, 200));
-      return jsonResponse(data);
+      return new Response(bodyStr, {
+        status: 200,
+        headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "MISS" },
+      });
     }
 
     if (pathname === "/api/v1/liq/heartbeat" && request.method === "POST") {
@@ -3377,10 +3407,20 @@ export default {
       if (!env?.DB) {
         return jsonResponse({ error: "D1 database not bound." }, 503);
       }
-      await ensureDb(env.DB);
       const jobId = url.searchParams.get("jobId");
       const limitParam = parseInt(url.searchParams.get("limit") || "25", 10);
       const limit = Number.isFinite(limitParam) ? Math.min(Math.max(limitParam, 1), 100) : 25;
+      const ck = !jobId ? `ledger:v1:${limit}` : null;
+      if (ck && env.ORI_CACHE) {
+        const hit = await env.ORI_CACHE.get(ck);
+        if (hit) {
+          return new Response(hit, {
+            status: 200,
+            headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "HIT" },
+          });
+        }
+      }
+      await ensureDb(env.DB);
 
       const [eventsRes, batchesRes, statsRes] = await Promise.all([
         jobId
@@ -3394,7 +3434,7 @@ export default {
         ).first(),
       ]);
 
-      return jsonResponse({
+      const bodyStr = JSON.stringify({
         service: "ORI Economic Execution Ledger & Merkle Audit Layer",
         architecture: "Cloud Settlement + Append-Only Execution Ledger + Periodic Base L2 Merkle Anchor",
         anchorContract: ANCHOR_REGISTRY_CONTRACT,
@@ -3407,6 +3447,11 @@ export default {
         events: eventsRes.results || [],
         batches: batchesRes.results || [],
         seal: "ORI-𓆃",
+      });
+      if (ck && env.ORI_CACHE) ctx.waitUntil(env.ORI_CACHE.put(ck, bodyStr, { expirationTtl: 120 }));
+      return new Response(bodyStr, {
+        status: 200,
+        headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "MISS" },
       });
     }
 
@@ -3619,6 +3664,16 @@ export default {
       if (!env?.DB) {
         return jsonResponse({ error: "D1 database not bound." }, 503);
       }
+      const ck = "economy:metrics:v1";
+      if (env.ORI_CACHE) {
+        const hit = await env.ORI_CACHE.get(ck);
+        if (hit) {
+          return new Response(hit, {
+            status: 200,
+            headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "HIT" },
+          });
+        }
+      }
       await ensureDb(env.DB);
       const [aggRow, jobsRes, x402Row] = await Promise.all([
         env.DB.prepare(
@@ -3645,7 +3700,7 @@ export default {
       const totalCostUsdc = Number(aggRow?.totalCostUsdc || 0);
       const netProfitUsdc = Number((settledRevenueUsdc - totalCostUsdc).toFixed(4));
 
-      return jsonResponse({
+      const bodyStr = JSON.stringify({
         service: "ORI Autonomous Economy v1.0 — Revenue-First Telemetry",
         autonomyMode: "BOUNDED_AUTONOMY",
         treasuryRouter: BUYBACK_ROUTER,
@@ -3663,6 +3718,11 @@ export default {
         },
         recentJobs: jobsRes.results || [],
         seal: "ORI-𓆃",
+      });
+      if (env.ORI_CACHE) ctx.waitUntil(env.ORI_CACHE.put(ck, bodyStr, { expirationTtl: 120 }));
+      return new Response(bodyStr, {
+        status: 200,
+        headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "MISS" },
       });
     }
 
@@ -4153,14 +4213,23 @@ export default {
     }
 
     if (pathname === "/api/v1/trust-board" && request.method === "GET") {
+      const ck = "trust:board:v1";
+      if (env.ORI_CACHE) {
+        const hit = await env.ORI_CACHE.get(ck);
+        if (hit) {
+          return new Response(hit, {
+            status: 200,
+            headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "HIT" },
+          });
+        }
+      }
       await ensureDb(env?.DB);
       const [feed, totalRow, paidRow] = await Promise.all([
         getThreatFeed(env, 10),
         env?.DB ? env.DB.prepare("SELECT COUNT(*) as c FROM visitor_logs").first() : null,
         env?.DB ? env.DB.prepare("SELECT COUNT(*) as c FROM used_x402_payments").first() : null,
       ]);
-      ctx.waitUntil(logVisit(env, request, pathname, 200));
-      return jsonResponse({
+      const bodyStr = JSON.stringify({
         service: "ORI Sovereign Garden — Live Trust Board & x402 Clearinghouse",
         network: "eip155:8453",
         erc8004Id: 1234477,
@@ -4172,6 +4241,12 @@ export default {
         mcpEndpoint: "/mcp",
         threatFeed: feed,
         seal: "ORI-𓆃",
+      });
+      if (env.ORI_CACHE) ctx.waitUntil(env.ORI_CACHE.put(ck, bodyStr, { expirationTtl: 180 }));
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+      return new Response(bodyStr, {
+        status: 200,
+        headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "MISS" },
       });
     }
 
