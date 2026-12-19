@@ -46,6 +46,12 @@ import {
   checkOnChainLicense15,
 } from "./ethical_alignment_gateway.js";
 import {
+  TrainingCoordinatorDO,
+  handleTrainingRoute,
+  checkWorkerEligibilityOnBase,
+} from "./training_coordinator.js";
+export { TrainingCoordinatorDO };
+import {
   fetchMorphoBaseMarkets,
   simulateBaseLiquidation,
   getLiquidatorStatus,
@@ -1107,6 +1113,41 @@ const MCP_TOOLS = [
       },
     },
   },
+  {
+    name: "ori_training_job_create",
+    description: "Creates an isolated Ethical AI Training Room (TrainingCoordinatorDO) coordinated across ORI's Base Mainnet contracts (#02/#05/#09/#10/#12/#13/#15/#16/#18/#19). Screens the dataset URI & job spec against ORI's Private Sovereign Core before opening escrow and epoch slots.",
+    annotations: { title: "Create Verifiable Ethical AI Training Job", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      required: ["title"],
+      properties: {
+        title: { type: "string", description: "Human-readable name of the ethical training run." },
+        baseModel: { type: "string", description: "Base model identifier (e.g. Qwen2.5-7B, Llama-3.2-3B)." },
+        datasetUri: { type: "string", description: "HTTPS or R2/HF URI pointing to the training dataset." },
+        budgetUsdc: { type: "number", description: "Total escrowed budget in USDC split across epochs (90% workers / 5% Pe'ah #05 / 5% tribute #18)." },
+        epochsTotal: { type: "integer", description: "Number of verified training epochs (default 1)." },
+        baseLoss: { type: "number", description: "Initial baseline validation loss before Epoch 1 (default 2.5)." },
+        sponsorWallet: { type: "string", description: "0x EVM wallet address of the job sponsor." },
+        leaseId12: { type: "integer", description: "Optional Base Mainnet #12 DePINComputeMarketplace leaseId." },
+      },
+    },
+  },
+  {
+    name: "ori_training_worker_join",
+    description: "Registers a global GPU worker node (Akash, Vast.ai, or home GPU) into an active ORI Ethical Training Room. Verifies #10 $ORI-SOUL balance and #13 GolemAutoimmuneFirewall safety live on Base Mainnet and returns zero-egress R2 presigned URLs (or BYO storage ticket) plus $TZEDEK merit tier.",
+    annotations: { title: "Join Ethical AI Training Room as GPU Worker", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      required: ["jobId", "workerWallet"],
+      properties: {
+        jobId: { type: "string", description: "Training room jobId returned by ori_training_job_create." },
+        workerWallet: { type: "string", description: "0x EVM wallet address of the GPU worker node on Base Mainnet." },
+        gpuModel: { type: "string", description: "GPU hardware model (e.g. H100-80GB, A100-80GB, RTX4090-24GB)." },
+        gpuCount: { type: "integer", description: "Number of GPUs committed by this worker." },
+        providerNetwork: { type: "string", description: "Compute network (e.g. akash, vast.ai, home-gpu, io.net)." },
+      },
+    },
+  },
 ];
 
 async function fetchJsonSafe(targetUrl, env = null, selfOrigin = null) {
@@ -1671,6 +1712,39 @@ async function handleMcpRequest(request, env, ctx) {
           seal: "ORI-𓆃",
         };
       }
+    } else if (toolName === "ori_training_job_create") {
+      const origin = new URL(request.url).origin;
+      const createRes = await handleTrainingRoute(
+        new Request(`${origin}/api/v1/training/jobs`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(args || {}),
+        }),
+        env,
+        ctx,
+        new URL(`${origin}/api/v1/training/jobs`),
+        { evaluateMoralIntent }
+      );
+      payload = await createRes.json();
+    } else if (toolName === "ori_training_worker_join") {
+      const origin = new URL(request.url).origin;
+      const safeJobId = String(args?.jobId || "").replace(/[^a-zA-Z0-9_-]/g, "");
+      if (!safeJobId) {
+        return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32602, message: "Missing required jobId" } });
+      }
+      const joinUrl = `${origin}/api/v1/training/rooms/${safeJobId}/join`;
+      const joinRes = await handleTrainingRoute(
+        new Request(joinUrl, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(args || {}),
+        }),
+        env,
+        ctx,
+        new URL(joinUrl),
+        { evaluateMoralIntent }
+      );
+      payload = await joinRes.json();
     } else {
       return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32601, message: `Unknown tool: ${toolName}` } });
     }
@@ -2960,6 +3034,11 @@ export default {
       }
       const out = await saveActiveTrackTelemetry(env, body.track || "unknown", body);
       return jsonResponse(out, out.ok ? 200 : 400);
+    }
+
+    // ─── ORI Ethical Training Orchestrator & Verifiable Clearinghouse (Durable Object) ───
+    if (pathname.startsWith("/api/v1/training/")) {
+      return handleTrainingRoute(request, env, ctx, url, { evaluateMoralIntent });
     }
 
     // ─── Global AI Training & RLHF Crawler Manifest ───

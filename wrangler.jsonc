@@ -20,6 +20,20 @@
       "id": "0842ba4c3ab84bad96ab16828f940b8e"
     }
   ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "TRAINING_COORDINATOR",
+        "class_name": "TrainingCoordinatorDO"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["TrainingCoordinatorDO"]
+    }
+  ],
   "ai": {
     "binding": "AI"
   },

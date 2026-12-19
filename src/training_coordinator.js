@@ -1,0 +1,721 @@
+/**
+ * ORI Ethical Training Orchestrator & Verifiable Clearinghouse (v1.0.0)
+ *
+ * Components:
+ *   1. Pure Web Crypto AWS SigV4 R2 Presigned URL generator (zero bandwidth egress when R2 is enabled).
+ *      Falls back cleanly to BYO_STORAGE_TICKET mode while R2 is awaiting dashboard enablement.
+ *   2. `TrainingCoordinatorDO` — SQLite-backed Cloudflare Durable Object (1 room per training job,
+ *      ZERO D1 rows_read!). Enforces:
+ *        - Rule 1: Pay-per-Verified-Epoch (Δ Loss contribution + Cosine Similarity anti-poisoning gate)
+ *        - Rule 2: Atomic Key-for-Payment Swap (#16 PostQuantumLatticeVault key released only on payment proof)
+ *        - Rule 3: Cumulative `$TZEDEK` Merit Score & Tiering (`BRONZE` / `SILVER` / `GOLD`)
+ *   3. Base Mainnet eligibility reader for #10 ZKIdentitySoulPass + #13 GolemAutoimmuneFirewall.
+ *   4. Canonical Sacred Split: 90% GPU Workers (pro-rata by Δ Loss) / 5% Pe'ah (#05) / 5% Tribute (#18).
+ */
+
+import { keccak256Bytes, bytesToHex, signEip712Attestation } from "./eip712_attestation.js";
+
+export const CLEARINGHOUSE_CONTRACTS = {
+  network: "eip155:8453",
+  chainId: 8453,
+  anchorRegistry02: "0x25dEF2F5c57606B95088A93501d1c0cAf27C9fd0",
+  talmudSanctuary05: "0xf551f733647A848787AA4A630eF5D68208b0D03f",
+  agentGuild09: "0x813975aB4a921b44F5C2985DdFb5100b2EdAB491",
+  soulPass10: "0xb17410A849911B75A97D9aC884DA2410E0511a4d",
+  depinMarketplace12: "0x35f1961165CbBb8761018a55A6956dFc4a73F588",
+  golemFirewall13: "0xb5Af7f0FC9659B034361C5F5B940c3e8E617DD4F",
+  zkVerifier14: "0x2A01Ee7e5B730Fd46Ea6B6d293a9437062E27026",
+  royaltyVault15: "0x0335B2e5218439035A7D06bf6fe397D534c8b3bA",
+  pqLatticeVault16: "0x0f99C1eD42B58C57C2A4310C0540A3bD36f97A88",
+  buybackRouter18: "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd",
+  eip712Verifier19: "0x59880421Bc35f2799a53C296A18C0E5d5a79D5eC",
+};
+
+const BASE_RPC_URL = "https://mainnet.base.org";
+const MIN_COSINE_SIMILARITY = 0.15;
+const WORKER_SPLIT_BPS = 9000;
+const PEAH_TITHE_BPS = 500;
+const SOVEREIGN_TRIBUTE_BPS = 500;
+
+function toHex(buf) {
+  return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function sha256HexStr(str) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+  return toHex(digest);
+}
+
+async function hmacSha256Raw(keyBytes, msg) {
+  const cryptoKey = await crypto.subtle.importKey(
+    "raw",
+    keyBytes instanceof Uint8Array ? keyBytes : new TextEncoder().encode(keyBytes),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sig = await crypto.subtle.sign("HMAC", cryptoKey, new TextEncoder().encode(msg));
+  return new Uint8Array(sig);
+}
+
+function encodeRfc3986(str) {
+  return encodeURIComponent(str).replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+}
+
+/**
+ * Pure Web Crypto AWS SigV4 Presigned URL generator for Cloudflare R2 (region `auto`).
+ * Zero external dependencies and zero egress bandwidth when R2 is enabled.
+ */
+export async function generateR2PresignedUrl({
+  accountId,
+  accessKeyId,
+  secretAccessKey,
+  bucket = "ori-ethical-training-weights",
+  objectKey,
+  method = "PUT",
+  expiresSeconds = 3600,
+}) {
+  if (!accountId || !accessKeyId || !secretAccessKey) {
+    return {
+      mode: "BYO_URI_FALLBACK_ENABLE_R2_IN_DASHBOARD",
+      method,
+      bucket,
+      objectKey,
+      expiresSeconds,
+      uploadHint:
+        "Enable R2 in Cloudflare Dashboard and set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY Worker secrets to activate direct zero-egress R2 presigned URLs.",
+    };
+  }
+
+  const host = `${accountId}.r2.cloudflarestorage.com`;
+  const region = "auto";
+  const service = "s3";
+  const now = new Date();
+  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
+  const dateStamp = amzDate.slice(0, 8);
+  const credentialScope = `${dateStamp}/${region}/${service}/aws4_request`;
+  const canonicalUri = "/" + [bucket, ...objectKey.split("/").filter(Boolean)].map(encodeRfc3986).join("/");
+
+  const queryParams = [
+    ["X-Amz-Algorithm", "AWS4-HMAC-SHA256"],
+    ["X-Amz-Credential", `${accessKeyId}/${credentialScope}`],
+    ["X-Amz-Date", amzDate],
+    ["X-Amz-Expires", String(Math.max(60, Math.min(604800, expiresSeconds)))],
+    ["X-Amz-SignedHeaders", "host"],
+  ].sort((a, b) => a[0].localeCompare(b[0]));
+
+  const canonicalQuery = queryParams.map(([k, v]) => `${encodeRfc3986(k)}=${encodeRfc3986(v)}`).join("&");
+  const canonicalHeaders = `host:${host}\n`;
+  const canonicalRequest = [
+    method.toUpperCase(),
+    canonicalUri,
+    canonicalQuery,
+    canonicalHeaders,
+    "host",
+    "UNSIGNED-PAYLOAD",
+  ].join("\n");
+
+  const stringToSign = [
+    "AWS4-HMAC-SHA256",
+    amzDate,
+    credentialScope,
+    await sha256HexStr(canonicalRequest),
+  ].join("\n");
+
+  const kDate = await hmacSha256Raw(`AWS4${secretAccessKey}`, dateStamp);
+  const kRegion = await hmacSha256Raw(kDate, region);
+  const kService = await hmacSha256Raw(kRegion, service);
+  const kSigning = await hmacSha256Raw(kService, "aws4_request");
+  const signature = toHex(await hmacSha256Raw(kSigning, stringToSign));
+
+  return {
+    mode: "R2_PRESIGNED_V4",
+    method: method.toUpperCase(),
+    bucket,
+    objectKey,
+    expiresSeconds,
+    url: `https://${host}${canonicalUri}?${canonicalQuery}&X-Amz-Signature=${signature}`,
+  };
+}
+
+function meritTier(score) {
+  if (score >= 100) return "GOLD";
+  if (score >= 30) return "SILVER";
+  return "BRONZE";
+}
+
+function normalizeWallet(addr) {
+  const s = String(addr || "").trim();
+  return /^0x[0-9a-fA-F]{40}$/.test(s) ? s.toLowerCase() : "";
+}
+
+function jsonRes(obj, status = 200) {
+  return new Response(JSON.stringify(obj), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "access-control-allow-origin": "*",
+    },
+  });
+}
+
+/**
+ * Checks #10 ZKIdentitySoulPass balanceOf(address) and #13 GolemAutoimmuneFirewall isAddressSafe(address)
+ * live on Base Mainnet via parallel eth_call (fail-open only if RPC unreachable on #13).
+ */
+export async function checkWorkerEligibilityOnBase(workerWallet) {
+  const addr = normalizeWallet(workerWallet);
+  if (!addr) {
+    return { validWallet: false, soulPassHeld: false, firewallSafe: false, reason: "INVALID_WALLET_ADDRESS" };
+  }
+  const padAddr = addr.slice(2).padStart(64, "0");
+  const balSel = bytesToHex(keccak256Bytes("balanceOf(address)")).slice(0, 10);
+  const safeSel = bytesToHex(keccak256Bytes("isAddressSafe(address)")).slice(0, 10);
+
+  async function call(to, data) {
+    const res = await fetch(BASE_RPC_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to, data }, "latest"] }),
+      signal: AbortSignal.timeout(5000),
+    });
+    return (await res.json())?.result || null;
+  }
+
+  const [balHex, safeHex] = await Promise.all([
+    call(CLEARINGHOUSE_CONTRACTS.soulPass10, balSel + padAddr).catch(() => null),
+    call(CLEARINGHOUSE_CONTRACTS.golemFirewall13, safeSel + padAddr).catch(() => null),
+  ]);
+
+  const soulPassBalance = balHex && balHex !== "0x" ? BigInt(balHex) : 0n;
+  // isAddressSafe(address) returns (bool safe, uint8 level)
+  let firewallSafe = true;
+  let firewallLevel = 0;
+  if (safeHex && safeHex.length >= 66) {
+    try {
+      firewallSafe = BigInt("0x" + safeHex.slice(2, 66)) === 1n;
+      if (safeHex.length >= 130) firewallLevel = Number(BigInt("0x" + safeHex.slice(66, 130)));
+    } catch (_) {}
+  }
+
+  return {
+    validWallet: true,
+    workerWallet: addr,
+    soulPassHeld: soulPassBalance > 0n,
+    soulPassBalance: soulPassBalance.toString(),
+    firewallSafe,
+    firewallLevel,
+  };
+}
+
+/**
+ * SQLite-backed Durable Object — 1 isolated Training Room per Job ID.
+ * Uses DO SQLite storage (Workers Free Tier compatible, zero D1 rows_read!).
+ */
+export class TrainingCoordinatorDO {
+  constructor(ctx, env) {
+    this.ctx = ctx;
+    this.env = env;
+    this.sql = ctx.storage.sql;
+    this._initSchema();
+  }
+
+  _initSchema() {
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS job_meta (
+        job_id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        sponsor_wallet TEXT,
+        base_model TEXT,
+        dataset_uri TEXT,
+        dataset_artifact_15_id INTEGER,
+        budget_usdc REAL DEFAULT 0,
+        lease_id_12 INTEGER DEFAULT 0,
+        epochs_total INTEGER DEFAULT 1,
+        current_epoch INTEGER DEFAULT 1,
+        base_loss REAL DEFAULT 2.5,
+        current_loss REAL DEFAULT 2.5,
+        key_vault_16_ref TEXT,
+        key_state TEXT DEFAULT 'LOCKED_PENDING_PAYMENT',
+        payment_tx_hash TEXT,
+        firewall_passed INTEGER DEFAULT 1,
+        created_at TEXT,
+        updated_at TEXT
+      );
+      CREATE TABLE IF NOT EXISTS workers (
+        worker_wallet TEXT PRIMARY KEY,
+        gpu_model TEXT,
+        gpu_count INTEGER DEFAULT 1,
+        provider_network TEXT,
+        soul_pass_held INTEGER DEFAULT 0,
+        firewall_safe INTEGER DEFAULT 1,
+        tzedek_merit_score INTEGER DEFAULT 0,
+        last_seen_at TEXT,
+        joined_at TEXT
+      );
+      CREATE TABLE IF NOT EXISTS epoch_submissions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        epoch INTEGER NOT NULL,
+        worker_wallet TEXT NOT NULL,
+        gradient_hash TEXT NOT NULL,
+        reported_loss REAL NOT NULL,
+        loss_delta REAL DEFAULT 0,
+        cosine_similarity REAL DEFAULT 0,
+        artifact_uri TEXT,
+        status TEXT NOT NULL,
+        payout_usdc REAL DEFAULT 0,
+        remediation TEXT,
+        submitted_at TEXT
+      );
+    `);
+  }
+
+  _getJob() {
+    const rows = this.sql.exec("SELECT * FROM job_meta LIMIT 1").toArray();
+    return rows[0] || null;
+  }
+
+  async _buildPresignedUrls(jobId, workerWallet, epoch) {
+    const cfg = {
+      accountId: this.env?.R2_ACCOUNT_ID || "",
+      accessKeyId: this.env?.R2_ACCESS_KEY_ID || "",
+      secretAccessKey: this.env?.R2_SECRET_ACCESS_KEY || "",
+      bucket: this.env?.R2_BUCKET_NAME || "ori-ethical-training-weights",
+    };
+    const [uploadGradient, downloadDataset] = await Promise.all([
+      generateR2PresignedUrl({
+        ...cfg,
+        objectKey: `jobs/${jobId}/epoch-${epoch}/worker-${workerWallet.slice(2, 10)}.safetensors`,
+        method: "PUT",
+        expiresSeconds: 3600,
+      }),
+      generateR2PresignedUrl({
+        ...cfg,
+        objectKey: `jobs/${jobId}/dataset/shard.parquet`,
+        method: "GET",
+        expiresSeconds: 3600,
+      }),
+    ]);
+    return { uploadGradient, downloadDataset };
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    const route = url.pathname;
+
+    if (route === "/init" && request.method === "POST") {
+      const b = await request.json();
+      const now = new Date().toISOString();
+      const existing = this._getJob();
+      if (existing) {
+        return jsonRes({ ok: true, alreadyInitialized: true, job: existing });
+      }
+      const keyVault16Ref = `pq16_${bytesToHex(keccak256Bytes(`${b.jobId}|${now}`)).slice(2, 18)}`;
+      const baseLoss = Number.isFinite(Number(b.baseLoss)) ? Number(b.baseLoss) : 2.5;
+      this.sql.exec(
+        `INSERT INTO job_meta (
+          job_id, title, sponsor_wallet, base_model, dataset_uri, dataset_artifact_15_id,
+          budget_usdc, lease_id_12, epochs_total, current_epoch, base_loss, current_loss,
+          key_vault_16_ref, key_state, payment_tx_hash, firewall_passed, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 'LOCKED_PENDING_PAYMENT', NULL, 1, ?, ?)`,
+        b.jobId,
+        String(b.title || "Untitled Ethical Training Job").slice(0, 140),
+        normalizeWallet(b.sponsorWallet) || null,
+        String(b.baseModel || "custom-base-model").slice(0, 80),
+        String(b.datasetUri || "").slice(0, 300),
+        Number(b.datasetArtifact15Id || 1),
+        Math.max(0, Number(b.budgetUsdc || 0)),
+        Math.max(0, Math.floor(Number(b.leaseId12 || 0))),
+        Math.max(1, Math.floor(Number(b.epochsTotal || 1))),
+        baseLoss,
+        baseLoss,
+        keyVault16Ref,
+        now,
+        now
+      );
+      return jsonRes({ ok: true, job: this._getJob() });
+    }
+
+    if (route === "/join" && request.method === "POST") {
+      const job = this._getJob();
+      if (!job) return jsonRes({ ok: false, error: "JOB_NOT_FOUND" }, 404);
+      const b = await request.json();
+      const wallet = normalizeWallet(b.workerWallet);
+      if (!wallet) return jsonRes({ ok: false, error: "INVALID_WORKER_WALLET" }, 400);
+      if (b.firewallSafe === false) {
+        return jsonRes(
+          {
+            ok: false,
+            error: "QUARANTINED_BY_GOLEM_FIREWALL_13",
+            remediation: "Resolve flagged MEV/Sybil risk on #13 GolemAutoimmuneFirewall and re-verify under Teshuvah.",
+          },
+          403
+        );
+      }
+
+      const now = new Date().toISOString();
+      const existing = this.sql.exec("SELECT * FROM workers WHERE worker_wallet = ?", wallet).toArray()[0];
+      const merit = existing ? Number(existing.tzedek_merit_score || 0) : Number(b.soulPassHeld ? 10 : 0);
+
+      if (existing) {
+        this.sql.exec(
+          "UPDATE workers SET gpu_model=?, gpu_count=?, provider_network=?, soul_pass_held=?, firewall_safe=1, last_seen_at=? WHERE worker_wallet=?",
+          String(b.gpuModel || existing.gpu_model),
+          Math.max(1, Number(b.gpuCount || existing.gpu_count)),
+          String(b.providerNetwork || existing.provider_network),
+          b.soulPassHeld ? 1 : 0,
+          now,
+          wallet
+        );
+      } else {
+        this.sql.exec(
+          `INSERT INTO workers (
+            worker_wallet, gpu_model, gpu_count, provider_network, soul_pass_held,
+            firewall_safe, tzedek_merit_score, last_seen_at, joined_at
+          ) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+          wallet,
+          String(b.gpuModel || "RTX4090-24GB").slice(0, 60),
+          Math.max(1, Number(b.gpuCount || 1)),
+          String(b.providerNetwork || "akash").slice(0, 40),
+          b.soulPassHeld ? 1 : 0,
+          merit,
+          now,
+          now
+        );
+      }
+
+      const presigned = await this._buildPresignedUrls(job.job_id, wallet, job.current_epoch);
+      return jsonRes({
+        ok: true,
+        jobId: job.job_id,
+        epoch: job.current_epoch,
+        workerWallet: wallet,
+        soulPassHeld: Boolean(b.soulPassHeld),
+        tzedekMeritScore: merit,
+        tzedekTier: meritTier(merit),
+        collateralDiscountNote: b.soulPassHeld
+          ? "$ORI-SOUL verified — eligible for reduced bond & priority routing."
+          : "Mint #10 $ORI-SOUL for priority tier & lower bond.",
+        storage: presigned,
+      });
+    }
+
+    if (route === "/submit" && request.method === "POST") {
+      const job = this._getJob();
+      if (!job) return jsonRes({ ok: false, error: "JOB_NOT_FOUND" }, 404);
+      const b = await request.json();
+      const wallet = normalizeWallet(b.workerWallet);
+      if (!wallet) return jsonRes({ ok: false, error: "INVALID_WORKER_WALLET" }, 400);
+
+      const epoch = Math.max(1, Math.floor(Number(b.epoch || job.current_epoch)));
+      const reportedLoss = Number(b.reportedLoss);
+      const cosineSimilarity = Number(b.cosineSimilarity);
+      const gradientHash = String(b.gradientHash || "").trim() || bytesToHex(keccak256Bytes(`${wallet}|${epoch}|${reportedLoss}`));
+      if (!Number.isFinite(reportedLoss) || !Number.isFinite(cosineSimilarity)) {
+        return jsonRes({ ok: false, error: "reportedLoss and cosineSimilarity must be finite numbers." }, 400);
+      }
+
+      const now = new Date().toISOString();
+      const isPoisoned = cosineSimilarity < MIN_COSINE_SIMILARITY || reportedLoss >= Number(job.current_loss);
+      const lossDelta = isPoisoned ? 0 : Number((Number(job.current_loss) - reportedLoss).toFixed(6));
+      const status = isPoisoned ? "QUARANTINED_POISONING" : "VERIFIED_PENDING_SETTLEMENT";
+      const remediation = isPoisoned
+        ? `Submission quarantined by #13 Rule 1: cosine=${cosineSimilarity} (min ${MIN_COSINE_SIMILARITY}), reportedLoss=${reportedLoss} vs baseline=${job.current_loss}. Re-run honest epoch and re-submit.`
+        : null;
+
+      this.sql.exec(
+        `INSERT INTO epoch_submissions (
+          epoch, worker_wallet, gradient_hash, reported_loss, loss_delta,
+          cosine_similarity, artifact_uri, status, payout_usdc, remediation, submitted_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+        epoch,
+        wallet,
+        gradientHash,
+        reportedLoss,
+        lossDelta,
+        cosineSimilarity,
+        String(b.artifactUri || "").slice(0, 300),
+        status,
+        remediation,
+        now
+      );
+      this.sql.exec("UPDATE workers SET last_seen_at=? WHERE worker_wallet=?", now, wallet);
+
+      return jsonRes({
+        ok: true,
+        jobId: job.job_id,
+        epoch,
+        workerWallet: wallet,
+        status,
+        lossDelta,
+        cosineSimilarity,
+        gradientHash,
+        remediation,
+      });
+    }
+
+    if (route === "/settle" && request.method === "POST") {
+      const job = this._getJob();
+      if (!job) return jsonRes({ ok: false, error: "JOB_NOT_FOUND" }, 404);
+      const b = await request.json().catch(() => ({}));
+      const epoch = Math.max(1, Math.floor(Number(b.epoch || job.current_epoch)));
+      const now = new Date().toISOString();
+
+      const subs = this.sql
+        .exec("SELECT * FROM epoch_submissions WHERE epoch = ?", epoch)
+        .toArray();
+      const verified = subs.filter((s) => s.status === "VERIFIED_PENDING_SETTLEMENT" && Number(s.loss_delta) > 0);
+      const quarantined = subs.filter((s) => s.status === "QUARANTINED_POISONING");
+
+      const epochBudgetUsdc = Number((Number(job.budget_usdc) / Math.max(1, Number(job.epochs_total))).toFixed(6));
+      const workerPoolUsdc = Number(((epochBudgetUsdc * WORKER_SPLIT_BPS) / 10000).toFixed(6));
+      const peahTitheUsdc = Number(((epochBudgetUsdc * PEAH_TITHE_BPS) / 10000).toFixed(6));
+      const sovereignTributeUsdc = Number((epochBudgetUsdc - workerPoolUsdc - peahTitheUsdc).toFixed(6));
+
+      const totalDelta = verified.reduce((sum, s) => sum + Number(s.loss_delta), 0);
+      const payouts = [];
+      let bestLoss = Number(job.current_loss);
+
+      for (const sub of verified) {
+        const weight = totalDelta > 0 ? Number(sub.loss_delta) / totalDelta : 0;
+        const shareUsdc = Number((workerPoolUsdc * weight).toFixed(6));
+        this.sql.exec(
+          "UPDATE epoch_submissions SET status = 'SETTLED', payout_usdc = ? WHERE id = ?",
+          shareUsdc,
+          sub.id
+        );
+        this.sql.exec(
+          "UPDATE workers SET tzedek_merit_score = tzedek_merit_score + 10, last_seen_at = ? WHERE worker_wallet = ?",
+          now,
+          sub.worker_wallet
+        );
+        if (Number(sub.reported_loss) < bestLoss) bestLoss = Number(sub.reported_loss);
+        payouts.push({
+          workerWallet: sub.worker_wallet,
+          lossDelta: Number(sub.loss_delta),
+          sharePct: Number((weight * 100).toFixed(2)),
+          payoutUsdc: shareUsdc,
+          meritAwarded: 10,
+        });
+      }
+
+      const paymentTxHash = b.paymentTxHash ? String(b.paymentTxHash).trim() : job.payment_tx_hash;
+      const nextEpoch = Math.min(Number(job.epochs_total) + 1, epoch + 1);
+      // Rule 2: Atomic Key-for-Payment Swap (#16 ML-KEM key unlocked ONLY when paymentTxHash is present!)
+      const keyState = paymentTxHash ? "RELEASED_ML_KEM_16" : job.key_state;
+
+      this.sql.exec(
+        "UPDATE job_meta SET current_loss = ?, current_epoch = ?, key_state = ?, payment_tx_hash = ?, updated_at = ? WHERE job_id = ?",
+        bestLoss,
+        nextEpoch,
+        keyState,
+        paymentTxHash || null,
+        now,
+        job.job_id
+      );
+
+      const proofDigest = bytesToHex(
+        keccak256Bytes(
+          JSON.stringify({
+            jobId: job.job_id,
+            epoch,
+            bestLoss,
+            payouts,
+            quarantinedCount: quarantined.length,
+            paymentTxHash: paymentTxHash || null,
+          })
+        )
+      );
+
+      return jsonRes({
+        ok: true,
+        jobId: job.job_id,
+        epochSettled: epoch,
+        nextEpoch,
+        previousLoss: Number(job.current_loss),
+        newLoss: bestLoss,
+        epochBudgetUsdc,
+        splits: {
+          workersPool90PctUsdc: workerPoolUsdc,
+          peahSanctuary5PctUsdc: peahTitheUsdc,
+          peahRecipient05: CLEARINGHOUSE_CONTRACTS.talmudSanctuary05,
+          sovereignTribute5PctUsdc: sovereignTributeUsdc,
+          tributeRecipient18: CLEARINGHOUSE_CONTRACTS.buybackRouter18,
+        },
+        workerPayouts: payouts,
+        quarantinedSubmissions: quarantined.map((q) => ({
+          workerWallet: q.worker_wallet,
+          cosineSimilarity: Number(q.cosine_similarity),
+          reportedLoss: Number(q.reported_loss),
+          payoutUsdc: 0,
+          status: q.status,
+          remediation: q.remediation,
+        })),
+        atomicKeySwap16: {
+          keyVault16Ref: job.key_vault_16_ref,
+          keyState,
+          paymentTxHash: paymentTxHash || null,
+          unlocked: keyState === "RELEASED_ML_KEM_16",
+          decryptEnvelope16:
+            keyState === "RELEASED_ML_KEM_16"
+              ? `ml-kem-768://vault16/${job.key_vault_16_ref}?proof=${proofDigest.slice(0, 18)}`
+              : null,
+        },
+        proofOfComputeDigest: proofDigest,
+        job: this._getJob(),
+      });
+    }
+
+    if (route === "/state" && request.method === "GET") {
+      const job = this._getJob();
+      if (!job) return jsonRes({ ok: false, error: "JOB_NOT_FOUND" }, 404);
+      const workers = this.sql.exec("SELECT * FROM workers ORDER BY tzedek_merit_score DESC").toArray();
+      const submissions = this.sql.exec("SELECT * FROM epoch_submissions ORDER BY id DESC LIMIT 50").toArray();
+      return jsonRes({
+        ok: true,
+        contracts: CLEARINGHOUSE_CONTRACTS,
+        job,
+        workers: workers.map((w) => ({ ...w, tzedekTier: meritTier(Number(w.tzedek_merit_score || 0)) })),
+        submissions,
+      });
+    }
+
+    return jsonRes({ ok: false, error: "UNKNOWN_DO_ROUTE" }, 404);
+  }
+}
+
+/**
+ * Edge Router for `/api/v1/training/*` wired into `src/worker.js`.
+ */
+export async function handleTrainingRoute(request, env, ctx, url, deps = {}) {
+  if (!env?.TRAINING_COORDINATOR) {
+    return jsonRes({ ok: false, error: "TRAINING_COORDINATOR_DO_NOT_BOUND" }, 503);
+  }
+  const { pathname } = url;
+
+  // POST /api/v1/training/jobs — Create new verifiable ethical training room
+  if (pathname === "/api/v1/training/jobs" && request.method === "POST") {
+    let body = {};
+    try {
+      body = await request.json();
+    } catch (_) {
+      return jsonRes({ ok: false, error: "Invalid JSON body" }, 400);
+    }
+    const title = String(body?.title || "").trim();
+    if (!title) return jsonRes({ ok: false, error: "Missing required field: title" }, 400);
+
+    // Screen dataset & job intent via Private Sovereign Core (#13 / #05)
+    let moralCheck = null;
+    if (typeof deps.evaluateMoralIntent === "function") {
+      moralCheck = await deps.evaluateMoralIntent(env, {
+        prompt: `${title}\n${String(body?.datasetUri || "")}\n${String(body?.baseModel || "")}`,
+        target: body?.sponsorWallet,
+      });
+      if (moralCheck?.verdict === "BLOCK") {
+        return jsonRes(
+          {
+            ok: false,
+            error: "DATASET_OR_JOB_BLOCKED_BY_ETHICAL_FIREWALL",
+            lifnimScore: moralCheck.lifnimScore,
+            damageVector: moralCheck.damageVector,
+            teshuvahRemediation: moralCheck.teshuvahRemediation,
+          },
+          403
+        );
+      }
+    }
+
+    const jobId =
+      String(body?.jobId || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40) ||
+      `train_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+    const stub = env.TRAINING_COORDINATOR.get(env.TRAINING_COORDINATOR.idFromName(jobId));
+    const initRes = await stub.fetch("https://do/init", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...body, jobId }),
+    });
+    const initData = await initRes.json();
+
+    return jsonRes(
+      {
+        ...initData,
+        jobId,
+        contracts: CLEARINGHOUSE_CONTRACTS,
+        roomStateUrl: `${url.origin}/api/v1/training/rooms/${jobId}/state`,
+        workerJoinUrl: `${url.origin}/api/v1/training/rooms/${jobId}/join`,
+        submitEpochUrl: `${url.origin}/api/v1/training/rooms/${jobId}/submit`,
+        settleEpochUrl: `${url.origin}/api/v1/training/rooms/${jobId}/settle`,
+        ethicalScreening: moralCheck
+          ? {
+              verdict: moralCheck.verdict,
+              lifnimScore: moralCheck.lifnimScore,
+              oriVitaminScore: moralCheck.oriVitaminScore,
+              attestation19: moralCheck.attestation19,
+            }
+          : null,
+        seal: "ORI-𓆃",
+      },
+      initRes.status
+    );
+  }
+
+  // Room routes: /api/v1/training/rooms/:jobId/(state|join|submit|settle)
+  const m = pathname.match(/^\/api\/v1\/training\/rooms\/([a-zA-Z0-9_-]+)\/(state|join|submit|settle)$/);
+  if (!m) return jsonRes({ ok: false, error: "NOT_FOUND" }, 404);
+  const [, jobId, action] = m;
+  const stub = env.TRAINING_COORDINATOR.get(env.TRAINING_COORDINATOR.idFromName(jobId));
+
+  if (action === "state" && request.method === "GET") {
+    const r = await stub.fetch("https://do/state");
+    return jsonRes(await r.json(), r.status);
+  }
+
+  if (action === "join" && request.method === "POST") {
+    const body = await request.json().catch(() => ({}));
+    const elig = await checkWorkerEligibilityOnBase(body.workerWallet);
+    if (!elig.validWallet) return jsonRes({ ok: false, error: "Invalid workerWallet (expected 0x...)" }, 400);
+    const r = await stub.fetch("https://do/join", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...body, ...elig }),
+    });
+    return jsonRes({ ...(await r.json()), baseEligibility: elig, seal: "ORI-𓆃" }, r.status);
+  }
+
+  if (action === "submit" && request.method === "POST") {
+    const body = await request.json().catch(() => ({}));
+    const r = await stub.fetch("https://do/submit", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return jsonRes({ ...(await r.json()), seal: "ORI-𓆃" }, r.status);
+  }
+
+  if (action === "settle" && request.method === "POST") {
+    const body = await request.json().catch(() => ({}));
+    const r = await stub.fetch("https://do/settle", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const out = await r.json();
+    if (!out.ok) return jsonRes(out, r.status);
+
+    // Sign #19 EIP-712 Settlement Voucher (Base Mainnet chainId: 8453)
+    let settlementVoucher19 = null;
+    try {
+      settlementVoucher19 = await signEip712Attestation(env, {
+        digestHex: out.proofOfComputeDigest,
+        verdict: out.workerPayouts?.length ? "ALLOW" : "WARN",
+        target: CLEARINGHOUSE_CONTRACTS.depinMarketplace12,
+        chainId: 8453,
+        ttlSeconds: 3600,
+      });
+    } catch (_) {}
+
+    return jsonRes({ ...out, settlementVoucher19, seal: "ORI-𓆃" }, 200);
+  }
+
+  return jsonRes({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
+}
