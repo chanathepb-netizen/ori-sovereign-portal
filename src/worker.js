@@ -50,6 +50,10 @@ import {
   handleTrainingRoute,
   checkWorkerEligibilityOnBase,
 } from "./training_coordinator.js";
+import {
+  verifyHardwareTeeQuote,
+  generateAiBomCertificate,
+} from "./tee_aibom_enclave.js";
 export { TrainingCoordinatorDO };
 import {
   fetchMorphoBaseMarkets,
@@ -1877,6 +1881,29 @@ function getBazaarSchemaForResource(resource) {
       },
     };
   }
+  if (r.includes("/compliance/ai-bom")) {
+    return {
+      input: {
+        type: "http",
+        method: "POST",
+        bodyType: "json",
+        body: {
+          modelId: "enterprise-model-v1",
+          baseModel: "Qwen2.5-7B-Instruct",
+          epochsCompleted: 4,
+          finalLoss: 1.42,
+        },
+      },
+      output: {
+        type: "json",
+        example: {
+          ok: true,
+          dualSignature: true,
+          aiBom: { bomId: "aibom_...", complianceFrameworks: ["EU-AI-ACT-ART53", "SOC2-TYPE2-READY", "ISO-42001"] },
+        },
+      },
+    };
+  }
   return {
     input: { type: "http", method: "POST", bodyType: "json", body: { limit: 25 } },
     output: { type: "json", example: { ok: true, verifiedOnChain: true, seal: "ORI-𓆃" } },
@@ -3034,6 +3061,93 @@ export default {
       }
       const out = await saveActiveTrackTelemetry(env, body.track || "unknown", body);
       return jsonResponse(out, out.ok ? 200 : 400);
+    }
+
+    // ─── ORI Zero-Trust Enclave: Hardware TEE Attestation + Compliance AI-BOM (EU AI Act / SOC2) ───
+    if (pathname === "/api/v1/enclave/tee-attest" && request.method === "POST") {
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (_) {
+        return jsonResponse({ ok: false, error: "Invalid JSON body" }, 400);
+      }
+      const out = await verifyHardwareTeeQuote(env, body);
+      return jsonResponse(out, out.verified ? 200 : 403);
+    }
+
+    if (pathname === "/api/v1/compliance/ai-bom/preview" && request.method === "POST") {
+      const quota = await checkPeahFreeQuota(request, env, "aibom_preview", 5);
+      if (!quota.allowed) {
+        ctx.waitUntil(logVisit(env, request, pathname, 402));
+        return x402ChallengeResponse(
+          `${url.origin}/api/v1/x402/compliance/ai-bom`,
+          "Pe'ah AI-BOM free preview limit (5/day) reached — settle $1.00 Base USDC via x402 -> #18 or use Stripe Pro / Enterprise mTLS.",
+          null,
+          "1000000"
+        );
+      }
+      const body = await request.json().catch(() => ({}));
+      const out = await generateAiBomCertificate(env, body, async (msg) => {
+        const kp = await getPqKeypair(env);
+        return {
+          scheme: "NIST-FIPS-204-ML-DSA-65",
+          attestationMessage: msg,
+          mlDsa65SignatureBase64: toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(msg), kp.secretKey)),
+          mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+        };
+      });
+      return jsonResponse(
+        { ...out, mode: "peah-free-preview", peahRemainingToday: quota.remaining },
+        200,
+        { "x-ori-peah-remaining": String(quota.remaining) }
+      );
+    }
+
+    if (pathname === "/api/v1/x402/compliance/ai-bom") {
+      let body = {};
+      if (request.method === "POST") {
+        body = await request.json().catch(() => ({}));
+      }
+      const providedKey = (request.headers.get("x-ori-api-key") || "").trim();
+      const allowedKeys = String(env.ORI_PRO_API_KEYS || "")
+        .split(",")
+        .map((k) => k.trim())
+        .filter((k) => k.length >= 16);
+      const proKeyMatched = Boolean(providedKey && allowedKeys.includes(providedKey));
+      const mtlsVerified = request.headers.get("cf-client-cert-verified") === "SUCCESS";
+
+      let billingMode = "x402-base-usdc";
+      let settlementHeader = null;
+      if (proKeyMatched) {
+        billingMode = "stripe-pro-api-key";
+      } else if (mtlsVerified) {
+        billingMode = "enterprise-mtls";
+      } else {
+        const auth = await authorizeX402Request(
+          request,
+          env,
+          ctx,
+          pathname,
+          request.url,
+          "ORI Enterprise Compliance AI-BOM Certificate (EU AI Act Art. 53 / SOC2 / Shapley Attribution / Proof-of-Unlearning + Dual ML-DSA-65 & #19 EIP-712 Seal — $1.00 Base USDC routed to #18)",
+          null,
+          "1000000"
+        );
+        if (!auth.ok) return auth.response;
+        settlementHeader = auth.txCheck?.settlementHeader || null;
+      }
+
+      const out = await generateAiBomCertificate(env, body, async (msg) => {
+        const kp = await getPqKeypair(env);
+        return {
+          scheme: "NIST-FIPS-204-ML-DSA-65",
+          attestationMessage: msg,
+          mlDsa65SignatureBase64: toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(msg), kp.secretKey)),
+          mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+        };
+      });
+      const extraHeaders = settlementHeader ? { "PAYMENT-RESPONSE": settlementHeader } : {};
+      return jsonResponse({ ...out, billingMode }, 200, extraHeaders);
     }
 
     // ─── ORI Ethical Training Orchestrator & Verifiable Clearinghouse (Durable Object) ───

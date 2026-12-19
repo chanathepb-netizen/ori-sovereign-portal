@@ -303,6 +303,43 @@ export class TrainingCoordinatorDO {
     const url = new URL(request.url);
     const route = url.pathname;
 
+    if (route === "/ws" && request.headers.get("Upgrade") === "websocket") {
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      const role = url.searchParams.get("role") || "worker";
+      const wallet = normalizeWallet(url.searchParams.get("wallet")) || "anon";
+      this.ctx.acceptWebSocket(server, [role, wallet]);
+      const job = this._getJob();
+      server.send(
+        JSON.stringify({
+          event: "CONNECTED_HIBERNATION_READY",
+          jobId: job?.job_id || null,
+          currentEpoch: job?.current_epoch || 1,
+          connectedSockets: this.ctx.getWebSockets().length,
+          zeroIdleBilling: true,
+        })
+      );
+      return new Response(null, { status: 101, webSocket: client });
+    }
+
+    if (route === "/r2-event" && request.method === "POST") {
+      const b = await request.json().catch(() => ({}));
+      const now = new Date().toISOString();
+      this._broadcastEvent({
+        event: "R2_ARTIFACT_UPLOADED",
+        bucket: b.bucket || "ori-ethical-training-weights",
+        key: b.key || "",
+        sizeBytes: Number(b.sizeBytes || 0),
+        timestamp: now,
+      });
+      return jsonRes({
+        ok: true,
+        event: "R2_ARTIFACT_UPLOADED",
+        notifiedSockets: this.ctx.getWebSockets().length,
+        key: b.key || "",
+      });
+    }
+
     if (route === "/init" && request.method === "POST") {
       const b = await request.json();
       const now = new Date().toISOString();
@@ -385,12 +422,21 @@ export class TrainingCoordinatorDO {
       }
 
       const presigned = await this._buildPresignedUrls(job.job_id, wallet, job.current_epoch);
+      this._broadcastEvent({
+        event: "WORKER_JOINED",
+        jobId: job.job_id,
+        workerWallet: wallet,
+        teeVerified: Boolean(b.teeVerified),
+        tzedekTier: meritTier(merit),
+      });
       return jsonRes({
         ok: true,
         jobId: job.job_id,
         epoch: job.current_epoch,
         workerWallet: wallet,
         soulPassHeld: Boolean(b.soulPassHeld),
+        teeVerified: Boolean(b.teeVerified),
+        teeQuoteHash: b.teeQuoteHash || null,
         tzedekMeritScore: merit,
         tzedekTier: meritTier(merit),
         collateralDiscountNote: b.soulPassHeld
@@ -571,16 +617,40 @@ export class TrainingCoordinatorDO {
       if (!job) return jsonRes({ ok: false, error: "JOB_NOT_FOUND" }, 404);
       const workers = this.sql.exec("SELECT * FROM workers ORDER BY tzedek_merit_score DESC").toArray();
       const submissions = this.sql.exec("SELECT * FROM epoch_submissions ORDER BY id DESC LIMIT 50").toArray();
-      return jsonRes({
-        ok: true,
-        contracts: CLEARINGHOUSE_CONTRACTS,
-        job,
-        workers: workers.map((w) => ({ ...w, tzedekTier: meritTier(Number(w.tzedek_merit_score || 0)) })),
-        submissions,
-      });
+      return jsonRes({ ok: true, contracts: CLEARINGHOUSE_CONTRACTS, job, workers: workers.map((w) => ({ ...w, tzedekTier: meritTier(Number(w.tzedek_merit_score || 0)) })), submissions, activeWebSockets: this.ctx.getWebSockets().length });
     }
 
     return jsonRes({ ok: false, error: "UNKNOWN_DO_ROUTE" }, 404);
+  }
+
+  _broadcastEvent(eventObj) {
+    const payload = JSON.stringify(eventObj);
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        ws.send(payload);
+      } catch (_) {}
+    }
+  }
+
+  async webSocketMessage(ws, message) {
+    const text = String(message || "");
+    if (text === "ping") {
+      ws.send("pong");
+      return;
+    }
+    try {
+      const msg = JSON.parse(text);
+      if (msg?.type === "state") {
+        const job = this._getJob();
+        ws.send(JSON.stringify({ event: "STATE_SNAPSHOT", job, connectedSockets: this.ctx.getWebSockets().length }));
+      }
+    } catch (_) {}
+  }
+
+  async webSocketClose(ws, code, reason) {
+    try {
+      ws.close(code || 1000, reason || "closed");
+    } catch (_) {}
   }
 }
 
@@ -659,11 +729,39 @@ export async function handleTrainingRoute(request, env, ctx, url, deps = {}) {
     );
   }
 
-  // Room routes: /api/v1/training/rooms/:jobId/(state|join|submit|settle)
-  const m = pathname.match(/^\/api\/v1\/training\/rooms\/([a-zA-Z0-9_-]+)\/(state|join|submit|settle)$/);
+  // POST /api/v1/training/r2-event — R2 Object-Create Notification -> Broadcast to hibernated WS workers
+  if (pathname === "/api/v1/training/r2-event" && request.method === "POST") {
+    const body = await request.json().catch(() => ({}));
+    const key = String(body?.key || body?.object?.key || "");
+    const km = key.match(/^jobs\/([a-zA-Z0-9_-]+)\//);
+    const jobId = String(body?.jobId || km?.[1] || "").replace(/[^a-zA-Z0-9_-]/g, "");
+    if (!jobId) {
+      return jsonRes({ ok: false, error: "Missing jobId or R2 object key matching jobs/{jobId}/..." }, 400);
+    }
+    const stub = env.TRAINING_COORDINATOR.get(env.TRAINING_COORDINATOR.idFromName(jobId));
+    const r = await stub.fetch("https://do/r2-event", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        bucket: body?.bucket || "ori-ethical-training-weights",
+        key,
+        sizeBytes: body?.sizeBytes || body?.object?.size || 0,
+      }),
+    });
+    return jsonRes({ ...(await r.json()), jobId, seal: "ORI-𓆃" }, r.status);
+  }
+
+  // Room routes: /api/v1/training/rooms/:jobId/(state|join|submit|settle|ws)
+  const m = pathname.match(/^\/api\/v1\/training\/rooms\/([a-zA-Z0-9_-]+)\/(state|join|submit|settle|ws)$/);
   if (!m) return jsonRes({ ok: false, error: "NOT_FOUND" }, 404);
   const [, jobId, action] = m;
   const stub = env.TRAINING_COORDINATOR.get(env.TRAINING_COORDINATOR.idFromName(jobId));
+
+  if (action === "ws") {
+    const wsUrl = new URL("https://do/ws");
+    wsUrl.search = url.search;
+    return stub.fetch(new Request(wsUrl.toString(), request));
+  }
 
   if (action === "state" && request.method === "GET") {
     const r = await stub.fetch("https://do/state");
