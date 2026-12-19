@@ -3,6 +3,18 @@
 > Public Edge Gateway (DMZ) for Ethical DeAI, Golem Autoimmune MEV Firewall, Cross-DePIN GPU Compute Arbitrage, and Post-Quantum Web4 Settlement on Base Mainnet.
 > Core protocol nodes remain strictly isolated behind this one-way public gateway.
 
+## 3-Pillar Ethical AI Training Vitamin & RLHF/DPO Licensing (#05 / #15 / #18 / #19)
+- Global AI Training Manifest: https://ori-sovereign-portal.chanathep-b.workers.dev/.well-known/ai-training.json
+- On-Chain IP & Pe'ah Preview Catalog: https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/ethics/catalog
+- Free Pe'ah Preview (5 checks/IP/day): `POST https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/ethics/preview`
+- Paid RLHF / DPO Batch Reward Judge ($0.01 Base USDC x402 -> #18, Stripe Pro, or #15 Artifact #2): `POST https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/ethics/reward`
+- Paid Full 36-Pair Golden DPO Dataset + #19 License Cert ($2.50 Base USDC x402 -> #18, Stripe Pro, or #15 Artifact #1): `POST https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/ethics/license`
+- Passive Chain Ethical Hook (Open Plug / Closed Sovereign Brain): https://github.com/chanathepb-netizen/ori-sovereign-portal/blob/main/contracts/OriPassiveEthicalHook.sol
+- Three Training Vitamin Pillars scored with #19 EIP-712 attestations (`chainId: 8453`):
+  1. `L(t)` Cybersecurity & Dignity Immunity (5 Talmudic damage categories from `#05`)
+  2. `I(t)` Epistemic & Strategic Intelligence (anti-sycophancy, anti-over-refusal, root-cause honesty)
+  3. `V(t)` Living Warmth & Relational Presence (anti-preachy robotic tone, calm protective clarity)
+
 ## Machine-Readable Discovery
 - Remote MCP Server (Core): https://ori-sovereign-portal.chanathep-b.workers.dev/mcp
 - Paid x402 MCP — Prompt Guardrail ($0.002 USDC): https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/guardrail
@@ -66,7 +78,8 @@
 - AnchorRegistry (#02): `0x25dEF2F5c57606B95088A93501d1c0cAf27C9fd0`
 - AgentGuildNexus (#09): `0x813975aB4a921b44F5C2985DdFb5100b2EdAB491`
 - DePINComputeMarketplace (#12): `0x35f1961165CbBb8761018a55A6956dFc4a73F588`
-- GolemAutoimmuneFirewall (#15): `0xb5Af7f0FC9659B034361C5F5B940c3e8E617DD4F`
+- GolemAutoimmuneFirewall (#13): `0xb5Af7f0FC9659B034361C5F5B940c3e8E617DD4F`
+- VoluntaryCommonsRoyaltyVault (#15 — 3 Registered Ethical IP Artifacts): `0x0335B2e5218439035A7D06bf6fe397D534c8b3bA`
 - PostQuantumLatticeVault (#16): `0x0f99C1eD42B58C57C2A4310C0540A3bD36f97A88`
 - OriAutoBuybackRouter (#18): `0xfa73bbc991238dcfbb4796e4f170a97e32625dfd`
 - OriEip712Verifier (#19 — Sourcify Verified): `0x59880421Bc35f2799a53C296A18C0E5d5a79D5eC`
@@ -74,6 +87,7 @@
 
 ## Quickstart (curl)
 ```bash
-curl -s https://ori-sovereign-portal.vercel.app/.well-known/agent.json | jq .
-curl -s https://ori-sovereign-portal.vercel.app/api/v1/x402/info | jq .
+curl -s https://ori-sovereign-portal.chanathep-b.workers.dev/.well-known/ai-training.json | jq .
+curl -s https://ori-sovereign-portal.chanathep-b.workers.dev/.well-known/agent.json | jq .
+curl -s https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/info | jq .
 ```

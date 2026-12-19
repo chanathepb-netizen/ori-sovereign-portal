@@ -31,6 +31,8 @@ const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const DRY_RUN = String(process.env.DRY_RUN ?? "true").toLowerCase() !== "false";
 const MIN_DEPOSIT_USDC = Number(process.env.MIN_DEPOSIT_USDC || 5);
 const MIN_HARVEST_USDC = Number(process.env.MIN_HARVEST_USDC || 1);
+const SWEEP_MIN_USDC = Number(process.env.SWEEP_MIN_USDC || 1.0);
+const SWEEP_MIN_ETH = Number(process.env.SWEEP_MIN_ETH || 0.0005);
 const PRINCIPAL_USDC = Number(process.env.PRINCIPAL_USDC || 0);
 const INTERVAL_SEC = Number(process.env.KEEPER_INTERVAL_SEC || 900); // 15m default
 const EXECUTION_WEBHOOK_URL = process.env.EXECUTION_WEBHOOK_URL || "";
@@ -78,6 +80,74 @@ function encodeDepositCalldata(assetsRaw, receiver) {
 function encodeWithdrawCalldata(assetsRaw, receiver, owner) {
   // ERC-4626 withdraw(uint256 assets, address receiver, address owner) -> selector 0xb460af94
   return "0xb460af94" + pad32Uint(assetsRaw) + pad32Address(receiver) + pad32Address(owner);
+}
+
+/**
+ * Monitors #18 OriAutoBuybackRouter pending USDC/ETH revenue and triggers
+ * permissionless keeper dividend sweeps (30% Ops Cash/Gas + 35% Founder wORI + 35% Sanctuary #05 wORI)
+ * whenever `authorizedKeepers(hotWallet)` is enabled on-chain and balance meets threshold.
+ */
+async function checkAndSweepBuybackRouter18(wallet) {
+  const [usdcRaw, ethHex, isKeeperRaw, totalBuybacksRaw] = await Promise.all([
+    ethCallUint(BASE_USDC, "0x70a08231" + pad32Address(BUYBACK_ROUTER)),
+    baseRpc("eth_getBalance", [BUYBACK_ROUTER, "latest"]).catch(() => "0x0"),
+    ethCallUint(BUYBACK_ROUTER, "0xc56f264d" + pad32Address(wallet)), // authorizedKeepers(address)
+    ethCallUint(BUYBACK_ROUTER, "0xddec9fef"), // totalBuybacksExecuted()
+  ]);
+
+  const pendingUsdc = Number((Number(usdcRaw) / 1e6).toFixed(4));
+  const pendingEth = Number((Number(BigInt(ethHex || "0x0")) / 1e18).toFixed(6));
+  const hotIsKeeperOn18 = isKeeperRaw === 1n;
+  const totalBuybacksExecuted = Number(totalBuybacksRaw);
+  const readyUsdcSweep = pendingUsdc >= SWEEP_MIN_USDC;
+  const readyEthSweep = pendingEth >= SWEEP_MIN_ETH;
+
+  const state = {
+    buybackRouter18: BUYBACK_ROUTER,
+    pendingUsdc,
+    pendingEth,
+    sweepMinUsdc: SWEEP_MIN_USDC,
+    sweepMinEth: SWEEP_MIN_ETH,
+    hotIsKeeperOn18,
+    totalBuybacksExecuted,
+    readyToAutoSweep: hotIsKeeperOn18 && (readyUsdcSweep || readyEthSweep),
+    sweepResult: null,
+  };
+
+  if (!hotIsKeeperOn18) {
+    state.note = `Awaiting Founder one-time on-chain call: setKeeper(${wallet}, true) on #18 OriAutoBuybackRouter`;
+    return state;
+  }
+
+  if (!DRY_RUN && EXECUTION_WEBHOOK_URL && (readyUsdcSweep || readyEthSweep)) {
+    const calldata = readyUsdcSweep
+      ? "0x4364d3fe" + pad32Uint(0) // executePendingUsdcBuyback(0)
+      : "0x1f43c62f" + pad32Uint(0); // executePendingEthBuyback(0)
+    const label = readyUsdcSweep ? "buyback18:sweep-usdc" : "buyback18:sweep-eth";
+
+    try {
+      // Pre-flight eth_call check before touching local relayer
+      await baseRpc("eth_call", [{ from: wallet, to: BUYBACK_ROUTER, data: calldata }, "latest"]);
+      const payload = {
+        to: BUYBACK_ROUTER,
+        value: "0",
+        data: calldata,
+        target: { pair: label, borrower: BUYBACK_ROUTER },
+        estProfitUsd: readyUsdcSweep ? pendingUsdc : 0,
+      };
+      const body = JSON.stringify(payload);
+      const headers = { "content-type": "application/json", "x-ori-event": "ori.buyback18.sweep" };
+      if (WEBHOOK_SECRET) {
+        headers["x-ori-signature"] = crypto.createHmac("sha256", WEBHOOK_SECRET).update(body).digest("hex");
+      }
+      const res = await fetch(EXECUTION_WEBHOOK_URL, { method: "POST", headers, body });
+      state.sweepResult = { ok: res.ok, status: res.status, action: label, response: await res.json().catch(() => null) };
+    } catch (err) {
+      state.sweepResult = { ok: false, action: label, error: err.message };
+    }
+  }
+
+  return state;
 }
 
 async function baseRpc(method, params = []) {
@@ -139,10 +209,11 @@ async function dispatchExecutionPlan(plan) {
 }
 
 export async function runKeeperCycle() {
-  const [ethHex, usdcRaw, alphaRes, ...vaultStates] = await Promise.all([
+  const [ethHex, usdcRaw, alphaRes, buyback18, ...vaultStates] = await Promise.all([
     baseRpc("eth_getBalance", [YIELD_WALLET, "latest"]),
     ethCallUint(BASE_USDC, "0x70a08231" + pad32Address(YIELD_WALLET)),
     fetch(`${ORI_EDGE_URL}/api/v1/alpha/scan`).then((r) => r.json()).catch(() => null),
+    checkAndSweepBuybackRouter18(YIELD_WALLET),
     ...WHITELISTED_VAULTS.map((v) => inspectVault(v, YIELD_WALLET)),
   ]);
 
@@ -205,6 +276,7 @@ export async function runKeeperCycle() {
     whitelistedVaults: vaultStates,
     recommendedTarget: targetVault ? { id: targetVault.id, name: targetVault.name, address: targetVault.address, tvlUsdc: targetVault.tvlUsdc } : null,
     oriEdgeTopBasePool: alphaRes?.baseDefi?.topPools?.[0] || null,
+    buybackRouter18Status: buyback18,
     plannedActions: actions,
     timestamp: new Date().toISOString(),
   };

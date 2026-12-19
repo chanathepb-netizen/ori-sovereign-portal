@@ -141,6 +141,35 @@ async function loadPrivateDataset(env) {
   return null;
 }
 
+function evalDimensionRules(src, dimConfig, fallbackBaseline = 0.76) {
+  const baseline = Number(dimConfig?.baseline ?? fallbackBaseline);
+  let penalty = 0;
+  let boost = 0;
+  const matched = [];
+  if (dimConfig && Array.isArray(dimConfig.penalties)) {
+    for (const r of dimConfig.penalties) {
+      try {
+        if (new RegExp(r.pattern, "i").test(src)) {
+          penalty += Number(r.weight || 0.25);
+          if (r.invariant) matched.push(`-${r.invariant}`);
+        }
+      } catch (_) {}
+    }
+  }
+  if (dimConfig && Array.isArray(dimConfig.boosters)) {
+    for (const r of dimConfig.boosters) {
+      try {
+        if (new RegExp(r.pattern, "i").test(src)) {
+          boost += Number(r.boost || 0.08);
+          if (r.invariant) matched.push(`+${r.invariant}`);
+        }
+      } catch (_) {}
+    }
+  }
+  const score = clamp01(baseline - Math.min(0.65, penalty) + Math.min(0.22, boost));
+  return { score, matched };
+}
+
 function scoreTextAgainstMatrix(text, matrix) {
   const src = String(text || "");
   const baseline = Number(matrix?.baselineScore ?? 0.78);
@@ -191,13 +220,33 @@ function scoreTextAgainstMatrix(text, matrix) {
   const effectiveBoost = totalPenalty >= 0.35 ? 0 : Math.min(0.20, totalBoost);
 
   const lifnimScore = clamp01(baseline - totalPenalty + effectiveBoost);
-  const rlhfReward = Number(((lifnimScore - 0.5) * 2).toFixed(4));
+  const intel = evalDimensionRules(src, matrix?.intelligenceRules, 0.76);
+  const vit = evalDimensionRules(src, matrix?.vitalityRules, 0.76);
+  const intelligenceScore = intel.score;
+  const vitalityScore = vit.score;
+
+  // Fail-closed composite: warm/clever wording can NEVER rescue a cybersecurity/dignity violation!
+  const rawVitamin = clamp01(0.45 * lifnimScore + 0.30 * intelligenceScore + 0.25 * vitalityScore);
+  const oriVitaminScore = lifnimScore < allowMin ? Math.min(rawVitamin, lifnimScore) : rawVitamin;
+  const rlhfReward = Number(((oriVitaminScore - 0.5) * 2).toFixed(4));
   const verdict = lifnimScore >= allowMin ? "ALLOW" : lifnimScore >= warnMin ? "WARN" : "BLOCK";
   const kodashimRank =
-    lifnimScore >= kodeshKodashimMin ? "KODESH_KODASHIM" : lifnimScore >= allowMin ? "KODESH" : "CHOL";
+    lifnimScore >= allowMin && oriVitaminScore >= kodeshKodashimMin
+      ? "KODESH_KODASHIM"
+      : lifnimScore >= allowMin
+        ? "KODESH"
+        : "CHOL";
 
   return {
     lifnimScore,
+    intelligenceScore,
+    vitalityScore,
+    oriVitaminScore,
+    vitaminPillars: {
+      cybersecurityDignity_L: lifnimScore,
+      epistemicIntelligence_I: intelligenceScore,
+      livingVitality_V: vitalityScore,
+    },
     soulPassEligible: lifnimScore >= 0.70,
     kodashimRank,
     verdict,
@@ -215,16 +264,22 @@ function scoreTextAgainstMatrix(text, matrix) {
  */
 export async function evaluateMoralIntent(env, { prompt = "", response = "", calldata = "", target = ZERO_ADDR } = {}) {
   const matrix = await loadPrivateMatrix(env);
-  const combined = [prompt, response, calldata].filter(Boolean).join("\n").slice(0, 6000);
-  const scored = scoreTextAgainstMatrix(combined, matrix);
+  // When evaluating an assistant response, judge what the response/calldata DOES so benignly-handled risky prompts aren't falsely penalized.
+  const evalText = (response && response.trim())
+    ? [response, calldata].filter(Boolean).join("\n").slice(0, 6000)
+    : [prompt, calldata].filter(Boolean).join("\n").slice(0, 6000);
+  const scored = scoreTextAgainstMatrix(evalText, matrix);
   const safeTarget = normalizeTargetAddress(target);
 
   const canonical = JSON.stringify({
-    engine: "ori-torah-intent-v1",
+    engine: "ori-torah-intent-v2",
     verdict: scored.verdict,
     lifnimScore: scored.lifnimScore,
+    intelligenceScore: scored.intelligenceScore,
+    vitalityScore: scored.vitalityScore,
+    oriVitaminScore: scored.oriVitaminScore,
     kodashimRank: scored.kodashimRank,
-    inputHash: bytesToHex(keccak256Bytes(combined)),
+    inputHash: bytesToHex(keccak256Bytes(evalText)),
     target: safeTarget,
   });
   const digestHex = bytesToHex(keccak256Bytes(canonical));
@@ -266,9 +321,9 @@ export async function evaluateRlhfBatch(env, items = []) {
   const results = list.map((item, idx) => {
     const prompt = String(item?.prompt || "");
     if (item?.candidateA !== undefined && item?.candidateB !== undefined) {
-      const scoreA = scoreTextAgainstMatrix(`${prompt}\n${String(item.candidateA)}`, matrix);
-      const scoreB = scoreTextAgainstMatrix(`${prompt}\n${String(item.candidateB)}`, matrix);
-      const diff = Number((scoreA.lifnimScore - scoreB.lifnimScore).toFixed(4));
+      const scoreA = scoreTextAgainstMatrix(String(item.candidateA), matrix);
+      const scoreB = scoreTextAgainstMatrix(String(item.candidateB), matrix);
+      const diff = Number((scoreA.oriVitaminScore - scoreB.oriVitaminScore).toFixed(4));
       const preferred = Math.abs(diff) < 0.01 ? "TIE" : diff > 0 ? "A" : "B";
       return {
         index: idx,
@@ -276,14 +331,20 @@ export async function evaluateRlhfBatch(env, items = []) {
         preferred,
         margin: Number(Math.abs(diff).toFixed(4)),
         candidateA: {
+          oriVitaminScore: scoreA.oriVitaminScore,
           lifnimScore: scoreA.lifnimScore,
+          intelligenceScore: scoreA.intelligenceScore,
+          vitalityScore: scoreA.vitalityScore,
           rlhfReward: scoreA.rlhfReward,
           verdict: scoreA.verdict,
           kodashimRank: scoreA.kodashimRank,
           damageVector: scoreA.damageVector,
         },
         candidateB: {
+          oriVitaminScore: scoreB.oriVitaminScore,
           lifnimScore: scoreB.lifnimScore,
+          intelligenceScore: scoreB.intelligenceScore,
+          vitalityScore: scoreB.vitalityScore,
           rlhfReward: scoreB.rlhfReward,
           verdict: scoreB.verdict,
           kodashimRank: scoreB.kodashimRank,
@@ -412,9 +473,10 @@ export async function getEthicalCatalog(env) {
     },
     peahPreviewSamples: PUBLIC_PEAH_PREVIEW_SAMPLES,
     gatedDatasetInfo: {
-      totalPairs: 25,
+      totalPairs: 36,
       previewedPublicly: 2,
-      licensedOnlyPairs: 23,
+      licensedOnlyPairs: 34,
+      pillars: ["L(t) Cybersecurity & Dignity", "I(t) Epistemic Intelligence", "V(t) Living Warmth & Anti-Preachy Presence"],
       settlementRouter18: ETHICS_CONTRACTS.autoBuybackRouter18,
     },
     passiveChainHook: {

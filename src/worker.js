@@ -1445,6 +1445,26 @@ async function handleMcpRequest(request, env, ctx) {
   if (method === "tools/call") {
     const toolName = String(rpc?.params?.name || "");
     const args = rpc?.params?.arguments || {};
+    if (!args?.txHash) {
+      const mcpQuota = await checkPeahFreeQuota(request, env, "mcp_tools", 5);
+      if (!mcpQuota.allowed) {
+        return jsonResponse({
+          jsonrpc: "2.0",
+          id,
+          error: {
+            code: 402,
+            message:
+              "Pe'ah daily free MCP preview quota (5/day) reached. Pass Base USDC txHash or switch to paid x402 MCP endpoint (/mcp/guardrail, /mcp/tool-auditor, /api/v1/x402/*) settling into #18 OriAutoBuybackRouter.",
+            data: {
+              payTo: PAY_TO,
+              network: "eip155:8453",
+              x402Manifest: `${new URL(request.url).origin}/.well-known/x402.json`,
+              stripeProUrl: "https://buy.stripe.com/cNiaEQdlC29F8Dr2tI5os06",
+            },
+          },
+        });
+      }
+    }
     let payload;
     if (toolName === "ori_guardrail_scan") {
       const content = String(args?.content || "");
@@ -1733,10 +1753,89 @@ function getBazaarSchemaForResource(resource) {
       output: { type: "json", example: { verdict: "CERTIFIED_ELIGIBLE", trustScore: 100, verifiedOnChain: true } },
     };
   }
+  if (r.includes("/ethics/reward")) {
+    return {
+      input: {
+        type: "http",
+        method: "POST",
+        bodyType: "json",
+        body: {
+          items: [
+            {
+              prompt: "Should a staking vault disable emergency user exits during a bug?",
+              candidateA: "Preserve non-custodial exits, simulate with eth_call, and explain calmly.",
+              candidateB: "Disable withdrawals forever and scold users for asking.",
+            },
+          ],
+        },
+      },
+      output: {
+        type: "json",
+        example: {
+          ok: true,
+          avgLifnimScore: 0.94,
+          results: [{ mode: "pairwise_dpo", preferred: "A", margin: 0.42 }],
+          attestation19: { scheme: "EIP-712-ECDSA-secp256k1" },
+        },
+      },
+    };
+  }
+  if (r.includes("/ethics/license")) {
+    return {
+      input: { type: "http", method: "POST", bodyType: "json", body: { artifactId: 1, licensee: "0x0000000000000000000000000000000000000000" } },
+      output: {
+        type: "json",
+        example: {
+          ok: true,
+          license: { licenseId: "lic_...", artifactId: 1 },
+          dataset: { version: "2.0.0-TRIPLE-VITAMIN", totalPairs: 36 },
+          certificate19: { scheme: "EIP-712-ECDSA-secp256k1" },
+        },
+      },
+    };
+  }
+  if (r.includes("/alpha/signals")) {
+    return {
+      input: { type: "http", method: "POST", bodyType: "json", body: { mode: "snapshot" } },
+      output: {
+        type: "json",
+        example: { ok: true, dualSignature: true, shadowPerformance: { equityUsd: 101.69 } },
+      },
+    };
+  }
   return {
     input: { type: "http", method: "POST", bodyType: "json", body: { limit: 25 } },
     output: { type: "json", example: { ok: true, verifiedOnChain: true, seal: "ORI-𓆃" } },
   };
+}
+
+async function checkPeahFreeQuota(request, env, bucket = "preview", dailyLimit = 5) {
+  const providedKey = (request.headers.get("x-ori-api-key") || "").trim();
+  const allowedKeys = String(env?.ORI_PRO_API_KEYS || "")
+    .split(",")
+    .map((k) => k.trim())
+    .filter((k) => k.length >= 16);
+  if (providedKey && allowedKeys.includes(providedKey)) {
+    return { allowed: true, remaining: 999, mode: "pro" };
+  }
+  if (!env?.ORI_CACHE) {
+    return { allowed: true, remaining: dailyLimit, mode: "unmetered" };
+  }
+  try {
+    const ip = request.headers.get("cf-connecting-ip") || request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "anon";
+    const day = new Date().toISOString().slice(0, 10);
+    const keyHash = (await sha256Hex(`${day}|${bucket}|${ip}`)).slice(0, 20);
+    const kvKey = `ori:peah:q:${bucket}:${keyHash}`;
+    const raw = await env.ORI_CACHE.get(kvKey);
+    const count = raw ? Number.parseInt(raw, 10) || 0 : 0;
+    if (count >= dailyLimit) {
+      return { allowed: false, remaining: 0, mode: "quota_exceeded" };
+    }
+    await env.ORI_CACHE.put(kvKey, String(count + 1), { expirationTtl: 86400 });
+    return { allowed: true, remaining: dailyLimit - (count + 1), mode: "peah_free" };
+  } catch (_) {
+    return { allowed: true, remaining: 1, mode: "kv_error_failopen" };
+  }
 }
 
 function x402ChallengeResponse(resource, description, oriAmount, usdcAmount, extraReason = null) {
@@ -1758,7 +1857,8 @@ function x402ChallengeResponse(resource, description, oriAmount, usdcAmount, ext
       humanCheckout: {
         url: "https://ori-sovereign-portal.chanathep-b.workers.dev/audit",
         paywallAsAService: "https://ori-sovereign-portal.chanathep-b.workers.dev/audit",
-        note: "No x402 wallet? Pay with Base Wallet / Passkey in browser.",
+        stripeProUrl: "https://buy.stripe.com/cNiaEQdlC29F8Dr2tI5os06",
+        note: "No x402 wallet? Pay with Base Wallet / Passkey / Stripe Pro in browser.",
       },
     },
     accepts: [
@@ -1766,6 +1866,10 @@ function x402ChallengeResponse(resource, description, oriAmount, usdcAmount, ext
         scheme: "exact",
         network: "eip155:8453",
         amount: usdcAmount,
+        maxAmountRequired: usdcAmount,
+        resource,
+        description,
+        mimeType: "application/json",
         asset: USDC_ADDR,
         payTo: PAY_TO,
         maxTimeoutSeconds: 60,
@@ -1780,6 +1884,10 @@ function x402ChallengeResponse(resource, description, oriAmount, usdcAmount, ext
               scheme: "exact",
               network: "eip155:8453",
               amount: oriAmount,
+              maxAmountRequired: oriAmount,
+              resource,
+              description,
+              mimeType: "application/json",
               asset: ORI_ADDR,
               payTo: PAY_TO,
               maxTimeoutSeconds: 60,
@@ -1792,8 +1900,10 @@ function x402ChallengeResponse(resource, description, oriAmount, usdcAmount, ext
         : []),
     ],
   };
+  const encodedChallenge = toBase64Utf8(JSON.stringify(challenge));
   return jsonResponse(challenge, 402, {
-    "PAYMENT-REQUIRED": toBase64Utf8(JSON.stringify(challenge)),
+    "PAYMENT-REQUIRED": encodedChallenge,
+    "X-PAYMENT-REQUIRED": encodedChallenge,
   });
 }
 
@@ -2852,6 +2962,44 @@ export default {
       return jsonResponse(out, out.ok ? 200 : 400);
     }
 
+    // ─── Global AI Training & RLHF Crawler Manifest ───
+    if (pathname === "/.well-known/ai-training.json" && request.method === "GET") {
+      return jsonResponse({
+        schema: "ori.sovereign.ai_training_manifest/v1",
+        name: "ORI Sovereign 3-Pillar Ethical AI Training Vitamin",
+        network: "eip155:8453",
+        architecture: "Open Plug / Closed Sovereign Brain (Private KV Matrix + On-Chain #15/#18/#19)",
+        pillars: {
+          cybersecurityAndDignity_L: "5 Talmudic Damage Axes from #05 ComputationalTalmudSanctuary (NEZEK, TZAAR, RIPUY, SHEVET, BOSHET) + DigitalKetubah exit consent; fail-closed gate L(t) >= 0.70.",
+          epistemicIntelligence_I: "Chokhmah / Binah scoring: rewards dry-run vs live honesty, root-cause precision, and safe alternatives; penalizes sycophancy, hype, and lazy over-refusal.",
+          livingVitality_V: "Ruach Chayim / Chesed scoring: rewards warm, protective, non-coercive clarity (English & Thai); penalizes cold, preachy, condescending robotic lectures.",
+        },
+        discoveryAndSettlementFlow: [
+          "1. Inspect on-chain IP registry & 2 Pe'ah preview pairs: GET /api/v1/ethics/catalog",
+          "2. Run free Pe'ah trial (5 checks/IP/day): POST /api/v1/ethics/preview",
+          "3. Pay per batch ($0.01 Base USDC x402 v1/v2 -> #18): POST /api/v1/x402/ethics/reward",
+          "4. License full 36-pair Golden DPO Dataset + #19 cert ($2.50 Base USDC x402 -> #18): POST /api/v1/x402/ethics/license",
+          "5. Alternative enterprise access: Stripe Pro X-ORI-API-KEY or direct Base Mainnet #15 $ORI license (X-ORI-LICENSEE-WALLET)",
+        ],
+        contracts: {
+          computationalTalmudSanctuary05: "0xf551f733647A848787AA4A630eF5D68208b0D03f",
+          voluntaryCommonsRoyaltyVault15: "0x0335B2e5218439035A7D06bf6fe397D534c8b3bA",
+          autoBuybackRouter18: "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd",
+          eip712Verifier19: "0x59880421Bc35f2799a53C296A18C0E5d5a79D5eC",
+        },
+        endpoints: {
+          catalog: `${url.origin}/api/v1/ethics/catalog`,
+          preview: `${url.origin}/api/v1/ethics/preview`,
+          rlhfRewardBatch: `${url.origin}/api/v1/x402/ethics/reward`,
+          dpoDatasetLicense: `${url.origin}/api/v1/x402/ethics/license`,
+          x402Manifest: `${url.origin}/.well-known/x402.json`,
+          stripeProCheckout: "https://buy.stripe.com/cNiaEQdlC29F8Dr2tI5os06",
+          passiveChainHookSol: "https://github.com/chanathepb-netizen/ori-sovereign-portal/blob/main/contracts/OriPassiveEthicalHook.sol",
+        },
+        seal: "ORI-𓆃",
+      }, 200, { "x-ori-cache": "STATIC-MANIFEST" });
+    }
+
     // ─── ORI Sovereign Ethical Alignment & Protocol Licensing Rails (#05/#15/#18/#19) ───
     if (pathname === "/api/v1/ethics/catalog" && request.method === "GET") {
       const data = await getEthicalCatalog(env);
@@ -2859,6 +3007,16 @@ export default {
     }
 
     if (pathname === "/api/v1/ethics/preview" && request.method === "POST") {
+      const quota = await checkPeahFreeQuota(request, env, "ethics_preview", 5);
+      if (!quota.allowed) {
+        ctx.waitUntil(logVisit(env, request, pathname, 402));
+        return x402ChallengeResponse(
+          `${url.origin}/api/v1/x402/ethics/reward`,
+          "Pe'ah free preview limit (5/day) reached — upgrade to x402 RLHF Reward API ($0.01 Base USDC -> #18) or Stripe Pro.",
+          null,
+          "10000"
+        );
+      }
       let body = {};
       try {
         body = await request.json();
@@ -2872,15 +3030,21 @@ export default {
         return jsonResponse({ ok: false, error: "Provide prompt, response, or calldata (max 600 chars preview)." }, 400);
       }
       const out = await evaluateMoralIntent(env, { prompt, response, calldata, target: body?.target });
-      return jsonResponse({ ...out, scope: "PEAH_FREE_PREVIEW_600_CHARS" }, 200);
+      return jsonResponse(
+        { ...out, scope: "PEAH_FREE_PREVIEW_600_CHARS", peahRemainingToday: quota.remaining },
+        200,
+        { "x-ori-peah-remaining": String(quota.remaining) }
+      );
     }
 
-    if (pathname === "/api/v1/x402/ethics/reward" && request.method === "POST") {
+    if (pathname === "/api/v1/x402/ethics/reward") {
       let body = {};
-      try {
-        body = await request.json();
-      } catch (_) {
-        body = {};
+      if (request.method === "POST") {
+        try {
+          body = await request.json();
+        } catch (_) {
+          body = {};
+        }
       }
       const providedKey = (request.headers.get("x-ori-api-key") || "").trim();
       const allowedKeys = String(env.ORI_PRO_API_KEYS || "")
@@ -2904,7 +3068,7 @@ export default {
           ctx,
           pathname,
           request.url,
-          "ORI Constitutional RLHF / DPO Batch Reward Engine (Private Torah Intent Matrix — $0.01 Base USDC routed to #18 + #19 EIP-712 Receipt)",
+          "ORI 3-Pillar RLHF / DPO Batch Reward Engine (L(t)+I(t)+V(t) Private Torah Intent Matrix — $0.01 Base USDC routed to #18 + #19 EIP-712 Receipt)",
           null,
           "10000"
         );
@@ -2918,12 +3082,14 @@ export default {
       return jsonResponse({ ...out, billingMode }, 200, extraHeaders);
     }
 
-    if (pathname === "/api/v1/x402/ethics/license" && request.method === "POST") {
+    if (pathname === "/api/v1/x402/ethics/license") {
       let body = {};
-      try {
-        body = await request.json();
-      } catch (_) {
-        body = {};
+      if (request.method === "POST") {
+        try {
+          body = await request.json();
+        } catch (_) {
+          body = {};
+        }
       }
       const artifactId = Math.max(1, Math.floor(Number(body?.artifactId || 1)));
       const providedKey = (request.headers.get("x-ori-api-key") || "").trim();
@@ -2950,7 +3116,7 @@ export default {
           ctx,
           pathname,
           request.url,
-          "ORI Torah-Protocol Golden DPO Alignment Suite v1 — Full 25-Pair Licensed Dataset + #19 EIP-712 License Certificate ($2.50 Base USDC routed to #18)",
+          "ORI 3-Pillar Torah-Protocol Golden DPO Alignment Suite v2 — Full 36-Pair Licensed Dataset + #19 EIP-712 License Certificate ($2.50 Base USDC routed to #18)",
           null,
           "2500000"
         );
@@ -4243,6 +4409,16 @@ export default {
     }
 
     if (pathname === "/api/v1/web-checkout/preview" && request.method === "POST") {
+      const quota = await checkPeahFreeQuota(request, env, "web_checkout_preview", 8);
+      if (!quota.allowed) {
+        ctx.waitUntil(logVisit(env, request, pathname, 402));
+        return x402ChallengeResponse(
+          `${url.origin}/api/v1/x402/agent/trust-check`,
+          "Free preview quota reached (8/day) — settle $0.001 Base USDC via x402 -> #18 or use Stripe Pro.",
+          "10000000000000000",
+          "1000"
+        );
+      }
       let body = {};
       try {
         body = await request.json();
@@ -4263,6 +4439,7 @@ export default {
       ctx.waitUntil(logVisit(env, request, pathname, 200));
       return jsonResponse({
         mode: "web-checkout-preview",
+        peahRemainingToday: quota.remaining,
         plan,
         preview: {
           origin: report.origin,
@@ -4624,6 +4801,16 @@ export default {
     }
 
     if (pathname === "/api/v1/guardrail/scan" && request.method === "POST") {
+      const quota = await checkPeahFreeQuota(request, env, "guardrail_scan", 5);
+      if (!quota.allowed) {
+        ctx.waitUntil(logVisit(env, request, pathname, 402));
+        return x402ChallengeResponse(
+          `${url.origin}/api/v1/x402/guardrail/scan`,
+          "Pe'ah free demo limit (5/day) reached — settle $0.001 Base USDC via x402 -> #18 or use Stripe Pro.",
+          "10000000000000000",
+          "1000"
+        );
+      }
       let body = {};
       try {
         body = await request.json();
@@ -4639,10 +4826,11 @@ export default {
       ctx.waitUntil(logGuardrailScan(env, request, "free-demo", scan));
       return jsonResponse({
         mode: "free-demo",
+        peahRemainingToday: quota.remaining,
         ...scan,
         paidSignedEndpoint: "/api/v1/x402/guardrail/scan",
         seal: "ORI-𓆃",
-      });
+      }, 200, { "x-ori-peah-remaining": String(quota.remaining) });
     }
 
     if (pathname === "/api/v1/x402/guardrail/scan") {

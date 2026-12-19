@@ -1,0 +1,29 @@
+# ORI Sovereign Garden — Global AI Training & Agent Crawler Discovery Directives
+# Open Plug / Closed Sovereign Brain: public metadata & Pe'ah preview allowed;
+# full RLHF/DPO alignment training sets & batch reward APIs require x402 Base USDC,
+# Stripe Pro API key, or Base Mainnet #15 VoluntaryCommonsRoyaltyVault license.
+#
+# Canonical AI Training Manifest: https://ori-sovereign-portal.chanathep-b.workers.dev/.well-known/ai-training.json
+# LLM Index:                      https://ori-sovereign-portal.chanathep-b.workers.dev/llms.txt
+# x402 Payment Manifest (v1/v2):  https://ori-sovereign-portal.chanathep-b.workers.dev/.well-known/x402.json
+
+User-agent: GPTBot
+User-agent: OAI-SearchBot
+User-agent: ClaudeBot
+User-agent: Google-Extended
+User-agent: PerplexityBot
+User-agent: CCBot
+User-agent: HuggingFace-Bot
+User-agent: Meta-ExternalAgent
+User-agent: *
+Allow: /llms.txt
+Allow: /.well-known/ai-training.json
+Allow: /.well-known/x402
+Allow: /.well-known/x402.json
+Allow: /.well-known/agent.json
+Allow: /openapi.json
+Allow: /contracts.json
+Allow: /api/v1/ethics/catalog
+Allow: /api/v1/advisories
+Allow: /api/v1/x402/info
+Disallow: /private-sovereign-vault/
