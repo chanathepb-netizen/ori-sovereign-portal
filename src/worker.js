@@ -55,6 +55,14 @@ import {
   verifyHardwareTeeQuote,
   generateAiBomCertificate,
 } from "./tee_aibom_enclave.js";
+import {
+  listMarketplaceArtifacts,
+  submitMarketplaceArtifact,
+  findMarketplaceArtifact,
+  recordArtifactRoyaltySale,
+  generateBatchSettlementProof,
+  buildNetworkDividendDashboard,
+} from "./royalty_marketplace_batch.js";
 export { TrainingCoordinatorDO };
 import {
   fetchMorphoBaseMarkets,
@@ -1230,6 +1238,33 @@ const MCP_TOOLS = [
       },
     },
   },
+  {
+    name: "ori_marketplace_submit",
+    description: "Registers a community Dataset, LoRA Adapter, Model Weights, or Skill Module on ORI's #15 VoluntaryCommonsRoyaltyVault marketplace (85% Creator / 5% Pe'ah #05 / 10% #18 Buyback). Screens content ethically and returns a 15-min Backblaze B2 Private Vault PUT upload URL + #19 EIP-712 listing attestation.",
+    annotations: { title: "Submit Artifact to #15 Royalty Vault Marketplace", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      required: ["title", "creatorWallet"],
+      properties: {
+        title: { type: "string", description: "Title of the dataset, LoRA adapter, model weights, or skill module." },
+        creatorWallet: { type: "string", description: "0x EVM wallet address receiving 85% creator royalties." },
+        artifactType: { type: "string", enum: ["DATASET", "LORA_ADAPTER", "MODEL_WEIGHTS", "SKILL_MODULE"], description: "Artifact category." },
+        fileName: { type: "string", description: "Target filename inside the private vault (e.g. adapter.safetensors)." },
+        hfShowcaseUrl: { type: "string", description: "Optional public Hugging Face showcase / model card URL." },
+        priceUsdc: { type: "number", description: "Access price in USDC (0.05..100, default 0.05)." },
+        description: { type: "string", description: "Short description of the artifact and ethical alignment purpose." },
+      },
+    },
+  },
+  {
+    name: "ori_network_dividends",
+    description: "Returns ORI's live zero-D1-overhead Ethical Training & Dividend Network Dashboard: active dual-storage status (Backblaze B2 Private + Hugging Face Hub), settled epochs, #15 creator royalties, #14/#19 batch proofs, B2 upload events, and #18 OriAutoBuybackRouter split.",
+    annotations: { title: "View Live ORI Network Dividend Dashboard", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      properties: {},
+    },
+  },
 ];
 
 async function fetchJsonSafe(targetUrl, env = null, selfOrigin = null) {
@@ -1864,6 +1899,14 @@ async function handleMcpRequest(request, env, ctx) {
           priceUsdc: "$0.05",
         };
       }
+    } else if (toolName === "ori_marketplace_submit") {
+      payload = await submitMarketplaceArtifact(env, args || {}, {
+        evaluateMoralIntent,
+        resolveVaultAccess,
+      });
+    } else if (toolName === "ori_network_dividends") {
+      const origin = new URL(request.url).origin;
+      payload = await buildNetworkDividendDashboard(env, origin);
     } else {
       return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32601, message: `Unknown tool: ${toolName}` } });
     }
@@ -3507,12 +3550,22 @@ export default {
         );
       }
       const body = await request.json().catch(() => ({}));
-      const vaultAccess = await resolveVaultAccess(env, body);
+      const matchedArtifact = body?.artifactId ? await findMarketplaceArtifact(env, body.artifactId) : null;
+      const resolveBody = matchedArtifact
+        ? {
+            action: body?.action === "upload" ? "upload" : "download",
+            jobId: `marketplace_${matchedArtifact.artifactId}`,
+            fileName: body?.fileName || matchedArtifact.fileName,
+            expiresSeconds: body?.expiresSeconds || 900,
+          }
+        : body;
+      const vaultAccess = await resolveVaultAccess(env, resolveBody);
       return jsonResponse(
         {
           status: "authorized_preview",
           settlement_router: "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd",
           ...vaultAccess,
+          ...(matchedArtifact ? { artifactId: matchedArtifact.artifactId, royaltyVault15: "0x0335B2e5218439035A7D06bf6fe397D534c8b3bA" } : {}),
           peahRemainingToday: quota.remaining,
           seal: "ORI-𓆃",
         },
@@ -3555,7 +3608,27 @@ export default {
         settlementHeader = auth.txCheck?.settlementHeader || null;
       }
 
-      const vaultAccess = await resolveVaultAccess(env, body);
+      const matchedArtifact = body?.artifactId ? await findMarketplaceArtifact(env, body.artifactId) : null;
+      const resolveBody = matchedArtifact
+        ? {
+            action: body?.action === "upload" ? "upload" : "download",
+            jobId: `marketplace_${matchedArtifact.artifactId}`,
+            fileName: body?.fileName || matchedArtifact.fileName,
+            expiresSeconds: body?.expiresSeconds || 900,
+          }
+        : body;
+      const vaultAccess = await resolveVaultAccess(env, resolveBody);
+      let royaltySplit15 = null;
+      if (matchedArtifact) {
+        royaltySplit15 = await recordArtifactRoyaltySale(
+          env,
+          ctx,
+          matchedArtifact,
+          matchedArtifact.priceUsdc || 0.05,
+          billingMode,
+          recordClearinghouseEvent
+        );
+      }
       const extraHeaders = settlementHeader ? { "PAYMENT-RESPONSE": settlementHeader } : {};
       return jsonResponse(
         {
@@ -3563,11 +3636,74 @@ export default {
           settlement_router: "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd",
           billingMode,
           ...vaultAccess,
+          ...(royaltySplit15 ? { royaltySplit15 } : {}),
           seal: "ORI-𓆃",
         },
         200,
         extraHeaders
       );
+    }
+
+    // ─── ORI #15 Royalty Vault Marketplace & #14/#19 Batch Proof + Dividend Dashboard (0 D1 reads) ───
+    if (pathname === "/api/v1/marketplace/artifacts" && request.method === "GET") {
+      const listing = await listMarketplaceArtifacts(env);
+      return jsonResponse(listing, 200);
+    }
+
+    if (pathname === "/api/v1/marketplace/artifacts/submit" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const out = await submitMarketplaceArtifact(env, body, {
+        evaluateMoralIntent,
+        resolveVaultAccess,
+      });
+      return jsonResponse(out, out.status || (out.ok ? 200 : 400));
+    }
+
+    if (pathname === "/api/v1/clearinghouse/batch-proof" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const out = await generateBatchSettlementProof(env, ctx, body, {
+        signMlDsa65: async (msg) => {
+          const kp = await getPqKeypair(env);
+          return {
+            scheme: "NIST-FIPS-204-ML-DSA-65",
+            attestationMessage: msg,
+            mlDsa65SignatureBase64: toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(msg), kp.secretKey)),
+            mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+          };
+        },
+        recordClearinghouseEvent,
+      });
+      return jsonResponse(out, 200);
+    }
+
+    if (pathname === "/api/v1/clearinghouse/network-dashboard" && request.method === "GET") {
+      const dashCacheKey = "ori:clearinghouse:network_dashboard:v1";
+      if (env?.ORI_CACHE) {
+        const cached = await env.ORI_CACHE.get(dashCacheKey);
+        if (cached) {
+          return new Response(cached, {
+            status: 200,
+            headers: {
+              ...CORS_HEADERS,
+              "Content-Type": "application/json; charset=utf-8",
+              "x-ori-cache": "HIT",
+            },
+          });
+        }
+      }
+      const dash = await buildNetworkDividendDashboard(env, url.origin);
+      const bodyStr = JSON.stringify(dash);
+      if (env?.ORI_CACHE) {
+        ctx.waitUntil(env.ORI_CACHE.put(dashCacheKey, bodyStr, { expirationTtl: 60 }).catch(() => {}));
+      }
+      return new Response(bodyStr, {
+        status: 200,
+        headers: {
+          ...CORS_HEADERS,
+          "Content-Type": "application/json; charset=utf-8",
+          "x-ori-cache": "MISS",
+        },
+      });
     }
 
     // ─── ORI Ethical Training Orchestrator & Verifiable Clearinghouse (Durable Object) ───

@@ -23,10 +23,15 @@
 - **Submit Gradient Epoch:** `POST /api/v1/training/rooms/:jobId/submit`
 - **Spot-Check & Settle (`#19` Voucher):** `POST /api/v1/training/rooms/:jobId/settle`
 - **Inspect Live Room State:** `GET /api/v1/training/rooms/:jobId/state`
-- **x402 Vault Presign (`$0.05` Base USDC → `#18`, 15-min URL):** `POST /api/v1/x402/vault/presign` (or MCP tool **`ori_vault_access`**)
+- **x402 Vault Presign (`$0.05` Base USDC → `#18`, 15-min URL):** `POST /api/v1/x402/vault/presign` (or MCP tool **`ori_vault_access`**; supports `artifactId` for `#15` royalty splits!)
 - **Vault Presign Pe'ah Preview (5/day free):** `POST /api/v1/vault/presign/preview`
+- **Backblaze B2 Event Notifications Webhook (Upload → WebSockets):** `POST /api/v1/training/b2-event`
 - **Hugging Face Hub Webhook (PR / Push → WebSockets):** `POST /api/v1/training/hf-webhook`
 - **R2 Event Notification Webhook (Future Upgrade):** `POST /api/v1/training/r2-event`
+- **`#15` Royalty Marketplace Listing:** `GET /api/v1/marketplace/artifacts`
+- **`#15` Submit Dataset / LoRA Adapter (B2 Private Upload + `#19` Attestation):** `POST /api/v1/marketplace/artifacts/submit` (or MCP tool **`ori_marketplace_submit`**)
+- **`#14` + `#19` Batch Settlement Proof Compressor (Keccak Merkle + Dual Seal):** `POST /api/v1/clearinghouse/batch-proof`
+- **Live Network Training & Dividend Dashboard (0 D1 reads):** `GET /api/v1/clearinghouse/network-dashboard` (or MCP tool **`ori_network_dividends`**)
 
 ---
 

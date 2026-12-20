@@ -644,6 +644,33 @@ export class TrainingCoordinatorDO {
       });
     }
 
+    if (route === "/b2-event" && request.method === "POST") {
+      const b = await request.json().catch(() => ({}));
+      const now = new Date().toISOString();
+      const bucket = b.bucket || this.env?.B2_BUCKET || "ori-ethical-vault";
+      const key = b.key || "";
+      const sizeBytes = Number(b.sizeBytes || 0);
+      const eventType = b.eventType || "b2:ObjectCreated:Upload";
+      this._broadcastEvent({
+        event: "B2_ARTIFACT_UPLOADED",
+        provider: "backblaze-b2",
+        bucket,
+        key,
+        sizeBytes,
+        eventType,
+        readyForSpotCheck: true,
+        timestamp: now,
+      });
+      return jsonRes({
+        ok: true,
+        event: "B2_ARTIFACT_UPLOADED",
+        notifiedSockets: this.ctx.getWebSockets().length,
+        bucket,
+        key,
+        readyForSpotCheck: true,
+      });
+    }
+
     if (route === "/init" && request.method === "POST") {
       const b = await request.json();
       const now = new Date().toISOString();
@@ -1020,6 +1047,7 @@ export async function handleTrainingRoute(request, env, ctx, url, deps = {}) {
         submitEpochUrl: `${url.origin}/api/v1/training/rooms/${jobId}/submit`,
         settleEpochUrl: `${url.origin}/api/v1/training/rooms/${jobId}/settle`,
         hfWebhookUrl: `${url.origin}/api/v1/training/hf-webhook`,
+        b2EventWebhookUrl: `${url.origin}/api/v1/training/b2-event`,
         vaultPresignUrl: `${url.origin}/api/v1/x402/vault/presign`,
         storageBackend: {
           activeMode:
@@ -1044,6 +1072,96 @@ export async function handleTrainingRoute(request, env, ctx, url, deps = {}) {
       },
       initRes.status
     );
+  }
+
+  // POST /api/v1/training/b2-event — Backblaze B2 Event Notifications -> Wake hibernated WS + Akash validator
+  if (pathname === "/api/v1/training/b2-event" && request.method === "POST") {
+    const rawText = await request.text();
+    if (env?.B2_WEBHOOK_SECRET) {
+      const directSecret = request.headers.get("x-webhook-secret") || "";
+      const b2SigHeader = request.headers.get("x-bz-event-notification-signature") || "";
+      let verified = Boolean(directSecret && directSecret === env.B2_WEBHOOK_SECRET);
+      if (!verified && b2SigHeader.startsWith("v1=")) {
+        const expectedHex = toHex(await hmacSha256Raw(env.B2_WEBHOOK_SECRET, rawText));
+        verified = b2SigHeader.slice(3).toLowerCase() === expectedHex.toLowerCase();
+      }
+      if (!verified) {
+        return jsonRes({ ok: false, error: "UNAUTHORIZED_B2_WEBHOOK" }, 401);
+      }
+    }
+
+    let body = {};
+    try {
+      body = rawText ? JSON.parse(rawText) : {};
+    } catch (_) {
+      return jsonRes({ ok: false, error: "INVALID_JSON_PAYLOAD" }, 400);
+    }
+
+    const rawEvents = Array.isArray(body?.events) ? body.events : [body];
+    const now = new Date().toISOString();
+    const results = [];
+
+    for (const ev of rawEvents.slice(0, 20)) {
+      const key = String(ev?.objectName || ev?.key || ev?.object?.key || "");
+      const bucket = String(ev?.bucketName || ev?.bucket || env?.B2_BUCKET || "ori-ethical-vault");
+      const sizeBytes = Number(ev?.objectSize ?? ev?.sizeBytes ?? ev?.object?.size ?? 0);
+      const eventType = String(ev?.eventType || "b2:ObjectCreated:Upload");
+
+      const matchedPrefix = key.match(/^jobs\/([a-zA-Z0-9_-]+)\//)?.[1] || "";
+      const isNonRoomPrefix =
+        matchedPrefix === "temp" ||
+        matchedPrefix === "marketplace" ||
+        matchedPrefix.startsWith("marketplace_");
+      const rawJobId = String(ev?.jobId || (!isNonRoomPrefix ? matchedPrefix : "") || "").replace(
+        /[^a-zA-Z0-9_-]/g,
+        ""
+      );
+      if (!rawJobId) continue;
+
+      const stub = env.TRAINING_COORDINATOR.get(env.TRAINING_COORDINATOR.idFromName(rawJobId));
+      const r = await stub.fetch("https://do/b2-event", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ bucket, key, sizeBytes, eventType }),
+      });
+      const out = await r.json().catch(() => ({ ok: false }));
+      results.push({ jobId: rawJobId, bucket, key, sizeBytes, eventType, ...out });
+
+      if (typeof deps.recordClearinghouseEvent === "function") {
+        await deps.recordClearinghouseEvent(
+          env,
+          ctx,
+          "b2Events",
+          {
+            job_id: rawJobId,
+            bucket,
+            key,
+            size_bytes: sizeBytes,
+            event_type: eventType,
+            received_at: now,
+          },
+          null
+        );
+      }
+    }
+
+    if (results.length === 0) {
+      return jsonRes({
+        ok: true,
+        ignored: true,
+        reason: "NO_TRAINING_JOB_ID_IN_B2_EVENT",
+        eventsReceived: rawEvents.length,
+        seal: "ORI-𓆃",
+      });
+    }
+
+    return jsonRes({
+      ok: true,
+      event: "B2_ARTIFACT_UPLOADED",
+      processed: results.length,
+      results,
+      seal: "ORI-𓆃",
+    });
   }
 
   // POST /api/v1/training/hf-webhook — Hugging Face Hub PR/push notification -> Broadcast to hibernated WS workers
