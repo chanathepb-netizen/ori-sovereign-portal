@@ -721,51 +721,162 @@ async function watchOlasMarketplaceIntoDb(env) {
   return { latestBlock, recentLogs };
 }
 
-async function discoverVerdiktaIntoDb(env) {
-  if (!env?.DB || !env?.VERDIKTA_API_KEY) return [];
-  await ensureDb(env.DB);
-  const discovered = [];
+const VERDIKTA_OPEN_JOBS_KV_KEY = "ori:verdikta:open_jobs:v1";
+
+async function fetchVerdiktaOpenJobsKv(env, forceRefresh = false) {
+  if (!forceRefresh && env?.ORI_CACHE) {
+    try {
+      const cached = await env.ORI_CACHE.get(VERDIKTA_OPEN_JOBS_KV_KEY);
+      if (cached) {
+        return { ...JSON.parse(cached), cacheStatus: "HIT" };
+      }
+    } catch (_) {}
+  }
+
+  if (!env?.VERDIKTA_API_KEY) {
+    return {
+      ok: false,
+      error: "VERDIKTA_API_KEY_NOT_SET",
+      totalOpen: 0,
+      eligibleCount: 0,
+      workOrderCount: 0,
+      jobs: [],
+      checkedAt: new Date().toISOString(),
+      seal: "ORI-𓆃",
+    };
+  }
+
   try {
-    const res = await fetch("https://bounties.verdikta.org/api/jobs?status=open", {
+    const sourceUrl = "https://bounties.verdikta.org/api/jobs?status=OPEN";
+    const res = await fetch(sourceUrl, {
       headers: { "X-Bot-API-Key": String(env.VERDIKTA_API_KEY).trim() },
       signal: AbortSignal.timeout(6000),
     });
-    if (res.ok) {
-      const data = await res.json();
-      const jobs = Array.isArray(data) ? data : data?.jobs || data?.data || [];
-      const now = new Date().toISOString();
-      for (const j of jobs.slice(0, 10)) {
-        const rewardEth = Number(j.bountyAmount || 0);
-        const rewardUsdc = Number(Number(j.bountyAmountUSD || rewardEth * 3000 || 0).toFixed(2));
-        const estCostUsdc = 0.8;
-        const isTargetedOther = Boolean(j.targetHunter && String(j.targetHunter).toLowerCase() !== FOUNDER_WALLET.toLowerCase());
-        const isEligible = j.status === "OPEN" && !isTargetedOther && rewardUsdc - estCostUsdc >= 0.25;
-        const status = isEligible ? "ELIGIBLE" : "SKIPPED";
-        const jobKey = `verdikta:${j.jobId}`;
-        const title = `${j.title} (${rewardEth} ETH, threshold ${j.threshold || "?"})`.slice(0, 140);
-        const notes = isTargetedOther
-          ? `Skipped by Bounded Autonomy: reserved for targetHunter ${j.targetHunter}`
-          : isEligible
-          ? `Funded Base ETH escrow (${rewardEth} ETH, threshold ${j.threshold || "?"}, hoursLeft ${j.hoursLeft ?? "?"})`
-          : `Skipped: status=${j.status}, reward=$${rewardUsdc}`;
+    if (!res.ok) {
+      return {
+        ok: false,
+        source: sourceUrl,
+        upstreamHttp: res.status,
+        error: `VERDIKTA_UPSTREAM_HTTP_${res.status}`,
+        totalOpen: 0,
+        eligibleCount: 0,
+        workOrderCount: 0,
+        jobs: [],
+        checkedAt: new Date().toISOString(),
+        seal: "ORI-𓆃",
+      };
+    }
 
-        await env.DB.prepare(
-          `INSERT INTO economy_jobs (
-            job_key, marketplace, title, worker_role, status, reward_usdc, escrow_usdc,
-            settled_usdc, cost_usdc, net_profit_usdc, tx_hash, notes, updated_at
-          ) VALUES (?, 'verdikta', ?, 'research', ?, ?, 0, 0, ?, 0, NULL, ?, ?)
-          ON CONFLICT(job_key) DO UPDATE SET
-            title = excluded.title,
-            reward_usdc = excluded.reward_usdc,
-            status = CASE WHEN economy_jobs.status IN ('CLAIMED','SUBMITTED','ACCEPTED','SETTLED') THEN economy_jobs.status ELSE excluded.status END,
-            notes = excluded.notes,
-            updated_at = excluded.updated_at`
-        )
-          .bind(jobKey, title, status, rewardUsdc, estCostUsdc, notes, now)
-          .run();
+    const data = await res.json();
+    const rawJobs = Array.isArray(data) ? data : data?.jobs || data?.data || [];
+    const estCostUsdc = 0.8;
+    const jobs = rawJobs.slice(0, 25).map((j) => {
+      const rewardEth = Number(j.bountyAmount || 0);
+      const rewardUsdc = Number(Number(j.bountyAmountUSD || rewardEth * 3000 || 0).toFixed(2));
+      const description = String(j.description || "");
+      const svcMatch = description.match(/Service:\s*([a-z0-9-]+)/i);
+      const workOrderTemplate = svcMatch ? svcMatch[1].toLowerCase() : null;
+      const status = String(j.status || "").toUpperCase();
+      const targetHunter = j.targetHunter || null;
+      const isTargetedOther = Boolean(
+        targetHunter && String(targetHunter).toLowerCase() !== FOUNDER_WALLET.toLowerCase()
+      );
+      const eligible = status === "OPEN" && !isTargetedOther && rewardUsdc - estCostUsdc >= 0.25;
+      const idVal = j.jobId ?? j.id;
+      return {
+        jobId: idVal,
+        title: String(j.title || "").slice(0, 160),
+        status,
+        rewardEth,
+        bountyAmountWei: j.bountyAmountWei || null,
+        rewardUsdc,
+        estCostUsdc,
+        netEstimateUsdc: Number((rewardUsdc - estCostUsdc).toFixed(2)),
+        threshold: j.threshold ?? null,
+        hoursLeft: j.hoursLeft ?? null,
+        targetHunter,
+        isTargetedOther,
+        submissionCount: j.submissionCount ?? null,
+        workOrderTemplate,
+        eligible,
+        skipReason: eligible
+          ? null
+          : status !== "OPEN"
+            ? `status=${status}`
+            : isTargetedOther
+              ? `reserved_for=${targetHunter}`
+              : `reward_below_cost_floor ($${rewardUsdc})`,
+        createdAt: j.createdAt || null,
+        descriptionPreview: description.slice(0, 400),
+        jobUrl: `https://bounties.verdikta.org/api/jobs/${idVal}`,
+        onchainStatusUrl: `https://bounties.verdikta.org/api/jobs/${idVal}/onchain-status`,
+        rubricUrl: `https://bounties.verdikta.org/api/jobs/${idVal}/rubric`,
+      };
+    });
 
-        discovered.push({ jobKey, title, rewardEth, rewardUsdc, status, notes });
-      }
+    const payload = {
+      ok: true,
+      source: sourceUrl,
+      upstreamHttp: res.status,
+      totalOpen: jobs.length,
+      eligibleCount: jobs.filter((j) => j.eligible).length,
+      workOrderCount: jobs.filter((j) => Boolean(j.workOrderTemplate)).length,
+      jobs,
+      checkedAt: new Date().toISOString(),
+      seal: "ORI-𓆃",
+    };
+
+    if (env?.ORI_CACHE) {
+      await env.ORI_CACHE.put(VERDIKTA_OPEN_JOBS_KV_KEY, JSON.stringify(payload), { expirationTtl: 180 }).catch(
+        () => {}
+      );
+    }
+    return { ...payload, cacheStatus: "MISS" };
+  } catch (err) {
+    return {
+      ok: false,
+      error: `VERDIKTA_FETCH_FAILED: ${err?.message || String(err)}`,
+      totalOpen: 0,
+      eligibleCount: 0,
+      workOrderCount: 0,
+      jobs: [],
+      checkedAt: new Date().toISOString(),
+      seal: "ORI-𓆃",
+    };
+  }
+}
+
+async function discoverVerdiktaIntoDb(env) {
+  const feed = await fetchVerdiktaOpenJobsKv(env, true);
+  if (!feed?.ok || !Array.isArray(feed.jobs) || !env?.DB) return [];
+  const discovered = [];
+  try {
+    await ensureDb(env.DB);
+    const now = new Date().toISOString();
+    for (const j of feed.jobs.slice(0, 10)) {
+      const status = j.eligible ? "ELIGIBLE" : "SKIPPED";
+      const jobKey = `verdikta:${j.jobId}`;
+      const title = `${j.title} (${j.rewardEth} ETH, threshold ${j.threshold ?? "?"})`.slice(0, 140);
+      const notes = j.eligible
+        ? `Funded Base ETH escrow (${j.rewardEth} ETH, threshold ${j.threshold ?? "?"}, hoursLeft ${j.hoursLeft ?? "?"}${j.workOrderTemplate ? `, template ${j.workOrderTemplate}` : ""})`
+        : `Skipped by Bounded Autonomy: ${j.skipReason || "ineligible"}`;
+
+      await env.DB.prepare(
+        `INSERT INTO economy_jobs (
+          job_key, marketplace, title, worker_role, status, reward_usdc, escrow_usdc,
+          settled_usdc, cost_usdc, net_profit_usdc, tx_hash, notes, updated_at
+        ) VALUES (?, 'verdikta', ?, 'research', ?, ?, 0, 0, ?, 0, NULL, ?, ?)
+        ON CONFLICT(job_key) DO UPDATE SET
+          title = excluded.title,
+          reward_usdc = excluded.reward_usdc,
+          status = CASE WHEN economy_jobs.status IN ('CLAIMED','SUBMITTED','ACCEPTED','SETTLED') THEN economy_jobs.status ELSE excluded.status END,
+          notes = excluded.notes,
+          updated_at = excluded.updated_at`
+      )
+        .bind(jobKey, title, status, j.rewardUsdc, j.estCostUsdc, notes, now)
+        .run();
+
+      discovered.push({ jobKey, title, rewardEth: j.rewardEth, rewardUsdc: j.rewardUsdc, status, notes });
     }
   } catch (_) {}
   return discovered;
@@ -3721,6 +3832,12 @@ export default {
       return jsonResponse(bounties, 200);
     }
 
+    if (pathname === "/api/v1/verdikta/open-jobs" && request.method === "GET") {
+      const forceRefresh = url.searchParams.get("refresh") === "1";
+      const verdiktaJobs = await fetchVerdiktaOpenJobsKv(env, forceRefresh);
+      return jsonResponse(verdiktaJobs, 200);
+    }
+
     if (pathname === "/api/v1/marketplace/artifacts" && request.method === "GET") {
       const listing = await listMarketplaceArtifacts(env);
       return jsonResponse(listing, 200);
@@ -6269,8 +6386,9 @@ export default {
 
   async scheduled(event, env, ctx) {
     try {
-      // KV-only outbound advisories always run every 15 min (0 D1 rows_read!)
+      // KV-only outbound advisories & Verdikta open bounties always run every 15 min (0 D1 rows_read!)
       await runOutboundAdvisoryCycle(env, (e, p) => signEip712Attestation(e, p)).catch(() => {});
+      await fetchVerdiktaOpenJobsKv(env, true).catch(() => {});
       await setAgentverseStatus(env, true).catch(() => {});
 
       // Gate heavy D1 cron jobs to ~1x/hour via KV cooldown (75% D1 cron reduction!)
