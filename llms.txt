@@ -85,6 +85,16 @@
 - OriEip712Verifier (#19 — Sourcify Verified): `0x59880421Bc35f2799a53C296A18C0E5d5a79D5eC`
 - OriMorphoEthicalLiquidator v2 (#20 — Keeper-Enabled): `0x34f667d5278ab6542d9fd8665ba54483a60fa918`
 
+## Dual-Storage Ethical Training Clearinghouse & Virtuals ACP (Live)
+- **Private Vault (x402 `$0.05` -> `#18`, Backblaze B2 `ori-ethical-vault` `us-east-005`):** `POST https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/vault/presign` (`artifactId`: `art_15_1` 36-pair Golden DPO JSONL, `art_15_2` unsloth/axolotl LoRA Starter Kit, `art_15_3` 5-Axis Cyber-Ethics Skill Pack)
+- **Public Zero-Egress Showcase (Hugging Face Hub):** https://huggingface.co/DDDD4xori/ori-ethical-training-weights & https://huggingface.co/datasets/DDDD4xori/ori-ai-security-benchmark
+- **Open Training Bounties (`LIVE_FUNDED` vs `SANDBOX_OPEN`):** `GET https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/training/open-bounties` (MCP Resource `ori://training/open-bounties`)
+- **#15 Royalty Marketplace (85% Creator / 5% Pe'ah / 10% #18):** `GET https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/marketplace/artifacts` (MCP Resource `ori://marketplace/artifacts`)
+- **Network Dividend Dashboard (0 D1 reads):** `GET https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/clearinghouse/network-dashboard`
+- **Virtuals ACP Offerings (`ORI Guardian`):** `ori_vault_dataset_access` (`$0.05`), `ori_compliance_aibom_cert` (`$1.00`), plus existing `ori_guardian_full_check`, `ori_depin_gpu_quote`, `ori_soulpass_certify`, `ori_guardrail_scan`
+- **Backblaze B2 Event Notifications Webhook:** `POST https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/training/b2-event`
+- **Remote MCP (`/mcp`):** 16 tools (incl. free read-only `ori_list_datasets_and_jobs`) + 2 resources (`ori://training/open-bounties`, `ori://marketplace/artifacts`)
+
 ## Quickstart (curl)
 ```bash
 curl -s https://ori-sovereign-portal.chanathep-b.workers.dev/.well-known/ai-training.json | jq .

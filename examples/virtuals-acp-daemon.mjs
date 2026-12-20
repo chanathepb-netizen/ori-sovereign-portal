@@ -77,11 +77,13 @@ async function runAcp(args) {
 const JOB_BUDGETS = {
   ori_soulpass_certify: "2.50",
   ori_guardian_full_check: "1.00",
+  ori_compliance_aibom_cert: "1.00",
   ori_paywall_setup: "1.00",
   ori_merkle_proof_notary: "0.50",
   pq_deliverable_notary: "0.50",
   ori_agent_trust_check: "0.25",
   ori_depin_gpu_quote: "0.10",
+  ori_vault_dataset_access: "0.05",
   ori_guardrail_scan: "0.01",
 };
 
@@ -112,6 +114,40 @@ async function handleJobFunded(ev) {
   }
 
   const offeringName = String(ev.offeringName || ev.jobName || ev.name || "");
+  if (offeringName === "ori_vault_dataset_access" || Boolean(reqPayload.artifactId)) {
+    const usePro = Boolean(process.env.ORI_PRO_API_KEY);
+    const targetUrl = usePro
+      ? `${ORI_BASE}/api/v1/x402/vault/presign`
+      : `${ORI_BASE}/api/v1/vault/presign/preview`;
+    const headers = { "Content-Type": "application/json" };
+    if (usePro) headers["x-ori-api-key"] = process.env.ORI_PRO_API_KEY;
+    const vaultRes = await fetch(targetUrl, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(reqPayload),
+    }).then((r) => r.json());
+    const deliverable = JSON.stringify({ ...vaultRes, routedEndpoint: usePro ? "/api/v1/x402/vault/presign" : "/api/v1/vault/presign/preview", seal: "ORI-𓆃" });
+    const subRes = await runAcp(["provider", "submit", "--job-id", jobId, "--deliverable", deliverable, "--chain-id", chainId]);
+    console.log(`[ORI ACP] submitted vault dataset access #${jobId}:`, subRes?.status || "ok");
+    return;
+  }
+  if (offeringName === "ori_compliance_aibom_cert" || (reqPayload.modelId && reqPayload.baseModel && !reqPayload.to)) {
+    const usePro = Boolean(process.env.ORI_PRO_API_KEY);
+    const targetUrl = usePro
+      ? `${ORI_BASE}/api/v1/x402/compliance/ai-bom`
+      : `${ORI_BASE}/api/v1/compliance/ai-bom/preview`;
+    const headers = { "Content-Type": "application/json" };
+    if (usePro) headers["x-ori-api-key"] = process.env.ORI_PRO_API_KEY;
+    const bomRes = await fetch(targetUrl, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(reqPayload),
+    }).then((r) => r.json());
+    const deliverable = JSON.stringify({ ...bomRes, routedEndpoint: usePro ? "/api/v1/x402/compliance/ai-bom" : "/api/v1/compliance/ai-bom/preview", seal: "ORI-𓆃" });
+    const subRes = await runAcp(["provider", "submit", "--job-id", jobId, "--deliverable", deliverable, "--chain-id", chainId]);
+    console.log(`[ORI ACP] submitted compliance ai-bom #${jobId}:`, subRes?.status || "ok");
+    return;
+  }
   if (offeringName === "ori_paywall_setup" || (reqPayload.slug && reqPayload.targetUrl && reqPayload.ownerWallet)) {
     const regRes = await fetch(`${ORI_BASE}/api/v1/paywall/register`, {
       method: "POST",
@@ -208,7 +244,7 @@ const hunterStats = {
 
 async function runOutboundHunterCycle() {
   try {
-    const queries = ["security", "defi", "trading", "audit", "agent"];
+    const queries = ["security", "defi", "trading", "audit", "agent", "training", "lora", "dataset", "gpu", "compute"];
     const q = queries[hunterStats.huntsCompleted % queries.length];
     const browseRes = await runAcp(["browse", "--json", q]).catch(() => null);
     const list = Array.isArray(browseRes)

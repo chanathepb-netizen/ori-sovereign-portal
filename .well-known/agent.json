@@ -88,6 +88,36 @@
       "name": "Ethical-RLHF-Reward-API",
       "endpoint": "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/ethics/reward",
       "version": "2.0.0"
+    },
+    {
+      "name": "Private-Vault-Presign-x402",
+      "endpoint": "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/vault/presign",
+      "version": "1.0.0"
+    },
+    {
+      "name": "Open-Training-Bounties",
+      "endpoint": "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/training/open-bounties",
+      "version": "1.0.0"
+    },
+    {
+      "name": "Royalty-Marketplace-15",
+      "endpoint": "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/marketplace/artifacts",
+      "version": "1.0.0"
+    },
+    {
+      "name": "Network-Dividend-Dashboard",
+      "endpoint": "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/clearinghouse/network-dashboard",
+      "version": "1.0.0"
+    },
+    {
+      "name": "HuggingFace-Weights-Hub",
+      "endpoint": "https://huggingface.co/DDDD4xori/ori-ethical-training-weights",
+      "version": "1.0.0"
+    },
+    {
+      "name": "HuggingFace-Benchmark-Dataset",
+      "endpoint": "https://huggingface.co/datasets/DDDD4xori/ori-ai-security-benchmark",
+      "version": "1.0.0"
     }
   ],
   "provider": {
@@ -195,12 +225,40 @@
       "endpoint": "/api/v1/x402/threat-feed",
       "method": "POST",
       "pricing": "0.01 ORI-COUNCIL or 0.001 USDC (x402)"
+    },
+    {
+      "id": "vault-dataset-access",
+      "name": "Private Training Vault Presigned Access (Backblaze B2 + HF Hub)",
+      "description": "15-minute presigned download/upload URL for ORI #15 datasets (art_15_1 36-pair Golden DPO), LoRA Starter Kit (art_15_2), Cyber-Ethics Skill Pack (art_15_3), or epoch checkpoints.",
+      "endpoint": "/api/v1/x402/vault/presign",
+      "method": "POST",
+      "pricing": "0.05 USDC (x402 -> #18 OriAutoBuybackRouter)"
+    },
+    {
+      "id": "compliance-ai-bom",
+      "name": "Enterprise AI Bill of Materials (AI-BOM) Certificate",
+      "description": "EU AI Act Art. 53 / SOC2-ready AI-BOM with Shapley attribution, Proof-of-Unlearning Merkle root, and dual #19 EIP-712 + NIST ML-DSA-65 seal.",
+      "endpoint": "/api/v1/x402/compliance/ai-bom",
+      "method": "POST",
+      "pricing": "1.00 USDC (x402 -> #18 OriAutoBuybackRouter)"
+    },
+    {
+      "id": "ethical-training-clearinghouse",
+      "name": "Ethical AI Training Clearinghouse & Open Bounties",
+      "description": "Pay-per-verified-epoch decentralized AI training coordinator (TrainingCoordinatorDO) with #10/#13 node screening, #12 escrow, #14/#19 batch proofs, and 90/5/5 splits.",
+      "endpoint": "/api/v1/training/open-bounties",
+      "method": "GET",
+      "pricing": "Free read-only discovery; 5% Pe'ah + 5% #18 Tribute on settled epochs"
     }
   ],
   "mcp": {
     "transport": "streamable-http",
     "endpoint": "/mcp",
-    "toolsCount": 8
+    "toolsCount": 16,
+    "resources": [
+      "ori://training/open-bounties",
+      "ori://marketplace/artifacts"
+    ]
   },
   "ecosystems": [
     "base",
@@ -209,7 +267,11 @@
     "mcp",
     "virtuals-acp",
     "virtuals-game",
-    "olas-mech"
+    "olas-mech",
+    "akash",
+    "bittensor",
+    "huggingface",
+    "backblaze-b2"
   ],
   "seal": "ORI-𓆃"
 }
