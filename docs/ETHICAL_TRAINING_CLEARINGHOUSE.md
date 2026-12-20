@@ -34,6 +34,9 @@
 - **Live Network Training & Dividend Dashboard (0 D1 reads):** `GET /api/v1/clearinghouse/network-dashboard` (or MCP tool **`ori_network_dividends`**)
 - **Open Training Bounties Feed (LIVE_FUNDED vs SANDBOX_OPEN):** `GET /api/v1/training/open-bounties` (or MCP Resource **`ori://training/open-bounties`**)
 - **Free Read-Only Catalog (Datasets + Bounties):** MCP tool **`ori_list_datasets_and_jobs`** (`readOnlyHint: true`) & MCP Resource **`ori://marketplace/artifacts`**
+- **Pillar 4 — Node Passport (`#10` + `#01` + `#13` + `#17` + `#19`):** `GET /api/v1/passport/:wallet` (or free MCP tool **`ori_node_passport`**)
+- **Pillar 4 — Real NIST FIPS 203 `ML-KEM-768` Quantum Vault (`#16`):** `POST /api/v1/pq/vault16/seal` & `POST /api/v1/pq/vault16/release` (requires `paymentTxHash`, otherwise `402`)
+- **Pillar 5 — Cross-Chain Settlement Hub (`#08` + `#11` + `#17` + `#18` + `#20`):** `GET /api/v1/crosschain/settlement-hub` & `POST /api/v1/crosschain/intake` (or MCP tool **`ori_crosschain_settle`**)
 
 ---
 

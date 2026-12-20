@@ -65,6 +65,13 @@ import {
   syncCanonicalArtifactsToB2Vault,
   listOpenTrainingBounties,
 } from "./royalty_marketplace_batch.js";
+import {
+  getNodePassport,
+  sealQuantumVaultKey16,
+  releaseQuantumVaultKey16,
+  getCrossChainSettlementHub,
+  submitCrossChainIntake,
+} from "./pillar45_pq_crosschain.js";
 export { TrainingCoordinatorDO };
 import {
   fetchMorphoBaseMarkets,
@@ -1387,6 +1394,36 @@ const MCP_TOOLS = [
       properties: {},
     },
   },
+  {
+    name: "ori_node_passport",
+    description: "Free read-only live Base Mainnet node passport checking #10 $ORI-SOUL balance, #01 $ORI, #17 $wORI, #13 Golem Firewall safety, cumulative $TZEDEK merit tier (BRONZE/SILVER/GOLD/SOVEREIGN_GUARDIAN), bond discounts, and #19 EIP-712 attestation.",
+    annotations: { title: "Inspect ORI Node Passport (#10/#01/#13/#17/#19)", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      required: ["wallet"],
+      properties: {
+        wallet: { type: "string", description: "0x EVM wallet address on Base Mainnet." },
+      },
+    },
+  },
+  {
+    name: "ori_crosschain_settle",
+    description: "Submits a cross-chain compute, training, or royalty receipt from Ethereum L1, Solana, Bittensor, Akash, Arbitrum, Optimism, or ICP into ORI's #11 UniversalCrossChainBridgeRelay -> #18 OriAutoBuybackRouter unified settlement hub (90% Node / 5% Pe'ah #05 / 5% #18 Buyback) with dual #19 EIP-712 + NIST ML-DSA-65 voucher.",
+    annotations: { title: "Cross-Chain Node Intake & Unified #18 Settlement", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      required: ["sourceChain", "remoteNodeAddress", "amountUsdc"],
+      properties: {
+        sourceChain: { type: "string", enum: ["ethereum-l1", "solana", "bittensor", "akash", "arbitrum", "optimism", "icp"], description: "External chain where work/payment originated." },
+        remoteNodeAddress: { type: "string", description: "Node address on the source chain." },
+        basePayoutWallet: { type: "string", description: "Optional 0x Base Mainnet payout wallet (checked by #13 Golem Firewall)." },
+        workType: { type: "string", description: "Type of work (e.g. compute_epoch, lora_eval, dataset_royalty)." },
+        amountUsdc: { type: "number", description: "Gross settlement value in USDC." },
+        artifactUri: { type: "string", description: "Optional artifact URI (HF Hub or Backblaze B2)." },
+        notes: { type: "string", description: "Optional concise description." },
+      },
+    },
+  },
 ];
 
 const MCP_RESOURCES = [
@@ -1404,7 +1441,7 @@ const MCP_RESOURCES = [
   },
 ];
 
-const FREE_DISCOVERY_MCP_TOOLS = new Set(["ori_list_datasets_and_jobs", "ori_network_dividends"]);
+const FREE_DISCOVERY_MCP_TOOLS = new Set(["ori_list_datasets_and_jobs", "ori_network_dividends", "ori_node_passport"]);
 
 async function fetchJsonSafe(targetUrl, env = null, selfOrigin = null) {
   try {
@@ -2089,6 +2126,22 @@ async function handleMcpRequest(request, env, ctx) {
         priceUsdc: "$0.05",
         seal: "ORI-𓆃",
       };
+    } else if (toolName === "ori_node_passport") {
+      payload = await getNodePassport(env, args?.wallet);
+    } else if (toolName === "ori_crosschain_settle") {
+      payload = await submitCrossChainIntake(env, ctx, args || {}, {
+        evaluateMoralIntent,
+        signMlDsa65: async (msg) => {
+          const kp = await getPqKeypair(env);
+          return {
+            scheme: "NIST-FIPS-204-ML-DSA-65",
+            attestationMessage: msg,
+            mlDsa65SignatureBase64: toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(msg), kp.secretKey)),
+            mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+          };
+        },
+        recordClearinghouseEvent,
+      });
     } else {
       return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32601, message: `Unknown tool: ${toolName}` } });
     }
@@ -3836,6 +3889,48 @@ export default {
       const forceRefresh = url.searchParams.get("refresh") === "1";
       const verdiktaJobs = await fetchVerdiktaOpenJobsKv(env, forceRefresh);
       return jsonResponse(verdiktaJobs, 200);
+    }
+
+    // ─── ORI Pillar 4 (Passport #10/#01/#13, Real ML-KEM-768 #16) & Pillar 5 (#08/#11/#17/#18/#20) ───
+    const passportMatch = pathname.match(/^\/api\/v1\/passport\/(0x[0-9a-fA-F]{40})$/);
+    if (passportMatch && request.method === "GET") {
+      const out = await getNodePassport(env, passportMatch[1]);
+      return jsonResponse(out, out.status || 200);
+    }
+
+    if (pathname === "/api/v1/pq/vault16/seal" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const out = await sealQuantumVaultKey16(env, body);
+      return jsonResponse(out, out.status || 200);
+    }
+
+    if (pathname === "/api/v1/pq/vault16/release" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const out = await releaseQuantumVaultKey16(env, body);
+      return jsonResponse(out, out.status || 200);
+    }
+
+    if (pathname === "/api/v1/crosschain/settlement-hub" && request.method === "GET") {
+      const hub = await getCrossChainSettlementHub(env, url.origin);
+      return jsonResponse(hub, 200);
+    }
+
+    if (pathname === "/api/v1/crosschain/intake" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const out = await submitCrossChainIntake(env, ctx, body, {
+        evaluateMoralIntent,
+        signMlDsa65: async (msg) => {
+          const kp = await getPqKeypair(env);
+          return {
+            scheme: "NIST-FIPS-204-ML-DSA-65",
+            attestationMessage: msg,
+            mlDsa65SignatureBase64: toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(msg), kp.secretKey)),
+            mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+          };
+        },
+        recordClearinghouseEvent,
+      });
+      return jsonResponse(out, out.status || 200);
     }
 
     if (pathname === "/api/v1/verdikta/validate-bounty" && request.method === "POST") {

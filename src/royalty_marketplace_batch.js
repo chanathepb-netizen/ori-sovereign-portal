@@ -8,6 +8,7 @@
 
 import { keccak256Bytes, bytesToHex, signEip712Attestation } from "./eip712_attestation.js";
 import { parseB2Endpoint, HF_CLEARINGHOUSE_DEFAULTS } from "./training_coordinator.js";
+import { buildOnChainMerkleTree14, encodeVerifyAndCommitBatch14 } from "./pillar45_pq_crosschain.js";
 
 export const MARKETPLACE_CONTRACTS = {
   network: "eip155:8453",
@@ -405,7 +406,9 @@ export async function generateBatchSettlementProof(
   }
 
   const leafHashes = receipts.map((r) => bytesToHex(keccak256Bytes(JSON.stringify(r))));
-  const merkleRoot = buildKeccakMerkleRoot(leafHashes);
+  const tree14 = buildOnChainMerkleTree14(leafHashes);
+  const merkleRoot = tree14.root;
+  const sampleLeafProof = tree14.proofs[0] || [];
 
   const aggregates = receipts.reduce(
     (acc, r) => {
@@ -461,6 +464,18 @@ export async function generateBatchSettlementProof(
     created_at: createdAt,
   };
 
+  const zkProofCommitment = bytesToHex(
+    keccak256Bytes(`ORI_ZK14|${batchId}|${merkleRoot}|${receiptCount}|${createdAt}`)
+  );
+  const commitBatch14Calldata = encodeVerifyAndCommitBatch14({
+    stateMerkleRoot: merkleRoot,
+    zkProofCommitment,
+    receiptsCompressedCount: receiptCount,
+    meanDignityBps: 9000,
+    biosphereHealthBps: 9500,
+    ipfsBatchUri: `ori://clearinghouse/batch/${batchId}`,
+  });
+
   if (typeof recordClearinghouseEvent === "function") {
     await recordClearinghouseEvent(env, ctx, "batchProofs", record, null);
   }
@@ -473,6 +488,14 @@ export async function generateBatchSettlementProof(
     verifier19: MARKETPLACE_CONTRACTS.eip712Verifier19,
     buybackRouter18: MARKETPLACE_CONTRACTS.buybackRouter18,
     merkleRoot,
+    merkleCompatibility: "SOLIDITY_VERIFY_LEAF_INCLUSION_14",
+    sampleLeafProof,
+    commitBatch14Calldata: {
+      to: MARKETPLACE_CONTRACTS.zkVerifier14,
+      method: "verifyAndCommitBatch",
+      zkProofCommitment,
+      calldata: commitBatch14Calldata,
+    },
     receiptCount,
     leafHashes: leafHashes.slice(0, 25),
     aggregates,
@@ -802,6 +825,7 @@ export async function buildNetworkDividendDashboard(env, origin = "https://ori-s
   const teeAttestations = Array.isArray(ring?.teeAttestations) ? ring.teeAttestations : [];
   const aiBoms = Array.isArray(ring?.aiBoms) ? ring.aiBoms : [];
   const b2Events = Array.isArray(ring?.b2Events) ? ring.b2Events : [];
+  const crossChainIntakes = Array.isArray(ring?.crossChainIntakes) ? ring.crossChainIntakes : [];
 
   const totalWorkersPoolUsdc = toFixed6(
     settledEpochs.reduce((s, e) => s + Number(e?.workers_pool_usdc || 0), 0)
@@ -851,6 +875,7 @@ export async function buildNetworkDividendDashboard(env, origin = "https://ori-s
       teeAttestationsCount: teeAttestations.length,
       aiBomsCount: aiBoms.length,
       b2UploadEventsCount: b2Events.length,
+      crossChainIntakesCount: crossChainIntakes.length,
       marketplaceArtifactsCount:
         CANONICAL_MARKETPLACE_ARTIFACTS.length + (Array.isArray(communityArtifacts) ? communityArtifacts.length : 0),
       totalWorkersPoolUsdc,
@@ -870,6 +895,7 @@ export async function buildNetworkDividendDashboard(env, origin = "https://ori-s
       royaltySales: royaltySales.slice(0, 5),
       batchProofs: batchProofs.slice(0, 5),
       b2Events: b2Events.slice(0, 5),
+      crossChainIntakes: crossChainIntakes.slice(0, 5),
     },
     endpoints: {
       b2EventWebhookUrl: `${origin}/api/v1/training/b2-event`,
