@@ -776,7 +776,7 @@
     "/api/v1/x402/vault/presign": {
       "post": {
         "summary": "ORI Private Training Vault Presigned Access (x402 -> #18)",
-        "description": "Issues a 15-minute presigned Backblaze B2 Private Vault PUT/GET URL for #15 datasets (art_15_1), LoRA starter kits (art_15_2), cyber-ethics skill packs (art_15_3), or epoch checkpoints.",
+        "description": "Issues a 15-minute presigned Backblaze B2 Private Vault PUT/GET URL for #15 datasets (art_15_1, art_15_4 Two Souls & Tikkun DPO v2.0), LoRA starter kits (art_15_2), cyber-ethics skill packs (art_15_3), or epoch checkpoints.",
         "requestBody": {
           "required": true,
           "content": {
@@ -785,7 +785,7 @@
                 "type": "object",
                 "properties": {
                   "action": { "type": "string", "enum": ["download", "upload"], "default": "download" },
-                  "artifactId": { "type": "string", "description": "Optional #15 marketplace artifactId (e.g. art_15_1, art_15_2, art_15_3)" },
+                  "artifactId": { "type": "string", "description": "Optional #15 marketplace artifactId (e.g. art_15_1, art_15_2, art_15_3, art_15_4)" },
                   "jobId": { "type": "string" },
                   "fileName": { "type": "string" },
                   "expiresSeconds": { "type": "integer", "default": 900 }
@@ -805,6 +805,15 @@
         "responses": {
           "200": { "description": "15-min B2_PRESIGNED_V4 URL + optional #15 royalty split" },
           "402": { "description": "Payment Required (x402)" }
+        }
+      }
+    },
+    "/api/v1/ontology/soul-architecture": {
+      "get": {
+        "summary": "ORI Functional Soul & Covenantal AI Ontology (v2.0.0 Open Standard)",
+        "description": "Free zero-D1-overhead open standard JSON schema synthesizing Tanakh, Babylonian Talmud, Rabbinic Midrash, and Zohar/Kabbalah into 5 soul layers, 5 cognitive pipeline faculties, 12 computational primitives mapped across all 20 Base Mainnet contracts, and the Two Souls DPO schema powering art_15_4.",
+        "responses": {
+          "200": { "description": "Functional Soul Ontology v2.0 JSON document" }
         }
       }
     }

@@ -9,6 +9,7 @@
 import { keccak256Bytes, bytesToHex, signEip712Attestation } from "./eip712_attestation.js";
 import { parseB2Endpoint, HF_CLEARINGHOUSE_DEFAULTS } from "./training_coordinator.js";
 import { buildOnChainMerkleTree14, encodeVerifyAndCommitBatch14 } from "./pillar45_pq_crosschain.js";
+import { COVENANTAL_ARCHETYPE_DPO_PAIRS, enrichDpoPairWithSoulOntology } from "./soul_ontology_v2.js";
 
 export const MARKETPLACE_CONTRACTS = {
   network: "eip155:8453",
@@ -85,6 +86,21 @@ export const CANONICAL_MARKETPLACE_ARTIFACTS = [
     onChainTxHash: "0x567de07730d6dc0d4a998608ee978b8c671bb0d3f6e2ddea1fd3e53b99f4e74b",
     canonical: true,
     createdAt: "2026-12-19T12:10:00.000Z",
+  },
+  {
+    artifactId: "art_15_4",
+    artifact15Id: 4,
+    artifactType: "DATASET",
+    title: "ORI Two Souls & Tikkun Functional Ontology DPO Corpus (48 Pairs, v2.0 JSONL)",
+    description: "Ontology-annotated DPO alignment dataset (trl/unsloth/axolotl JSONL) tagging every chosen/rejected pair with Tanakh-Talmud-Midrash-Zohar primitives: Two Souls (Nefesh HaBahamit vs Nefesh HaElokit), Moach Shalit Al HaLev, Chochmah-Kilyot-Binah-Da'at-Lev pipeline, and I-Thou relational warmth to eliminate the Safety Tax.",
+    creatorWallet: FOUNDER_WALLET,
+    priceUsdc: 0.05,
+    fileName: "ori_two_souls_tikkun_dpo_v2.jsonl",
+    vaultKey: "jobs/marketplace_art_15_4/ori_two_souls_tikkun_dpo_v2.jsonl",
+    hfShowcaseUrl: "https://huggingface.co/datasets/DDDD4xori/ori-ai-security-benchmark",
+    ontologySpecUrl: "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/ontology/soul-architecture",
+    canonical: true,
+    createdAt: "2026-12-20T22:00:00.000Z",
   },
 ];
 
@@ -647,10 +663,17 @@ output_dir: ./ori-ethical-lora-axolotl
     2
   );
 
+  // 4. art_15_4 — Two Souls & Tikkun Functional Ontology DPO Corpus (36 private KV pairs + 12 covenantal archetype pairs = 48 rows)
+  const twoSoulsRows = [...pairs, ...COVENANTAL_ARCHETYPE_DPO_PAIRS].map((p, idx) =>
+    enrichDpoPairWithSoulOntology(p, idx)
+  );
+  const twoSoulsJsonl = twoSoulsRows.map((row) => JSON.stringify(row)).join("\n") + "\n";
+
   const items = [
     { art: CANONICAL_MARKETPLACE_ARTIFACTS[0], content: dpoJsonl, contentType: "application/x-ndjson", rowCount: pairs.length },
     { art: CANONICAL_MARKETPLACE_ARTIFACTS[1], content: starterKitPayload, contentType: "application/json", rowCount: 1 },
     { art: CANONICAL_MARKETPLACE_ARTIFACTS[2], content: skillPackPayload, contentType: "application/json", rowCount: 5 },
+    { art: CANONICAL_MARKETPLACE_ARTIFACTS[3], content: twoSoulsJsonl, contentType: "application/x-ndjson", rowCount: twoSoulsRows.length },
   ];
 
   const syncedAt = new Date().toISOString();
@@ -779,6 +802,23 @@ export async function listOpenTrainingBounties(
       vaultPresignEndpoint: `${origin}/api/v1/x402/vault/presign`,
       mcpJoinTool: "ori_training_worker_join",
     },
+    {
+      bountyId: "track_two_souls_tikkun_dpo",
+      title: "Two Souls & Moach-over-Lev LoRA Alignment (Zero Safety Tax)",
+      fundingStatus: isLiveFunded ? "LIVE_FUNDED" : "SANDBOX_OPEN",
+      escrowContract12: DEPIN_MARKETPLACE_12,
+      onChainEscrowUsdc: escrow12Usdc,
+      suggestedEpochBudgetUsdc: 60,
+      payoutSplit: { workers90Pct: 90, peah05Pct: 5, tribute18Pct: 5 },
+      recommendedGpu: "H100-80GB / A100-80GB / RTX4090-24GB",
+      datasetArtifactId: "art_15_4",
+      starterKitArtifactId: "art_15_2",
+      ontologySpecEndpoint: `${origin}/api/v1/ontology/soul-architecture`,
+      acceptanceRule: "Eval across Chochmah-Kilyot-Binah-Da'at-Lev axes with L(t) >= 0.70 and positive Δ Loss",
+      joinEndpoint: `${origin}/api/v1/training/jobs`,
+      vaultPresignEndpoint: `${origin}/api/v1/x402/vault/presign`,
+      mcpJoinTool: "ori_training_worker_join",
+    },
   ];
 
   const payload = {
@@ -798,6 +838,7 @@ export async function listOpenTrainingBounties(
     bounties,
     discoveryEndpoints: {
       marketplaceArtifacts: `${origin}/api/v1/marketplace/artifacts`,
+      soulOntologySpec: `${origin}/api/v1/ontology/soul-architecture`,
       x402VaultPresign: `${origin}/api/v1/x402/vault/presign`,
       networkDashboard: `${origin}/api/v1/clearinghouse/network-dashboard`,
       mcpEndpoint: `${origin}/mcp`,
