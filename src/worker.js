@@ -2358,8 +2358,59 @@ async function checkPeahFreeQuota(request, env, bucket = "preview", dailyLimit =
   }
 }
 
+function buildBazaarJsonSchema(bazaarInfo) {
+  const sampleBody =
+    bazaarInfo?.input?.body && typeof bazaarInfo.input.body === "object"
+      ? bazaarInfo.input.body
+      : {};
+  const method = String(bazaarInfo?.input?.method || "POST").toUpperCase();
+  const bodyProperties = {};
+  const bodyFields = {};
+  for (const [key, val] of Object.entries(sampleBody)) {
+    const type = Array.isArray(val) ? "array" : val === null ? "string" : typeof val;
+    const jsonType = ["string", "number", "boolean", "array", "object"].includes(type) ? type : "string";
+    bodyProperties[key] = { type: jsonType, default: val };
+    bodyFields[key] = { type: jsonType, required: false, description: `${key} parameter` };
+  }
+  return {
+    bazaarSchema: {
+      $schema: "https://json-schema.org/draft/2020-12/schema",
+      type: "object",
+      properties: {
+        input: {
+          type: "object",
+          properties: {
+            type: { type: "string", const: "http" },
+            method: { type: "string", enum: [method] },
+            bodyType: { type: "string", enum: ["json"] },
+            body: {
+              type: "object",
+              properties: bodyProperties,
+            },
+          },
+          required: ["type", "method"],
+        },
+        output: {
+          type: "object",
+        },
+      },
+    },
+    v1OutputSchema: {
+      input: {
+        type: "http",
+        method,
+        discoverable: true,
+        bodyType: "json",
+        bodyFields,
+      },
+      output: bazaarInfo?.output?.example || { ok: true },
+    },
+  };
+}
+
 function x402ChallengeResponse(resource, description, oriAmount, usdcAmount, extraReason = null) {
   const bazaarInfo = getBazaarSchemaForResource(resource);
+  const { bazaarSchema, v1OutputSchema } = buildBazaarJsonSchema(bazaarInfo);
   const challenge = {
     x402Version: 2,
     error: extraReason || "Payment Required",
@@ -2373,6 +2424,7 @@ function x402ChallengeResponse(resource, description, oriAmount, usdcAmount, ext
         discoverable: true,
         category: "ai-security",
         info: bazaarInfo,
+        schema: bazaarSchema,
       },
       humanCheckout: {
         url: "https://ori-sovereign-portal.chanathep-b.workers.dev/audit",
@@ -2393,6 +2445,7 @@ function x402ChallengeResponse(resource, description, oriAmount, usdcAmount, ext
         asset: USDC_ADDR,
         payTo: PAY_TO,
         maxTimeoutSeconds: 60,
+        outputSchema: v1OutputSchema,
         extra: {
           name: "USD Coin",
           version: "2",
@@ -2411,6 +2464,7 @@ function x402ChallengeResponse(resource, description, oriAmount, usdcAmount, ext
               asset: ORI_ADDR,
               payTo: PAY_TO,
               maxTimeoutSeconds: 60,
+              outputSchema: v1OutputSchema,
               extra: {
                 name: "ORI Council",
                 version: "1",
