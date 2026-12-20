@@ -6230,7 +6230,7 @@ export default {
         pathname,
         `${url.origin}/api/v1/x402/soulpass/certify`,
         "Combo #1: $ORI-SOUL Verified Agent License (#10 + #13 + #02 + #18) with ML-DSA-65 Certificate",
-        "25000000000000000000",
+        null,
         "2500000"
       );
       if (!auth.ok) return auth.response;
