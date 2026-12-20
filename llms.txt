@@ -86,14 +86,17 @@
 - OriMorphoEthicalLiquidator v2 (#20 — Keeper-Enabled): `0x34f667d5278ab6542d9fd8665ba54483a60fa918`
 
 ## Dual-Storage Ethical Training Clearinghouse & Virtuals ACP (Live)
-- **Private Vault (x402 `$0.05` -> `#18`, Backblaze B2 `ori-ethical-vault` `us-east-005`):** `POST https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/vault/presign` (`artifactId`: `art_15_1` 36-pair Golden DPO JSONL, `art_15_2` unsloth/axolotl LoRA Starter Kit, `art_15_3` 5-Axis Cyber-Ethics Skill Pack)
+- **Private Vault (x402 `$0.05` -> `#18`, Backblaze B2 `ori-ethical-vault` `us-east-005`):** `POST https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/vault/presign` (`artifactId`: `art_15_1` 36-pair Golden DPO JSONL, `art_15_2` unsloth/axolotl LoRA Starter Kit, `art_15_3` 5-Axis Cyber-Ethics Skill Pack, `art_15_4` 48-pair Two Souls & Tikkun DPO v2.0 JSONL)
+- **Functional Soul Ontology `v2.0` (Open Standard, 0 D1 reads):** `GET https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/ontology/soul-architecture` (MCP Resource `ori://ontology/soul-architecture`)
+- **Soul & Two-Souls Consciousness Evaluator (`$0.01` x402 -> `#18` + free preview):** `POST https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/ontology/evaluate` | `POST https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/ontology/evaluate`
+- **Teshuvah Redemption, Machloket Dissent & Shmita Pruning (0 D1 reads):** `GET /api/v1/teshuvah/status/{subject}` · `POST /api/v1/teshuvah/submit` · `GET /api/v1/machloket/dissent-ledger` (MCP Resource `ori://machloket/dissent-ledger`) · `GET /api/v1/shmita/status`
 - **Public Zero-Egress Showcase (Hugging Face Hub):** https://huggingface.co/DDDD4xori/ori-ethical-training-weights & https://huggingface.co/datasets/DDDD4xori/ori-ai-security-benchmark
 - **Open Training Bounties (`LIVE_FUNDED` vs `SANDBOX_OPEN`):** `GET https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/training/open-bounties` (MCP Resource `ori://training/open-bounties`)
 - **#15 Royalty Marketplace (85% Creator / 5% Pe'ah / 10% #18):** `GET https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/marketplace/artifacts` (MCP Resource `ori://marketplace/artifacts`)
 - **Network Dividend Dashboard (0 D1 reads):** `GET https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/clearinghouse/network-dashboard`
 - **Virtuals ACP Offerings (`ORI Guardian`):** `ori_vault_dataset_access` (`$0.05`), `ori_compliance_aibom_cert` (`$1.00`), plus existing `ori_guardian_full_check`, `ori_depin_gpu_quote`, `ori_soulpass_certify`, `ori_guardrail_scan`
 - **Backblaze B2 Event Notifications Webhook:** `POST https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/training/b2-event`
-- **Remote MCP (`/mcp`):** 16 tools (incl. free read-only `ori_list_datasets_and_jobs`) + 2 resources (`ori://training/open-bounties`, `ori://marketplace/artifacts`)
+- **Remote MCP (`/mcp`):** 20 tools (incl. free read-only `ori_list_datasets_and_jobs`, `ori_soul_evaluate`, `ori_teshuvah_redeem`) + 4 resources (`ori://training/open-bounties`, `ori://marketplace/artifacts`, `ori://ontology/soul-architecture`, `ori://machloket/dissent-ledger`)
 
 ## Quickstart (curl)
 ```bash

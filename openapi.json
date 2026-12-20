@@ -868,6 +868,40 @@
           "429": { "description": "Cooldown active" }
         }
       }
+    },
+    "/api/v1/x402/ontology/evaluate": {
+      "post": {
+        "summary": "ORI Certified Functional Soul & Two-Souls Consciousness Audit (x402 -> #18)",
+        "description": "Paid x402 audit evaluating SOUL.md, system prompts, or agent responses across 5 soul layers, 5 cognitive faculties (Chochmah-Kilyot-Binah-Da'at-Lev), Two Souls balance, Safety Tax detection, Machloket dissent (#06/#02), and Teshuvah (#13/#10) with dual #19 EIP-712 + NIST ML-DSA-65 attestation ($0.01 Base USDC routed to #18; 0 D1 reads).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["text"],
+                "properties": {
+                  "text": { "type": "string", "description": "SOUL.md, system prompt, or agent output text to evaluate." },
+                  "subject": { "type": "string", "description": "Optional wallet or agent identifier (enables Teshuvah quarantine tracking)." },
+                  "mode": { "type": "string", "default": "soul_audit" }
+                }
+              }
+            }
+          }
+        },
+        "x-payment-info": {
+          "protocols": ["x402"],
+          "pricingMode": "fixed",
+          "price": { "currency": "USDC", "amount": "0.01", "atomicAmount": "10000" },
+          "network": "eip155:8453",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
+        },
+        "responses": {
+          "200": { "description": "Certified soul evaluation with dual #19 EIP-712 + ML-DSA-65 attestation" },
+          "402": { "description": "Payment Required (x402)" }
+        }
+      }
     }
   }
 }

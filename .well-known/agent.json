@@ -118,6 +118,16 @@
       "name": "HuggingFace-Benchmark-Dataset",
       "endpoint": "https://huggingface.co/datasets/DDDD4xori/ori-ai-security-benchmark",
       "version": "1.0.0"
+    },
+    {
+      "name": "Functional-Soul-Ontology-v2",
+      "endpoint": "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/ontology/soul-architecture",
+      "version": "2.0.0"
+    },
+    {
+      "name": "Certified-Soul-Evaluate-x402",
+      "endpoint": "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/ontology/evaluate",
+      "version": "2.0.0"
     }
   ],
   "provider": {

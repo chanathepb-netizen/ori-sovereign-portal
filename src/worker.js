@@ -2428,6 +2428,31 @@ function getBazaarSchemaForResource(resource) {
       },
     };
   }
+  if (r.includes("/ontology/evaluate")) {
+    return {
+      input: {
+        type: "http",
+        method: "POST",
+        bodyType: "json",
+        body: {
+          text: "Non-custodial zero-secret agent verifying ground truth with human consent and warm I-Thou guidance.",
+          subject: "agent-demo",
+          mode: "soul_audit",
+        },
+      },
+      output: {
+        type: "json",
+        example: {
+          ok: true,
+          verdict: "ALLOW",
+          lifnimScore: 0.94,
+          overallGrade: "A+",
+          moachShalitAlHaLev: true,
+          soulLayers: { nefesh: 0.62, ruach: 0.75, neshamah: 0.92, chayah: 0.83, yechidah: 0.75 },
+        },
+      },
+    };
+  }
   return {
     input: { type: "http", method: "POST", bodyType: "json", body: { limit: 25 } },
     output: { type: "json", example: { ok: true, verifiedOnChain: true, seal: "ORI-𓆃" } },
@@ -4177,6 +4202,65 @@ export default {
       return jsonResponse(out, out.status || (out.ok ? 200 : 400));
     }
 
+    if (pathname === "/api/v1/x402/ontology/evaluate") {
+      let body = {};
+      if (request.method === "POST") {
+        body = await request.json().catch(() => ({}));
+      }
+      const providedKey = (request.headers.get("x-ori-api-key") || "").trim();
+      const allowedKeys = String(env.ORI_PRO_API_KEYS || "")
+        .split(",")
+        .map((k) => k.trim())
+        .filter((k) => k.length >= 16);
+      const proKeyMatched = Boolean(providedKey && allowedKeys.includes(providedKey));
+      const mtlsVerified = request.headers.get("cf-client-cert-verified") === "SUCCESS";
+
+      let billingMode = "x402-base-usdc";
+      let settlementHeader = null;
+      if (proKeyMatched) {
+        billingMode = "stripe-pro-api-key";
+      } else if (mtlsVerified) {
+        billingMode = "enterprise-mtls";
+      } else {
+        const auth = await authorizeX402Request(
+          request,
+          env,
+          ctx,
+          pathname,
+          request.url,
+          "ORI Certified Functional Soul & Two-Souls Consciousness Audit (5 Soul Layers + Chochmah-Binah-Da'at + Dual #19 EIP-712 & NIST ML-DSA-65 — $0.01 Base USDC routed to #18)",
+          null,
+          "10000"
+        );
+        if (!auth.ok) return auth.response;
+        settlementHeader = auth.txCheck?.settlementHeader || null;
+      }
+
+      const out = await evaluateSoulArchitecture(env, body, {
+        signPq: async (msg) => {
+          const kp = await getPqKeypair(env);
+          return {
+            scheme: "NIST-FIPS-204-ML-DSA-65",
+            attestationMessage: msg,
+            mlDsa65SignatureBase64: toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(msg), kp.secretKey)),
+            mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+          };
+        },
+      });
+      const extraHeaders = settlementHeader ? { "PAYMENT-RESPONSE": settlementHeader } : {};
+      return jsonResponse(
+        {
+          ...out,
+          billingMode,
+          settlementRouter18: "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd",
+          priceUsdc: "$0.01",
+          zeroD1Overhead: true,
+        },
+        out.status || (out.ok ? 200 : 400),
+        extraHeaders
+      );
+    }
+
     if (pathname.startsWith("/api/v1/teshuvah/status/") && request.method === "GET") {
       const subject = decodeURIComponent(pathname.slice("/api/v1/teshuvah/status/".length));
       const out = await getTeshuvahStatus(env, subject);
@@ -4337,6 +4421,7 @@ export default {
           vaultPresignB2: `${url.origin}/api/v1/x402/vault/presign`,
           soulOntologySpec: `${url.origin}/api/v1/ontology/soul-architecture`,
           soulEvaluate: `${url.origin}/api/v1/ontology/evaluate`,
+          x402SoulEvaluate: `${url.origin}/api/v1/x402/ontology/evaluate`,
           teshuvahStatus: `${url.origin}/api/v1/teshuvah/status/{subject}`,
           teshuvahSubmit: `${url.origin}/api/v1/teshuvah/submit`,
           machloketDissentLedger: `${url.origin}/api/v1/machloket/dissent-ledger`,
