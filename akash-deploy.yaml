@@ -2,6 +2,39 @@
 version: "2.0"
 
 services:
+  ori-keeper-suite:
+    image: node:22-alpine
+    command:
+      - sh
+      - -c
+      - |
+        apk add --no-cache git &&
+        git clone --depth 1 https://github.com/chanathepb-netizen/ori-sovereign-portal.git /app &&
+        cd /app &&
+        npm ci --omit=dev &&
+        node bin/ori-akash-keeper-suite.mjs
+    env:
+      - ORI_EDGE_URL=https://ori-sovereign-portal.chanathep-b.workers.dev
+      - BASE_RPC_URL=https://base-rpc.publicnode.com
+      - EXECUTION_WEBHOOK_URL=http://127.0.0.1:8409
+      - RELAYER_HOST=127.0.0.1
+      - RELAYER_PORT=8409
+      - LIQUIDATOR_CONTRACT=0x34f667d5278ab6542d9fd8665ba54483a60fa918
+      - BUYBACK_ROUTER=0xfa73bbc991238dcfbb4796e4f170a97e32625dfd
+      - KEEPER_WALLET=0x7b18e7E01E8d409c8e8a471B23c56C02603C6Da5
+      - YIELD_WALLET=0x7b18e7E01E8d409c8e8a471B23c56C02603C6Da5
+      - DRY_RUN=false
+      - RELAYER_DRY_RUN=false
+      - AUTO_REFILL_GAS=true
+      - LOW_GAS_THRESHOLD_ETH=0.001
+      - REFILL_USDC_AMOUNT=2
+      - MAX_DAILY_TX=0
+      - BLOCK_POLL_MS=4000
+      - KEEPER_INTERVAL_SEC=900
+      - HOT_GAS_PRIVATE_KEY=REPLACE_WITH_HOT_GAS_PRIVATE_KEY
+      - WEBHOOK_SECRET=REPLACE_WITH_WEBHOOK_SECRET
+      - ORI_PRO_API_KEY=REPLACE_WITH_ORI_PRO_API_KEY
+
   ori-sovereign-node:
     image: node:22-alpine
     command:
@@ -12,12 +45,18 @@ services:
         git clone --depth 1 https://github.com/chanathepb-netizen/ori-sovereign-portal.git /app &&
         cd /app &&
         npm ci --omit=dev &&
-        node examples/virtuals-acp-daemon.mjs
+        node bin/ori-akash-acp-boot.mjs
     env:
       - ORI_BASE_URL=https://ori-sovereign-portal.chanathep-b.workers.dev
+      - ORI_PRO_API_KEY=REPLACE_WITH_ORI_PRO_API_KEY
       - NVIDIA_API_KEY=REPLACE_WITH_NVIDIA_API_KEY
       - VERDIKTA_API_KEY=REPLACE_WITH_VERDIKTA_API_KEY
       - ACP_AGENT_ID=01a25cb8-d99e-7a46-82b6-036c806a91ca
+      - ACP_ENTITY_ID=REPLACE_WITH_ACP_ENTITY_ID
+      - ACP_WALLET_ADDRESS=REPLACE_WITH_ACP_WALLET_ADDRESS
+      - ACP_BUILDER_CODE=REPLACE_WITH_ACP_BUILDER_CODE
+      - ACP_CONFIG_JSON_B64=REPLACE_WITH_ACP_CONFIG_JSON_B64
+      - ACP_SIGNER_KEYS_JSON_B64=REPLACE_WITH_ACP_SIGNER_KEYS_JSON_B64
       - OLAS_MECH_ADDRESS=0x2CeeD8A498e710c649Da245d6E92ef9c0DB2b8aA
       - DEPIN_MARKETPLACE_12=0x35f1961165CbBb8761018a55A6956dFc4a73F588
       - ROYALTY_VAULT_15=0x0335B2e5218439035A7D06bf6fe397D534c8b3bA
@@ -32,7 +71,7 @@ services:
       - ORI_SIDECAR_PORT=8080
       - ORI_EDGE_URL=https://ori-sovereign-portal.chanathep-b.workers.dev
       - L1_RPC_URL=https://ethereum-rpc.publicnode.com
-      - BASE_RPC_URL=https://mainnet.base.org
+      - BASE_RPC_URL=https://base-rpc.publicnode.com
       - SIGNER_MODE=readonly
       - OPERATOR_WALLET=0xfa73bbc991238dcfbb4796e4f170a97e32625dfd
       - VERIFIER_19=0x59880421Bc35f2799a53C296A18C0E5d5a79D5eC
@@ -65,6 +104,14 @@ services:
 
 profiles:
   compute:
+    ori-keeper-suite:
+      resources:
+        cpu:
+          units: 0.5
+        memory:
+          size: 512Mi
+        storage:
+          size: 1Gi
     ori-sovereign-node:
       resources:
         cpu:
@@ -92,6 +139,9 @@ profiles:
   placement:
     dcloud:
       pricing:
+        ori-keeper-suite:
+          denom: uakt
+          amount: 1000
         ori-sovereign-node:
           denom: uakt
           amount: 1000
@@ -103,6 +153,10 @@ profiles:
           amount: 1000
 
 deployment:
+  ori-keeper-suite:
+    dcloud:
+      profile: ori-keeper-suite
+      count: 1
   ori-sovereign-node:
     dcloud:
       profile: ori-sovereign-node
