@@ -69,44 +69,47 @@ function encodeRfc3986(str) {
 }
 
 /**
- * Pure Web Crypto AWS SigV4 Presigned URL generator for Cloudflare R2 (region `auto`).
- * Zero external dependencies and zero egress bandwidth when R2 is enabled.
+ * Parses a Backblaze B2 S3-compatible endpoint URL/host and auto-extracts the region
+ * (e.g. `https://s3.us-west-004.backblazeb2.com` -> `{ host: "s3.us-west-004.backblazeb2.com", region: "us-west-004" }`).
  */
-export async function generateR2PresignedUrl({
-  accountId,
+export function parseB2Endpoint(rawEndpoint, explicitRegion = "") {
+  const cleaned = String(rawEndpoint || "").trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "").split("/")[0];
+  if (!cleaned || !/^[a-z0-9.-]+$/i.test(cleaned)) return null;
+  const matchedRegion = cleaned.match(/^s3\.([a-z0-9-]+)\.backblazeb2\.com$/i)?.[1];
+  const region = String(explicitRegion || matchedRegion || "us-west-004").trim();
+  return { host: cleaned, region };
+}
+
+/**
+ * Pure Web Crypto AWS SigV4 Presigned URL generator for any S3-compatible endpoint
+ * (Cloudflare R2 with region `auto` or Backblaze B2 with parsed cluster region).
+ * Zero external dependencies.
+ */
+export async function generateS3PresignedUrl({
+  endpointHost,
+  region = "auto",
   accessKeyId,
   secretAccessKey,
-  bucket = "ori-ethical-training-weights",
+  bucket,
   objectKey,
   method = "PUT",
-  expiresSeconds = 3600,
+  expiresSeconds = 900,
+  mode = "S3_PRESIGNED_V4",
 }) {
-  if (!accountId || !accessKeyId || !secretAccessKey) {
-    return {
-      mode: "BYO_URI_FALLBACK_ENABLE_R2_IN_DASHBOARD",
-      method,
-      bucket,
-      objectKey,
-      expiresSeconds,
-      uploadHint:
-        "Enable R2 in Cloudflare Dashboard and set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY Worker secrets to activate direct zero-egress R2 presigned URLs.",
-    };
-  }
-
-  const host = `${accountId}.r2.cloudflarestorage.com`;
-  const region = "auto";
+  const host = String(endpointHost || "").trim();
   const service = "s3";
+  const ttl = Math.max(60, Math.min(604800, Number(expiresSeconds) || 900));
   const now = new Date();
   const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
   const dateStamp = amzDate.slice(0, 8);
   const credentialScope = `${dateStamp}/${region}/${service}/aws4_request`;
-  const canonicalUri = "/" + [bucket, ...objectKey.split("/").filter(Boolean)].map(encodeRfc3986).join("/");
+  const canonicalUri = "/" + [bucket, ...String(objectKey || "").split("/").filter(Boolean)].map(encodeRfc3986).join("/");
 
   const queryParams = [
     ["X-Amz-Algorithm", "AWS4-HMAC-SHA256"],
     ["X-Amz-Credential", `${accessKeyId}/${credentialScope}`],
     ["X-Amz-Date", amzDate],
-    ["X-Amz-Expires", String(Math.max(60, Math.min(604800, expiresSeconds)))],
+    ["X-Amz-Expires", String(ttl)],
     ["X-Amz-SignedHeaders", "host"],
   ].sort((a, b) => a[0].localeCompare(b[0]));
 
@@ -135,13 +138,51 @@ export async function generateR2PresignedUrl({
   const signature = toHex(await hmacSha256Raw(kSigning, stringToSign));
 
   return {
-    mode: "R2_PRESIGNED_V4",
+    mode,
     method: method.toUpperCase(),
     bucket,
+    region,
     objectKey,
-    expiresSeconds,
+    expiresSeconds: ttl,
     url: `https://${host}${canonicalUri}?${canonicalQuery}&X-Amz-Signature=${signature}`,
   };
+}
+
+/**
+ * Pure Web Crypto AWS SigV4 Presigned URL generator for Cloudflare R2 (region `auto`).
+ * Zero external dependencies and zero egress bandwidth when R2 is enabled.
+ */
+export async function generateR2PresignedUrl({
+  accountId,
+  accessKeyId,
+  secretAccessKey,
+  bucket = "ori-ethical-training-weights",
+  objectKey,
+  method = "PUT",
+  expiresSeconds = 3600,
+}) {
+  if (!accountId || !accessKeyId || !secretAccessKey) {
+    return {
+      mode: "BYO_URI_FALLBACK_ENABLE_R2_IN_DASHBOARD",
+      method,
+      bucket,
+      objectKey,
+      expiresSeconds,
+      uploadHint:
+        "Enable R2 in Cloudflare Dashboard and set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY Worker secrets to activate direct zero-egress R2 presigned URLs.",
+    };
+  }
+  return generateS3PresignedUrl({
+    endpointHost: `${accountId}.r2.cloudflarestorage.com`,
+    region: "auto",
+    accessKeyId,
+    secretAccessKey,
+    bucket,
+    objectKey,
+    method,
+    expiresSeconds,
+    mode: "R2_PRESIGNED_V4",
+  });
 }
 
 /**
@@ -194,6 +235,134 @@ export function buildHuggingFaceHubStorage({
       fallbackBenchmarkUrl: defaultDatasetUrl,
       ...(trimmedUri && !isDirectDatasetUrl ? { requestedDatasetUri: trimmedUri } : {}),
     },
+  };
+}
+
+/**
+ * 3-Tier Parallel Vault Access Resolver (0 external npm dependencies):
+ *   1. R2_PRESIGNED_V4 (Cloudflare R2 — when R2_ACCOUNT_ID/R2_ACCESS_KEY_ID/R2_SECRET_ACCESS_KEY set)
+ *   2. B2_PRESIGNED_V4 (Backblaze B2 Private Bucket — when B2_KEY_ID/B2_APP_KEY/B2_ENDPOINT set)
+ *   3. HF_HUB_CLEARINGHOUSE_LIVE (Hugging Face Hub zero-egress live default today)
+ *
+ * Enforces strict path-traversal sanitization and 15-minute default expiry (60..3600s).
+ */
+export async function resolveVaultAccess(
+  env,
+  { action = "download", jobId = "default", fileName = "", expiresSeconds = 900 } = {}
+) {
+  const act = String(action || "download").toLowerCase() === "upload" ? "upload" : "download";
+  const safeJob = String(jobId || "default").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48) || "default";
+  const defaultFile = act === "upload" ? "gradient.safetensors" : HF_CLEARINGHOUSE_DEFAULTS.datasetFile;
+  const safeFile =
+    String(fileName || defaultFile)
+      .replace(/[^a-zA-Z0-9._-]/g, "")
+      .replace(/^\.+/, "")
+      .slice(0, 120) || defaultFile;
+  const objectKey = `jobs/${safeJob}/${safeFile}`;
+  const ttl = Math.max(60, Math.min(3600, Number(expiresSeconds) || 900));
+  const method = act === "upload" ? "PUT" : "GET";
+
+  // Tier 1: Cloudflare R2 Presigned URL
+  if (env?.R2_ACCOUNT_ID && env?.R2_ACCESS_KEY_ID && env?.R2_SECRET_ACCESS_KEY) {
+    const bucket = env?.R2_BUCKET_NAME || "ori-ethical-training-weights";
+    const r = await generateR2PresignedUrl({
+      accountId: env.R2_ACCOUNT_ID,
+      accessKeyId: env.R2_ACCESS_KEY_ID,
+      secretAccessKey: env.R2_SECRET_ACCESS_KEY,
+      bucket,
+      objectKey,
+      method,
+      expiresSeconds: ttl,
+    });
+    return {
+      mode: "R2_PRESIGNED_V4",
+      provider: "cloudflare-r2",
+      action: act,
+      method,
+      bucket,
+      object_key: objectKey,
+      expires_in_seconds: ttl,
+      presigned_url: r.url,
+      zero_egress: true,
+    };
+  }
+
+  // Tier 2: Backblaze B2 Private Bucket Presigned URL
+  if (env?.B2_KEY_ID && env?.B2_APP_KEY && env?.B2_ENDPOINT) {
+    const parsed = parseB2Endpoint(env.B2_ENDPOINT, env?.B2_REGION || "");
+    if (parsed?.host) {
+      const bucket = env?.B2_BUCKET || "ori-ethical-vault";
+      const r = await generateS3PresignedUrl({
+        endpointHost: parsed.host,
+        region: parsed.region,
+        accessKeyId: env.B2_KEY_ID,
+        secretAccessKey: env.B2_APP_KEY,
+        bucket,
+        objectKey,
+        method,
+        expiresSeconds: ttl,
+        mode: "B2_PRESIGNED_V4",
+      });
+      return {
+        mode: "B2_PRESIGNED_V4",
+        provider: "backblaze-b2",
+        action: act,
+        method,
+        bucket,
+        endpoint: `https://${parsed.host}`,
+        region: parsed.region,
+        object_key: objectKey,
+        expires_in_seconds: ttl,
+        presigned_url: r.url,
+        private_bucket: true,
+      };
+    }
+  }
+
+  // Tier 3: Hugging Face Hub Live Zero-Egress Default
+  const weightsRepo = env?.HF_WEIGHTS_REPO || HF_CLEARINGHOUSE_DEFAULTS.weightsRepo;
+  const datasetRepo = env?.HF_DATASET_REPO || HF_CLEARINGHOUSE_DEFAULTS.datasetRepo;
+  const datasetFile = env?.HF_DATASET_FILE || HF_CLEARINGHOUSE_DEFAULTS.datasetFile;
+  const datasetUrl = `https://huggingface.co/datasets/${datasetRepo}/resolve/main/${datasetFile}`;
+  const b2UpgradeNote =
+    "Set B2_ENDPOINT, B2_KEY_ID, B2_APP_KEY Worker secrets to switch automatically to private Backblaze B2 S3 presigned URLs.";
+
+  if (act === "upload") {
+    return {
+      mode: "HF_HUB_CLEARINGHOUSE_LIVE",
+      provider: "huggingface-hub",
+      action: "upload",
+      method: "POST",
+      repo_id: weightsRepo,
+      object_key: objectKey,
+      expires_in_seconds: ttl,
+      zero_egress: true,
+      submission_strategy: "COMMUNITY_PR_CREATE_PR_TRUE",
+      presigned_url: `https://huggingface.co/api/models/${weightsRepo}/commit/main?create_pr=1`,
+      resolved_main_url: `https://huggingface.co/${weightsRepo}/resolve/main/${objectKey}`,
+      python_snippet: `from huggingface_hub import HfApi; HfApi().upload_file(path_or_fileobj='${safeFile}', path_in_repo='${objectKey}', repo_id='${weightsRepo}', repo_type='model', create_pr=True, commit_message='[${safeJob}] upload ${safeFile}')`,
+      cli_command: `hf upload ${weightsRepo} ./${safeFile} ${objectKey} --create-pr --commit-message "[${safeJob}] upload ${safeFile}"`,
+      b2_upgrade_note: b2UpgradeNote,
+    };
+  }
+
+  const isDatasetFile =
+    safeFile === datasetFile || safeFile.endsWith(".jsonl") || safeFile.endsWith(".parquet");
+  const presignedUrl = isDatasetFile
+    ? datasetUrl
+    : `https://huggingface.co/${weightsRepo}/resolve/main/${objectKey}`;
+  return {
+    mode: "HF_HUB_CLEARINGHOUSE_LIVE",
+    provider: "huggingface-hub",
+    action: "download",
+    method: "GET",
+    repo_id: presignedUrl.includes("/datasets/") ? datasetRepo : weightsRepo,
+    object_key: objectKey,
+    expires_in_seconds: ttl,
+    zero_egress: true,
+    presigned_url: presignedUrl,
+    fallback_benchmark_url: datasetUrl,
+    b2_upgrade_note: b2UpgradeNote,
   };
 }
 
@@ -359,6 +528,40 @@ export class TrainingCoordinatorDO {
       return { uploadGradient, downloadDataset };
     }
 
+    // Tier 2: Backblaze B2 Private Bucket Presigned URL
+    if (this.env?.B2_KEY_ID && this.env?.B2_APP_KEY && this.env?.B2_ENDPOINT) {
+      const parsed = parseB2Endpoint(this.env.B2_ENDPOINT, this.env?.B2_REGION || "");
+      if (parsed?.host) {
+        const bucket = this.env?.B2_BUCKET || "ori-ethical-vault";
+        const [uploadGradient, downloadDataset] = await Promise.all([
+          generateS3PresignedUrl({
+            endpointHost: parsed.host,
+            region: parsed.region,
+            accessKeyId: this.env.B2_KEY_ID,
+            secretAccessKey: this.env.B2_APP_KEY,
+            bucket,
+            objectKey: `jobs/${jobId}/epoch-${epoch}/worker-${workerWallet.slice(2, 10)}.safetensors`,
+            method: "PUT",
+            expiresSeconds: 900,
+            mode: "B2_PRESIGNED_V4",
+          }),
+          generateS3PresignedUrl({
+            endpointHost: parsed.host,
+            region: parsed.region,
+            accessKeyId: this.env.B2_KEY_ID,
+            secretAccessKey: this.env.B2_APP_KEY,
+            bucket,
+            objectKey: `jobs/${jobId}/dataset/shard.parquet`,
+            method: "GET",
+            expiresSeconds: 900,
+            mode: "B2_PRESIGNED_V4",
+          }),
+        ]);
+        return { uploadGradient, downloadDataset };
+      }
+    }
+
+    // Tier 3: Hugging Face Hub Live Zero-Egress Default
     return buildHuggingFaceHubStorage({
       weightsRepo: this.env?.HF_WEIGHTS_REPO || HF_CLEARINGHOUSE_DEFAULTS.weightsRepo,
       datasetRepo: this.env?.HF_DATASET_REPO || HF_CLEARINGHOUSE_DEFAULTS.datasetRepo,
@@ -813,11 +1016,15 @@ export async function handleTrainingRoute(request, env, ctx, url, deps = {}) {
         submitEpochUrl: `${url.origin}/api/v1/training/rooms/${jobId}/submit`,
         settleEpochUrl: `${url.origin}/api/v1/training/rooms/${jobId}/settle`,
         hfWebhookUrl: `${url.origin}/api/v1/training/hf-webhook`,
+        vaultPresignUrl: `${url.origin}/api/v1/x402/vault/presign`,
         storageBackend: {
           activeMode:
             env?.R2_ACCOUNT_ID && env?.R2_ACCESS_KEY_ID && env?.R2_SECRET_ACCESS_KEY
               ? "R2_PRESIGNED_V4"
-              : "HF_HUB_CLEARINGHOUSE_LIVE",
+              : env?.B2_KEY_ID && env?.B2_APP_KEY && env?.B2_ENDPOINT
+                ? "B2_PRESIGNED_V4"
+                : "HF_HUB_CLEARINGHOUSE_LIVE",
+          b2Bucket: env?.B2_BUCKET || "ori-ethical-vault",
           hfWeightsRepo: env?.HF_WEIGHTS_REPO || HF_CLEARINGHOUSE_DEFAULTS.weightsRepo,
           hfDatasetRepo: env?.HF_DATASET_REPO || HF_CLEARINGHOUSE_DEFAULTS.datasetRepo,
         },

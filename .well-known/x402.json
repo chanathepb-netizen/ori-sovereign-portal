@@ -22,6 +22,7 @@
     "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/multichain-validator/certify",
     "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/ethics/reward",
     "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/ethics/license",
-    "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/compliance/ai-bom"
+    "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/compliance/ai-bom",
+    "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/vault/presign"
   ]
 }

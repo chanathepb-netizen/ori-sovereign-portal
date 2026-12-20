@@ -49,6 +49,7 @@ import {
   TrainingCoordinatorDO,
   handleTrainingRoute,
   checkWorkerEligibilityOnBase,
+  resolveVaultAccess,
 } from "./training_coordinator.js";
 import {
   verifyHardwareTeeQuote,
@@ -1214,6 +1215,21 @@ const MCP_TOOLS = [
       },
     },
   },
+  {
+    name: "ori_vault_access",
+    description: "Requests a short-lived (15 min) upload/download vault access URL for ORI Ethical AI Training (live on Hugging Face Hub today, auto-upgrading to Backblaze B2 Private Bucket / Cloudflare R2 when configured). Settles $0.05 Base USDC via x402 directly to #18 OriAutoBuybackRouter (or uses Pe'ah free preview when paymentTxHash is omitted).",
+    annotations: { title: "Request x402 Training Vault Presigned Access", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["download", "upload"], description: "Whether to download datasets/weights or upload epoch gradients." },
+        jobId: { type: "string", description: "Training job identifier used to scope the object key." },
+        fileName: { type: "string", description: "Target filename (sanitized against path traversal)." },
+        expiresSeconds: { type: "integer", description: "Presigned URL expiry in seconds (60..3600, default 900)." },
+        paymentTxHash: { type: "string", description: "Optional Base Mainnet USDC tx hash settling $0.05 to #18 OriAutoBuybackRouter for full x402 access." },
+      },
+    },
+  },
 ];
 
 async function fetchJsonSafe(targetUrl, env = null, selfOrigin = null) {
@@ -1811,6 +1827,43 @@ async function handleMcpRequest(request, env, ctx) {
         { evaluateMoralIntent }
       );
       payload = await joinRes.json();
+    } else if (toolName === "ori_vault_access") {
+      const origin = new URL(request.url).origin;
+      const bodyPayload = {
+        action: args?.action === "upload" ? "upload" : "download",
+        jobId: args?.jobId || "default",
+        fileName: args?.fileName || "",
+        expiresSeconds: args?.expiresSeconds || 900,
+      };
+      const hasPayment = Boolean(args?.paymentTxHash && /^0x[0-9a-fA-F]{64}$/.test(String(args.paymentTxHash).trim()));
+      const headers = { "content-type": "application/json" };
+      if (hasPayment) {
+        headers["x-payment"] = String(args.paymentTxHash).trim();
+      }
+      const targetPath = hasPayment ? "/api/v1/x402/vault/presign" : "/api/v1/vault/presign/preview";
+      const accessRes = await fetch(`${origin}${targetPath}`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(bodyPayload),
+      }).catch(() => null);
+      if (accessRes) {
+        payload = await accessRes.json().catch(() => ({ ok: false, status: accessRes.status }));
+      } else {
+        const direct = await resolveVaultAccess(env, bodyPayload);
+        payload = {
+          status: "authorized_preview",
+          settlement_router: "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd",
+          ...direct,
+          seal: "ORI-𓆃",
+        };
+      }
+      if (!hasPayment) {
+        payload = {
+          ...payload,
+          x402PaidEndpoint: `${origin}/api/v1/x402/vault/presign`,
+          priceUsdc: "$0.05",
+        };
+      }
     } else {
       return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32601, message: `Unknown tool: ${toolName}` } });
     }
@@ -1962,6 +2015,32 @@ function getBazaarSchemaForResource(resource) {
           ok: true,
           dualSignature: true,
           aiBom: { bomId: "aibom_...", complianceFrameworks: ["EU-AI-ACT-ART53", "SOC2-TYPE2-READY", "ISO-42001"] },
+        },
+      },
+    };
+  }
+  if (r.includes("/vault/presign")) {
+    return {
+      input: {
+        type: "http",
+        method: "POST",
+        bodyType: "json",
+        body: {
+          action: "download",
+          jobId: "train_demo_1",
+          fileName: "ori_ai_security_benchmark.jsonl",
+          expiresSeconds: 900,
+        },
+      },
+      output: {
+        type: "json",
+        example: {
+          status: "authorized",
+          settlement_router: "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd",
+          mode: "HF_HUB_CLEARINGHOUSE_LIVE",
+          object_key: "jobs/train_demo_1/ori_ai_security_benchmark.jsonl",
+          expires_in_seconds: 900,
+          presigned_url: "https://huggingface.co/datasets/DDDD4xori/ori-ai-security-benchmark/resolve/main/ori_ai_security_benchmark.jsonl",
         },
       },
     };
@@ -3413,6 +3492,82 @@ export default {
       );
       const extraHeaders = settlementHeader ? { "PAYMENT-RESPONSE": settlementHeader } : {};
       return jsonResponse({ ...out, billingMode }, 200, extraHeaders);
+    }
+
+    // ─── ORI x402 Vault Presign (3-Tier: R2 -> Backblaze B2 Private -> HF Hub Live) ───
+    if (pathname === "/api/v1/vault/presign/preview" && request.method === "POST") {
+      const quota = await checkPeahFreeQuota(request, env, "vault_presign_preview", 5);
+      if (!quota.allowed) {
+        ctx.waitUntil(logVisit(env, request, pathname, 402));
+        return x402ChallengeResponse(
+          `${url.origin}/api/v1/x402/vault/presign`,
+          "Pe'ah Vault Presign free preview limit (5/day) reached — settle $0.05 Base USDC via x402 -> #18 or use Stripe Pro / Enterprise mTLS.",
+          null,
+          "50000"
+        );
+      }
+      const body = await request.json().catch(() => ({}));
+      const vaultAccess = await resolveVaultAccess(env, body);
+      return jsonResponse(
+        {
+          status: "authorized_preview",
+          settlement_router: "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd",
+          ...vaultAccess,
+          peahRemainingToday: quota.remaining,
+          seal: "ORI-𓆃",
+        },
+        200,
+        { "x-ori-peah-remaining": String(quota.remaining) }
+      );
+    }
+
+    if (pathname === "/api/v1/x402/vault/presign") {
+      let body = {};
+      if (request.method === "POST") {
+        body = await request.json().catch(() => ({}));
+      }
+      const providedKey = (request.headers.get("x-ori-api-key") || "").trim();
+      const allowedKeys = String(env.ORI_PRO_API_KEYS || "")
+        .split(",")
+        .map((k) => k.trim())
+        .filter((k) => k.length >= 16);
+      const proKeyMatched = Boolean(providedKey && allowedKeys.includes(providedKey));
+      const mtlsVerified = request.headers.get("cf-client-cert-verified") === "SUCCESS";
+
+      let billingMode = "x402-base-usdc";
+      let settlementHeader = null;
+      if (proKeyMatched) {
+        billingMode = "stripe-pro-api-key";
+      } else if (mtlsVerified) {
+        billingMode = "enterprise-mtls";
+      } else {
+        const auth = await authorizeX402Request(
+          request,
+          env,
+          ctx,
+          pathname,
+          request.url,
+          "ORI Ethical AI Training Vault Access (15-min Presigned URL / HF Hub Live + Backblaze B2 Private Upgrade — $0.05 Base USDC routed to #18)",
+          null,
+          "50000"
+        );
+        if (!auth.ok) return auth.response;
+        settlementHeader = auth.txCheck?.settlementHeader || null;
+      }
+
+      const vaultAccess = await resolveVaultAccess(env, body);
+      const extraHeaders = settlementHeader ? { "PAYMENT-RESPONSE": settlementHeader } : {};
+      return jsonResponse(
+        {
+          status: "authorized",
+          settlement_router: "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd",
+          billingMode,
+          ...vaultAccess,
+          seal: "ORI-𓆃",
+        },
+        200,
+        extraHeaders
+      );
     }
 
     // ─── ORI Ethical Training Orchestrator & Verifiable Clearinghouse (Durable Object) ───
