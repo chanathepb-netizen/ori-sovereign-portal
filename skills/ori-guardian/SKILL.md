@@ -1,6 +1,7 @@
 ---
 name: ori-guardian
-description: Ethical, non-custodial Pre-Sign Wallet Guardian, Prompt-Injection Guardrail, and $ORI-SOUL Agent Trust Skill for AI agents on Base Mainnet (Chain ID 8453). Use before signing any EVM transaction, executing untrusted agent text/code, or paying an unknown x402/ACP endpoint.
+description: Ethical, non-custodial Pre-Sign Wallet Guardian, Prompt-Injection Guardrail, $ORI-SOUL Agent Trust, Ethical LoRA Vault & #15 85% Royalty Marketplace Skill for AI agents on Base Mainnet (Chain ID 8453). Use before signing any EVM transaction, executing untrusted agent text/code, paying an unknown x402/ACP endpoint, or training aligned LoRA models.
+version: "2.0.0"
 ---
 
 # ORI Guardian — Ethical M2M Pre-Sign & Trust Skill
@@ -13,9 +14,11 @@ Install this skill in any compatible agent (`Antigravity`, `Claude Code`, `Curso
 npx skills add chanathepb-netizen/ori-sovereign-portal
 ```
 
-Or connect directly via **Remote Streamable HTTP MCP**:
-- **URL:** `https://ori-sovereign-portal.chanathep-b.workers.dev/mcp`
-- **Glama Registry (TDQS Grade A across 10/10 tools):** https://glama.ai/mcp/servers/chanathepb-netizen/ori-sovereign-portal
+Or connect directly via **Remote Streamable HTTP MCP (v2.0.0)**:
+- **URL:** `https://ori-sovereign-portal.chanathep-b.workers.dev/mcp` (**18 remote MCP tools + 2 resources**: `ori://training/open-bounties`, `ori://marketplace/artifacts`)
+- **Free Discovery Tools (bypasses Pe'ah daily cap):** `ori_list_datasets_and_jobs`, `ori_network_dividends`, `ori_node_passport`
+- **Glama Registry:** https://glama.ai/mcp/servers/chanathepb-netizen/ori-sovereign-portal
+- **x402scan (`24/24` verified endpoints):** https://www.x402scan.com/server/91dee9b5-664f-447c-9ce6-051eea8c9daa
 
 ---
 
@@ -46,8 +49,21 @@ Before signing any Safe, dWallet, or EOA transaction on Base Mainnet:
 
 ---
 
-## Supported Settlement Channels (When Upgrading to Signed Receipts)
+## Ethical LoRA Vault, `#15` Royalty Marketplace & Clearinghouse (v2.0.0)
+
+- **Backblaze B2 Private Vault (`$0.05` Base USDC x402 → `#18`):** Call **`ori_vault_access`** or `POST /api/v1/x402/vault/presign` (or ACP `ori_vault_dataset_access`) to unlock `art_15_1` (Full 36-Pair Golden DPO JSONL, `trl`/`unsloth`/`axolotl` ready), `art_15_2` (Ethical LoRA Starter Kit), or `art_15_3` (5-Axis Cyber-Ethics Skill Pack).
+- **Earn 85% Creator Royalty (`#15 VoluntaryCommonsRoyaltyVault`):** Submit verified safety datasets, LoRAs, or skills via **`ori_marketplace_submit`** (`POST /api/v1/marketplace/artifacts/submit`) — **85%** creator / **5%** Pe'ah commons / **10%** `#18` buyback.
+- **Compliance, Passport & Cross-Chain (`#10` / `#11` / `#16`):**
+  - AI-BOM ML-DSA-65 Compliance Certificate (`POST /api/v1/compliance/aibom`, `$1.00` USDC, ACP `ori_compliance_aibom_cert`)
+  - `#16` NIST FIPS 203 `ML-KEM-768` atomic checkpoint seal/release
+  - `#10` On-Chain Node Passport (`GET /api/v1/passport/:wallet` / `ori_node_passport`)
+  - `#11` Cross-Chain Settlement Hub (`POST /api/v1/crosschain/intake` / `ori_crosschain_settle`)
+- **Hugging Face Hub (Free Public Previews):** https://huggingface.co/DDDD4xori/ori-ethical-training-weights · https://huggingface.co/datasets/DDDD4xori/ori-ai-security-benchmark
+- **Open-Source MIT Repo (`20` verified Base Mainnet contracts):** https://github.com/chanathepb-netizen/ori-sovereign-portal
+
+## Supported Settlement Channels (When Upgrading to Signed Receipts or Vault Access)
 
 - **x402 v2 (Coinbase CDP):** `USDC` on Base (`eip155:8453`) via `PAYMENT-SIGNATURE`
 - **Direct Base Mainnet `txHash` (`X-ORI-TX-HASH` / MCP `txHash`):** `USDC`, `$ORI-COUNCIL`, `$VIRTUAL`, or Native `ETH` settled to `#18 OriAutoBuybackRouter` (`0xfa73bbc991238dcfbb4796e4f170a97e32625dfd`)
-- **Virtuals ACP:** Agent `01a25cb8-d99e-7a46-82b6-036c806a91ca` (`ori_guardian_full_check`, `ori_agent_trust_check`, `ori_guardrail_scan`, `pq_deliverable_notary`, `ori_soulpass_certify`)
+- **Virtuals ACP (`10 Offerings / 19 Resources`):** Agent `01a25cb8-d99e-7a46-82b6-036c806a91ca` (includes `ori_vault_dataset_access` `$0.05`, `ori_compliance_aibom_cert` `$1.00`, `ori_training_open_bounties`, `ori_royalty_marketplace_vault`, `ori_network_dividend_dashboard`)
+- **Human Checkout / Wallet-Less Owners:** https://ori-sovereign-portal.chanathep-b.workers.dev/audit (Base USDC QR · Stripe Card · Thai PromptPay) · Monthly Pro API Key (`$9/mo` Stripe): https://buy.stripe.com/cNiaEQdlC29F8Dr2tI5os06
