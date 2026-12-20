@@ -62,6 +62,8 @@ import {
   recordArtifactRoyaltySale,
   generateBatchSettlementProof,
   buildNetworkDividendDashboard,
+  syncCanonicalArtifactsToB2Vault,
+  listOpenTrainingBounties,
 } from "./royalty_marketplace_batch.js";
 export { TrainingCoordinatorDO };
 import {
@@ -1265,7 +1267,33 @@ const MCP_TOOLS = [
       properties: {},
     },
   },
+  {
+    name: "ori_list_datasets_and_jobs",
+    description: "Free read-only catalog listing all ORI #15 datasets, LoRA starter kits (with live Backblaze B2 Private Vault status & pricing), and open ethical AI training bounties (with transparent LIVE_FUNDED vs SANDBOX_OPEN labels and Base #12/#18 USDC balances).",
+    annotations: { title: "List ORI Datasets, LoRA Vault Artifacts & Open Training Bounties", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      properties: {},
+    },
+  },
 ];
+
+const MCP_RESOURCES = [
+  {
+    uri: "ori://training/open-bounties",
+    name: "ORI Open Ethical AI Training Bounties",
+    description: "Live list of open training tracks, transparent LIVE_FUNDED vs SANDBOX_OPEN status, Base #12/#18 USDC balances, and 90/5/5 payout rules.",
+    mimeType: "application/json",
+  },
+  {
+    uri: "ori://marketplace/artifacts",
+    name: "ORI #15 Royalty Marketplace & Vault Catalog",
+    description: "Datasets, LoRA starter kits, and cyber-ethics skill packs with Backblaze B2 Private Vault inventory and 85/5/10 royalty splits.",
+    mimeType: "application/json",
+  },
+];
+
+const FREE_DISCOVERY_MCP_TOOLS = new Set(["ori_list_datasets_and_jobs", "ori_network_dividends"]);
 
 async function fetchJsonSafe(targetUrl, env = null, selfOrigin = null) {
   try {
@@ -1549,6 +1577,7 @@ async function handleMcpRequest(request, env, ctx) {
       protocolVersion: "2025-03-26",
       endpoint: "/mcp",
       tools: MCP_TOOLS.map((t) => t.name),
+      resources: MCP_RESOURCES.map((r) => r.uri),
       seal: "ORI-𓆃",
     });
   }
@@ -1589,8 +1618,36 @@ async function handleMcpRequest(request, env, ctx) {
       id,
       result: {
         protocolVersion: "2025-03-26",
-        capabilities: { tools: {} },
+        capabilities: { tools: {}, resources: {} },
         serverInfo: { name: "ori-sovereign-garden-mcp", version: "1.4.0" },
+      },
+    });
+  }
+  if (method === "resources/list") {
+    return jsonResponse({ jsonrpc: "2.0", id, result: { resources: MCP_RESOURCES } });
+  }
+  if (method === "resources/read") {
+    const uri = String(rpc?.params?.uri || "");
+    const origin = new URL(request.url).origin;
+    let resourceData = null;
+    if (uri === "ori://training/open-bounties") {
+      resourceData = await listOpenTrainingBounties(env, origin);
+    } else if (uri === "ori://marketplace/artifacts") {
+      resourceData = await listMarketplaceArtifacts(env);
+    } else {
+      return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32602, message: `Unknown resource URI: ${uri}` } });
+    }
+    return jsonResponse({
+      jsonrpc: "2.0",
+      id,
+      result: {
+        contents: [
+          {
+            uri,
+            mimeType: "application/json",
+            text: JSON.stringify(resourceData, null, 2),
+          },
+        ],
       },
     });
   }
@@ -1603,7 +1660,7 @@ async function handleMcpRequest(request, env, ctx) {
   if (method === "tools/call") {
     const toolName = String(rpc?.params?.name || "");
     const args = rpc?.params?.arguments || {};
-    if (!args?.txHash) {
+    if (!args?.txHash && !FREE_DISCOVERY_MCP_TOOLS.has(toolName)) {
       const mcpQuota = await checkPeahFreeQuota(request, env, "mcp_tools", 5);
       if (!mcpQuota.allowed) {
         return jsonResponse({
@@ -1907,6 +1964,20 @@ async function handleMcpRequest(request, env, ctx) {
     } else if (toolName === "ori_network_dividends") {
       const origin = new URL(request.url).origin;
       payload = await buildNetworkDividendDashboard(env, origin);
+    } else if (toolName === "ori_list_datasets_and_jobs") {
+      const origin = new URL(request.url).origin;
+      const [marketplace, openBounties] = await Promise.all([
+        listMarketplaceArtifacts(env),
+        listOpenTrainingBounties(env, origin),
+      ]);
+      payload = {
+        ok: true,
+        marketplace,
+        openBounties,
+        x402VaultEndpoint: `${origin}/api/v1/x402/vault/presign`,
+        priceUsdc: "$0.05",
+        seal: "ORI-𓆃",
+      };
     } else {
       return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32601, message: `Unknown tool: ${toolName}` } });
     }
@@ -3645,9 +3716,29 @@ export default {
     }
 
     // ─── ORI #15 Royalty Vault Marketplace & #14/#19 Batch Proof + Dividend Dashboard (0 D1 reads) ───
+    if (pathname === "/api/v1/training/open-bounties" && request.method === "GET") {
+      const bounties = await listOpenTrainingBounties(env, url.origin);
+      return jsonResponse(bounties, 200);
+    }
+
     if (pathname === "/api/v1/marketplace/artifacts" && request.method === "GET") {
       const listing = await listMarketplaceArtifacts(env);
       return jsonResponse(listing, 200);
+    }
+
+    if (pathname === "/api/v1/marketplace/artifacts/sync-canonical-vault" && request.method === "POST") {
+      const lockKey = "ori:marketplace:sync_lock:v1";
+      if (env?.ORI_CACHE) {
+        const locked = await env.ORI_CACHE.get(lockKey);
+        if (locked) {
+          return jsonResponse({ ok: false, error: "SYNC_COOLDOWN_ACTIVE_60S", lastSync: locked }, 429);
+        }
+      }
+      const syncOut = await syncCanonicalArtifactsToB2Vault(env, { resolveVaultAccess });
+      if (syncOut.ok && env?.ORI_CACHE) {
+        await env.ORI_CACHE.put(lockKey, new Date().toISOString(), { expirationTtl: 60 }).catch(() => {});
+      }
+      return jsonResponse(syncOut, syncOut.status || (syncOut.ok ? 200 : 500));
     }
 
     if (pathname === "/api/v1/marketplace/artifacts/submit" && request.method === "POST") {

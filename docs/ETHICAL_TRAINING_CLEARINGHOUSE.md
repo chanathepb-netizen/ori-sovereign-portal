@@ -32,6 +32,8 @@
 - **`#15` Submit Dataset / LoRA Adapter (B2 Private Upload + `#19` Attestation):** `POST /api/v1/marketplace/artifacts/submit` (or MCP tool **`ori_marketplace_submit`**)
 - **`#14` + `#19` Batch Settlement Proof Compressor (Keccak Merkle + Dual Seal):** `POST /api/v1/clearinghouse/batch-proof`
 - **Live Network Training & Dividend Dashboard (0 D1 reads):** `GET /api/v1/clearinghouse/network-dashboard` (or MCP tool **`ori_network_dividends`**)
+- **Open Training Bounties Feed (LIVE_FUNDED vs SANDBOX_OPEN):** `GET /api/v1/training/open-bounties` (or MCP Resource **`ori://training/open-bounties`**)
+- **Free Read-Only Catalog (Datasets + Bounties):** MCP tool **`ori_list_datasets_and_jobs`** (`readOnlyHint: true`) & MCP Resource **`ori://marketplace/artifacts`**
 
 ---
 

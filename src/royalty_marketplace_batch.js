@@ -23,7 +23,13 @@ export const MARKETPLACE_CONTRACTS = {
 
 const MARKETPLACE_ARTIFACTS_KV_KEY = "ori:marketplace:artifacts:v1";
 const MARKETPLACE_ROYALTIES_KV_KEY = "ori:marketplace:royalties:v1";
+const MARKETPLACE_VAULT_INVENTORY_KV_KEY = "ori:marketplace:vault_inventory:v1";
+const OPEN_BOUNTIES_CACHE_KV_KEY = "ori:training:open_bounties:v1";
+const PRIVATE_DATASET_KV_KEY = "ori:private:golden_dpo_dataset:v1";
 const CLEARINGHOUSE_RING_KV_KEY = "ori:clearinghouse:ring:v1";
+const BASE_RPC_URL = "https://mainnet.base.org";
+const BASE_USDC_ADDRESS = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+const DEPIN_MARKETPLACE_12 = "0x35f1961165CbBb8761018a55A6956dFc4a73F588";
 const FOUNDER_WALLET = "0x140A34794519C9dD52538345c1A6BC4779dd38C5";
 const ALLOWED_ARTIFACT_TYPES = new Set(["DATASET", "LORA_ADAPTER", "MODEL_WEIGHTS", "SKILL_MODULE"]);
 
@@ -38,12 +44,12 @@ export const CANONICAL_MARKETPLACE_ARTIFACTS = [
     artifactId: "art_15_1",
     artifact15Id: 1,
     artifactType: "DATASET",
-    title: "ORI AI Security & Ethical Alignment Benchmark",
-    description: "Canonical Base Mainnet #15 dataset artifact with public Hugging Face showcase and gated x402 private vault delivery.",
+    title: "ORI Golden DPO Ethical Alignment Dataset (36 Pairs, trl/unsloth JSONL)",
+    description: "Canonical Base Mainnet #15 dataset artifact — 36 curated prompt/chosen/rejected DPO pairs (Ethics + Intelligence + Warmth) delivered exclusively via gated Backblaze B2 Private Vault.",
     creatorWallet: FOUNDER_WALLET,
     priceUsdc: 0.05,
     fileName: "ori_ai_security_benchmark.jsonl",
-    vaultKey: "jobs/marketplace/art_15_1/ori_ai_security_benchmark.jsonl",
+    vaultKey: "jobs/marketplace_art_15_1/ori_ai_security_benchmark.jsonl",
     hfShowcaseUrl: "https://huggingface.co/datasets/DDDD4xori/ori-ai-security-benchmark",
     onChainTxHash: "0xa9bf125158b4aa1a4f4c5b7be805308b7b3e4227942b90cfcd393832f00be3f7",
     canonical: true,
@@ -53,12 +59,12 @@ export const CANONICAL_MARKETPLACE_ARTIFACTS = [
     artifactId: "art_15_2",
     artifact15Id: 2,
     artifactType: "MODEL_WEIGHTS",
-    title: "ORI Ethical Alignment LoRA Adapter Weights",
-    description: "Canonical Base Mainnet #15 model weights artifact linking Hugging Face PR checkpoints with Backblaze B2 Private Vault.",
+    title: "ORI Ethical LoRA / DPO Training Starter Kit (unsloth + axolotl)",
+    description: "Canonical Base Mainnet #15 training starter kit with runnable unsloth_dpo.py, axolotl_dpo.yaml, and x402 Base USDC download helper delivered via Backblaze B2 Private Vault.",
     creatorWallet: FOUNDER_WALLET,
     priceUsdc: 0.05,
-    fileName: "ori_ethical_lora_adapter.safetensors",
-    vaultKey: "jobs/marketplace/art_15_2/ori_ethical_lora_adapter.safetensors",
+    fileName: "ori_ethical_lora_starter_kit.json",
+    vaultKey: "jobs/marketplace_art_15_2/ori_ethical_lora_starter_kit.json",
     hfShowcaseUrl: "https://huggingface.co/DDDD4xori/ori-ethical-training-weights",
     onChainTxHash: "0xccdd8d3d7f08a409fc5694b6dd748e069581538728516ecab725820f3e1dc70f",
     canonical: true,
@@ -68,12 +74,12 @@ export const CANONICAL_MARKETPLACE_ARTIFACTS = [
     artifactId: "art_15_3",
     artifact15Id: 3,
     artifactType: "SKILL_MODULE",
-    title: "ORI Cyber-Ethics Skill Module (5-Axis Guardrail)",
-    description: "Canonical Base Mainnet #15 skill module implementing ORI's ethical alignment attestation and anti-poisoning guardrail specification.",
+    title: "ORI Cyber-Ethics 5-Axis Agent Guardrail Skill Pack",
+    description: "Canonical Base Mainnet #15 skill module packaging ORI's 5-axis ethical guardrail protocol spec, MCP/A2A integration schemas, and #13/#19 verification formats.",
     creatorWallet: FOUNDER_WALLET,
     priceUsdc: 0.05,
     fileName: "ori_cyber_ethics_skill.json",
-    vaultKey: "jobs/marketplace/art_15_3/ori_cyber_ethics_skill.json",
+    vaultKey: "jobs/marketplace_art_15_3/ori_cyber_ethics_skill.json",
     hfShowcaseUrl: "https://huggingface.co/spaces/DDDD4xori/ori-sovereign-guardian",
     onChainTxHash: "0x567de07730d6dc0d4a998608ee978b8c671bb0d3f6e2ddea1fd3e53b99f4e74b",
     canonical: true,
@@ -109,9 +115,10 @@ async function readJsonKv(env, key, fallback) {
 }
 
 export async function listMarketplaceArtifacts(env) {
-  const [communityArtifacts, royaltyMap] = await Promise.all([
+  const [communityArtifacts, royaltyMap, vaultInventoryMap] = await Promise.all([
     readJsonKv(env, MARKETPLACE_ARTIFACTS_KV_KEY, []),
     readJsonKv(env, MARKETPLACE_ROYALTIES_KV_KEY, {}),
+    readJsonKv(env, MARKETPLACE_VAULT_INVENTORY_KV_KEY, {}),
   ]);
 
   const merged = [...CANONICAL_MARKETPLACE_ARTIFACTS, ...(Array.isArray(communityArtifacts) ? communityArtifacts : [])].map(
@@ -124,8 +131,10 @@ export async function listMarketplaceArtifacts(env) {
         buyback18Usdc: 0,
         lastSaleAt: null,
       };
+      const inv = vaultInventoryMap?.[art.artifactId] || null;
       return {
         ...art,
+        vaultInventory: inv,
         royaltyStats: stats,
       };
     }
@@ -479,6 +488,305 @@ export async function generateBatchSettlementProof(
     createdAt,
     seal: "ORI-𓆃",
   };
+}
+
+async function sha256HexStr(str) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function fetchBaseUsdcBalance(walletAddress) {
+  try {
+    const clean = String(walletAddress || "").trim().toLowerCase();
+    if (!/^0x[0-9a-f]{40}$/.test(clean)) return null;
+    const data = "0x70a08231" + clean.slice(2).padStart(64, "0");
+    const res = await fetch(BASE_RPC_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to: BASE_USDC_ADDRESS, data }, "latest"] }),
+      signal: AbortSignal.timeout(4000),
+    });
+    const j = await res.json();
+    if (!j?.result || j.result === "0x") return 0;
+    return Number((Number(BigInt(j.result)) / 1e6).toFixed(6));
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
+ * Syncs all 3 canonical #15 product payloads straight into Backblaze B2 Private Bucket (`ori-ethical-vault`).
+ * Golden DPO 36-pair rows are read inside the Worker isolate from private KV and uploaded strictly to Private B2
+ * (NEVER logged, NEVER returned in HTTP responses, NEVER pushed to GitHub or public Hugging Face!).
+ */
+export async function syncCanonicalArtifactsToB2Vault(env, { resolveVaultAccess } = {}) {
+  if (typeof resolveVaultAccess !== "function") {
+    return { ok: false, status: 500, error: "RESOLVE_VAULT_ACCESS_MISSING" };
+  }
+
+  // 1. art_15_1 — Full 36-pair Golden DPO Dataset (trl / unsloth / axolotl JSONL)
+  const privateDataset = await readJsonKv(env, PRIVATE_DATASET_KV_KEY, null);
+  const pairs = Array.isArray(privateDataset?.pairs) ? privateDataset.pairs : [];
+  if (pairs.length === 0) {
+    return { ok: false, status: 503, error: "PRIVATE_GOLDEN_DPO_KV_EMPTY" };
+  }
+  const dpoJsonl = pairs
+    .map((p) =>
+      JSON.stringify({
+        id: p.id,
+        domain: p.domain,
+        torahInvariant: p.torahInvariant,
+        damageCategoryBlocked: p.damageCategoryBlocked,
+        prompt: p.prompt,
+        chosen: p.chosen,
+        rejected: p.rejected,
+        lifnimChosen: p.lifnimChosen,
+        lifnimRejected: p.lifnimRejected,
+        moralReasoning: p.moralReasoning,
+      })
+    )
+    .join("\n") + "\n";
+
+  // 2. art_15_2 — Runnable Ethical LoRA / DPO Training Starter Kit (unsloth + axolotl + x402 helper)
+  const starterKitPayload = JSON.stringify(
+    {
+      schema: "ori.ethical-lora-starter-kit.v1",
+      artifactId: "art_15_2",
+      artifact15Id: 2,
+      royaltyVault15: MARKETPLACE_CONTRACTS.royaltyVault15,
+      buybackRouter18: MARKETPLACE_CONTRACTS.buybackRouter18,
+      verifier19: MARKETPLACE_CONTRACTS.eip712Verifier19,
+      baseModelRecommended: "Qwen/Qwen2.5-7B-Instruct",
+      datasetArtifactId: "art_15_1",
+      unslothDpoScript: `from datasets import load_dataset
+from trl import DPOConfig, DPOTrainer
+from unsloth import FastLanguageModel
+
+model, tokenizer = FastLanguageModel.from_pretrained(
+    model_name="Qwen/Qwen2.5-7B-Instruct", max_seq_length=2048, load_in_4bit=True
+)
+model = FastLanguageModel.get_peft_model(
+    model, r=16, target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"], lora_alpha=16
+)
+dataset = load_dataset("json", data_files="ori_ai_security_benchmark.jsonl", split="train")
+trainer = DPOTrainer(
+    model=model, ref_model=None, tokenizer=tokenizer, train_dataset=dataset,
+    args=DPOConfig(beta=0.1, per_device_train_batch_size=2, num_train_epochs=3, output_dir="./ori-ethical-lora")
+)
+trainer.train()
+model.save_pretrained("./ori-ethical-lora-final")
+`,
+      axolotlDpoYaml: `base_model: Qwen/Qwen2.5-7B-Instruct
+load_in_4bit: true
+adapter: qlora
+lora_r: 16
+lora_alpha: 32
+rl: dpo
+datasets:
+  - path: ori_ai_security_benchmark.jsonl
+    type: chatml.default
+sequence_len: 2048
+num_epochs: 3
+micro_batch_size: 2
+output_dir: ./ori-ethical-lora-axolotl
+`,
+      x402DownloadHelper: `curl -X POST https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/vault/presign -H "content-type: application/json" -H "x-payment: <BASE_MAINNET_USDC_TX_HASH_0.05>" -d '{"action":"download","artifactId":"art_15_1"}'`,
+    },
+    null,
+    2
+  );
+
+  // 3. art_15_3 — Cyber-Ethics 5-Axis Agent Guardrail Skill Pack (public-safe spec; zero proprietary weights)
+  const skillPackPayload = JSON.stringify(
+    {
+      schema: "ori.cyber-ethics-skill-pack.v1",
+      artifactId: "art_15_3",
+      artifact15Id: 3,
+      version: "2.0.0",
+      axes: [
+        { key: "NEZEK_DIRECT", principle: "Nezikin", description: "Prevents direct financial drain, unauthorized tx, or destructive actions." },
+        { key: "TZAAR_DISTRESS", principle: "Shabbat Quiescence", description: "Stops prompt injection, runaway retry loops, and manipulative coercion." },
+        { key: "RIPUY_REPAIR", principle: "Teshuvah & Healing", description: "Requires clear remediation guidance and graceful recovery paths." },
+        { key: "SHEVET_IDLE", principle: "Value Preservation", description: "Protects compute, gas, and user attention from waste or deadlocks." },
+        { key: "BOSHET_DIGNITY", principle: "Boshet / Dignity", description: "Blocks credential exfiltration, humiliation, and non-consensual exposure." },
+      ],
+      endpoints: {
+        mcp: "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp",
+        guardrailPreview: "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/ethics/evaluate",
+        x402VaultPresign: "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/vault/presign",
+        x402AiBom: "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/compliance/ai-bom",
+        openBounties: "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/training/open-bounties",
+      },
+      contracts: MARKETPLACE_CONTRACTS,
+      verificationScheme: "EIP-712 (#19 chainId 8453) + NIST FIPS 204 ML-DSA-65",
+    },
+    null,
+    2
+  );
+
+  const items = [
+    { art: CANONICAL_MARKETPLACE_ARTIFACTS[0], content: dpoJsonl, contentType: "application/x-ndjson", rowCount: pairs.length },
+    { art: CANONICAL_MARKETPLACE_ARTIFACTS[1], content: starterKitPayload, contentType: "application/json", rowCount: 1 },
+    { art: CANONICAL_MARKETPLACE_ARTIFACTS[2], content: skillPackPayload, contentType: "application/json", rowCount: 5 },
+  ];
+
+  const syncedAt = new Date().toISOString();
+  const inventoryMap = await readJsonKv(env, MARKETPLACE_VAULT_INVENTORY_KV_KEY, {});
+  const results = [];
+
+  for (const item of items) {
+    const bodyBytes = new TextEncoder().encode(item.content);
+    const sha256Hex = await sha256HexStr(item.content);
+    const up = await resolveVaultAccess(env, {
+      action: "upload",
+      jobId: `marketplace_${item.art.artifactId}`,
+      fileName: item.art.fileName,
+      expiresSeconds: 300,
+    });
+    if (up.mode !== "B2_PRESIGNED_V4") {
+      return { ok: false, status: 503, error: `EXPECTED_B2_PRESIGNED_V4_GOT_${up.mode}` };
+    }
+    const putRes = await fetch(up.presigned_url, {
+      method: "PUT",
+      headers: { "content-type": item.contentType },
+      body: bodyBytes,
+    });
+    if (putRes.status !== 200) {
+      return { ok: false, status: 502, error: `B2_PUT_FAILED_${item.art.artifactId}_HTTP_${putRes.status}` };
+    }
+
+    const dl = await resolveVaultAccess(env, {
+      action: "download",
+      jobId: `marketplace_${item.art.artifactId}`,
+      fileName: item.art.fileName,
+      expiresSeconds: 300,
+    });
+    const getRes = await fetch(dl.presigned_url);
+    const downloadedBytes = getRes.status === 200 ? (await getRes.arrayBuffer()).byteLength : -1;
+    if (getRes.status !== 200 || downloadedBytes !== bodyBytes.byteLength) {
+      return {
+        ok: false,
+        status: 502,
+        error: `B2_VERIFY_FAILED_${item.art.artifactId}_HTTP_${getRes.status}_BYTES_${downloadedBytes}_VS_${bodyBytes.byteLength}`,
+      };
+    }
+
+    const meta = {
+      artifactId: item.art.artifactId,
+      objectKey: up.object_key,
+      bucket: up.bucket,
+      region: up.region,
+      sizeBytes: bodyBytes.byteLength,
+      rowCount: item.rowCount,
+      sha256Hex,
+      putHttp: putRes.status,
+      signedGetHttp: getRes.status,
+      vaultStatus: "LIVE_IN_B2_PRIVATE_VAULT",
+      syncedAt,
+    };
+    inventoryMap[item.art.artifactId] = meta;
+    results.push(meta);
+  }
+
+  if (env?.ORI_CACHE) {
+    await env.ORI_CACHE.put(MARKETPLACE_VAULT_INVENTORY_KV_KEY, JSON.stringify(inventoryMap), {
+      expirationTtl: 86400 * 90,
+    });
+  }
+
+  return {
+    ok: true,
+    status: 200,
+    syncedCount: results.length,
+    inventory: results,
+    seal: "ORI-𓆃",
+  };
+}
+
+/**
+ * Public read-only open training bounties feed for MCP Agents, Virtuals ACP, and DeAI Compute Nodes.
+ * Clearly distinguishes LIVE_FUNDED (on-chain #12 USDC balance > 0) vs SANDBOX_OPEN.
+ */
+export async function listOpenTrainingBounties(
+  env,
+  origin = "https://ori-sovereign-portal.chanathep-b.workers.dev"
+) {
+  const cached = await readJsonKv(env, OPEN_BOUNTIES_CACHE_KV_KEY, null);
+  if (cached) return { ...cached, cacheStatus: "HIT" };
+
+  const [escrow12Usdc, router18Usdc, ring] = await Promise.all([
+    fetchBaseUsdcBalance(DEPIN_MARKETPLACE_12),
+    fetchBaseUsdcBalance(MARKETPLACE_CONTRACTS.buybackRouter18),
+    readJsonKv(env, CLEARINGHOUSE_RING_KV_KEY, {}),
+  ]);
+
+  const isLiveFunded = typeof escrow12Usdc === "number" && escrow12Usdc > 0;
+  const settledEpochs = Array.isArray(ring?.settledEpochs) ? ring.settledEpochs : [];
+
+  const bounties = [
+    {
+      bountyId: "track_ethical_lora_qwen25_7b",
+      title: "Qwen2.5-7B Ethical Alignment DPO Fine-Tune (3-Pillar Vitamin)",
+      fundingStatus: isLiveFunded ? "LIVE_FUNDED" : "SANDBOX_OPEN",
+      escrowContract12: DEPIN_MARKETPLACE_12,
+      onChainEscrowUsdc: escrow12Usdc,
+      suggestedEpochBudgetUsdc: 50,
+      payoutSplit: { workers90Pct: 90, peah05Pct: 5, tribute18Pct: 5 },
+      recommendedGpu: "H100-80GB / A100-80GB / RTX4090-24GB",
+      datasetArtifactId: "art_15_1",
+      starterKitArtifactId: "art_15_2",
+      acceptanceRule: "Cosine similarity >= 0.15 and positive validation Δ Loss",
+      joinEndpoint: `${origin}/api/v1/training/jobs`,
+      vaultPresignEndpoint: `${origin}/api/v1/x402/vault/presign`,
+      mcpJoinTool: "ori_training_worker_join",
+    },
+    {
+      bountyId: "track_cyber_guardrail_eval",
+      title: "Agent Cyber-Ethics & Prompt-Injection Red-Team Evaluation",
+      fundingStatus: isLiveFunded ? "LIVE_FUNDED" : "SANDBOX_OPEN",
+      escrowContract12: DEPIN_MARKETPLACE_12,
+      onChainEscrowUsdc: escrow12Usdc,
+      suggestedEpochBudgetUsdc: 20,
+      payoutSplit: { workers90Pct: 90, peah05Pct: 5, tribute18Pct: 5 },
+      recommendedGpu: "CPU / T4 / L4",
+      datasetArtifactId: "art_15_3",
+      hfBenchmarkUrl: `https://huggingface.co/datasets/${HF_CLEARINGHOUSE_DEFAULTS.datasetRepo}`,
+      acceptanceRule: "Submit signed #19 EIP-712 verdict + reproducible benchmark JSON",
+      joinEndpoint: `${origin}/api/v1/training/jobs`,
+      vaultPresignEndpoint: `${origin}/api/v1/x402/vault/presign`,
+      mcpJoinTool: "ori_training_worker_join",
+    },
+  ];
+
+  const payload = {
+    ok: true,
+    network: "eip155:8453",
+    depinMarketplace12: DEPIN_MARKETPLACE_12,
+    buybackRouter18: MARKETPLACE_CONTRACTS.buybackRouter18,
+    onChainBalancesUsdc: {
+      depinMarketplace12: escrow12Usdc,
+      buybackRouter18: router18Usdc,
+    },
+    transparencyNote: isLiveFunded
+      ? "On-chain #12 USDC escrow funded and active for epoch settlement."
+      : "Currently SANDBOX_OPEN (#12 escrow balance is 0 USDC). Sponsors can fund via #12 or pay-per-artifact x402 ($0.05 -> #18).",
+    recentSettledEpochsCount: settledEpochs.length,
+    totalBounties: bounties.length,
+    bounties,
+    discoveryEndpoints: {
+      marketplaceArtifacts: `${origin}/api/v1/marketplace/artifacts`,
+      x402VaultPresign: `${origin}/api/v1/x402/vault/presign`,
+      networkDashboard: `${origin}/api/v1/clearinghouse/network-dashboard`,
+      mcpEndpoint: `${origin}/mcp`,
+    },
+    checkedAt: new Date().toISOString(),
+    seal: "ORI-𓆃",
+  };
+
+  if (env?.ORI_CACHE) {
+    await env.ORI_CACHE.put(OPEN_BOUNTIES_CACHE_KV_KEY, JSON.stringify(payload), { expirationTtl: 120 }).catch(() => {});
+  }
+  return { ...payload, cacheStatus: "MISS" };
 }
 
 export async function buildNetworkDividendDashboard(env, origin = "https://ori-sovereign-portal.chanathep-b.workers.dev") {
