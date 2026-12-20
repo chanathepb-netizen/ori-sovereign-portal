@@ -31,6 +31,12 @@ export const CLEARINGHOUSE_CONTRACTS = {
   eip712Verifier19: "0x59880421Bc35f2799a53C296A18C0E5d5a79D5eC",
 };
 
+export const HF_CLEARINGHOUSE_DEFAULTS = {
+  weightsRepo: "DDDD4xori/ori-ethical-training-weights",
+  datasetRepo: "DDDD4xori/ori-ai-security-benchmark",
+  datasetFile: "ori_ai_security_benchmark.jsonl",
+};
+
 const BASE_RPC_URL = "https://mainnet.base.org";
 const MIN_COSINE_SIMILARITY = 0.15;
 const WORKER_SPLIT_BPS = 9000;
@@ -135,6 +141,59 @@ export async function generateR2PresignedUrl({
     objectKey,
     expiresSeconds,
     url: `https://${host}${canonicalUri}?${canonicalQuery}&X-Amz-Signature=${signature}`,
+  };
+}
+
+/**
+ * Builds live zero-egress Hugging Face Hub storage instructions (Model repo PR uploads + Dataset CDN resolve).
+ * Used as the active default while Cloudflare R2 is awaiting enablement; upgrades automatically to R2_PRESIGNED_V4
+ * when R2_ACCOUNT_ID / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY secrets are configured.
+ */
+export function buildHuggingFaceHubStorage({
+  weightsRepo = HF_CLEARINGHOUSE_DEFAULTS.weightsRepo,
+  datasetRepo = HF_CLEARINGHOUSE_DEFAULTS.datasetRepo,
+  datasetFile = HF_CLEARINGHOUSE_DEFAULTS.datasetFile,
+  jobId,
+  workerWallet,
+  epoch,
+  customDatasetUri = "",
+}) {
+  const wallet8 = workerWallet.slice(2, 10);
+  const objectKey = `jobs/${jobId}/epoch-${epoch}/worker-${wallet8}.safetensors`;
+  const defaultDatasetUrl = `https://huggingface.co/datasets/${datasetRepo}/resolve/main/${datasetFile}`;
+  const trimmedUri = String(customDatasetUri || "").trim();
+  const isDirectDatasetUrl =
+    trimmedUri.startsWith("https://") &&
+    (trimmedUri.includes("/resolve/") || /\.(jsonl|parquet|json|csv|tar\.gz)(\?.*)?$/i.test(trimmedUri));
+  const resolvedDatasetUrl = isDirectDatasetUrl ? trimmedUri : defaultDatasetUrl;
+
+  return {
+    uploadGradient: {
+      mode: "HF_HUB_CLEARINGHOUSE_LIVE",
+      provider: "huggingface-hub",
+      zeroEgress: true,
+      repoId: weightsRepo,
+      repoType: "model",
+      submissionStrategy: "COMMUNITY_PR_CREATE_PR_TRUE",
+      method: "POST",
+      objectKey,
+      commitApiUrl: `https://huggingface.co/api/models/${weightsRepo}/commit/main?create_pr=1`,
+      repoUrl: `https://huggingface.co/${weightsRepo}`,
+      resolvedMainUrl: `https://huggingface.co/${weightsRepo}/resolve/main/${objectKey}`,
+      pythonSnippet: `from huggingface_hub import HfApi; HfApi().upload_file(path_or_fileobj='checkpoint.safetensors', path_in_repo='${objectKey}', repo_id='${weightsRepo}', repo_type='model', create_pr=True, commit_message='[${jobId}] epoch-${epoch} worker-${wallet8}')`,
+      cliCommand: `hf upload ${weightsRepo} ./checkpoint.safetensors ${objectKey} --create-pr --commit-message "[${jobId}] epoch-${epoch}"`,
+    },
+    downloadDataset: {
+      mode: "HF_HUB_CLEARINGHOUSE_LIVE",
+      provider: "huggingface-hub",
+      zeroEgress: true,
+      method: "GET",
+      repoId: datasetRepo,
+      repoType: "dataset",
+      url: resolvedDatasetUrl,
+      fallbackBenchmarkUrl: defaultDatasetUrl,
+      ...(trimmedUri && !isDirectDatasetUrl ? { requestedDatasetUri: trimmedUri } : {}),
+    },
   };
 }
 
@@ -275,28 +334,40 @@ export class TrainingCoordinatorDO {
     return rows[0] || null;
   }
 
-  async _buildPresignedUrls(jobId, workerWallet, epoch) {
-    const cfg = {
-      accountId: this.env?.R2_ACCOUNT_ID || "",
-      accessKeyId: this.env?.R2_ACCESS_KEY_ID || "",
-      secretAccessKey: this.env?.R2_SECRET_ACCESS_KEY || "",
-      bucket: this.env?.R2_BUCKET_NAME || "ori-ethical-training-weights",
-    };
-    const [uploadGradient, downloadDataset] = await Promise.all([
-      generateR2PresignedUrl({
-        ...cfg,
-        objectKey: `jobs/${jobId}/epoch-${epoch}/worker-${workerWallet.slice(2, 10)}.safetensors`,
-        method: "PUT",
-        expiresSeconds: 3600,
-      }),
-      generateR2PresignedUrl({
-        ...cfg,
-        objectKey: `jobs/${jobId}/dataset/shard.parquet`,
-        method: "GET",
-        expiresSeconds: 3600,
-      }),
-    ]);
-    return { uploadGradient, downloadDataset };
+  async _buildPresignedUrls(jobId, workerWallet, epoch, datasetUri = "") {
+    if (this.env?.R2_ACCOUNT_ID && this.env?.R2_ACCESS_KEY_ID && this.env?.R2_SECRET_ACCESS_KEY) {
+      const cfg = {
+        accountId: this.env.R2_ACCOUNT_ID,
+        accessKeyId: this.env.R2_ACCESS_KEY_ID,
+        secretAccessKey: this.env.R2_SECRET_ACCESS_KEY,
+        bucket: this.env?.R2_BUCKET_NAME || "ori-ethical-training-weights",
+      };
+      const [uploadGradient, downloadDataset] = await Promise.all([
+        generateR2PresignedUrl({
+          ...cfg,
+          objectKey: `jobs/${jobId}/epoch-${epoch}/worker-${workerWallet.slice(2, 10)}.safetensors`,
+          method: "PUT",
+          expiresSeconds: 3600,
+        }),
+        generateR2PresignedUrl({
+          ...cfg,
+          objectKey: `jobs/${jobId}/dataset/shard.parquet`,
+          method: "GET",
+          expiresSeconds: 3600,
+        }),
+      ]);
+      return { uploadGradient, downloadDataset };
+    }
+
+    return buildHuggingFaceHubStorage({
+      weightsRepo: this.env?.HF_WEIGHTS_REPO || HF_CLEARINGHOUSE_DEFAULTS.weightsRepo,
+      datasetRepo: this.env?.HF_DATASET_REPO || HF_CLEARINGHOUSE_DEFAULTS.datasetRepo,
+      datasetFile: this.env?.HF_DATASET_FILE || HF_CLEARINGHOUSE_DEFAULTS.datasetFile,
+      jobId,
+      workerWallet,
+      epoch,
+      customDatasetUri: datasetUri,
+    });
   }
 
   async fetch(request) {
@@ -337,6 +408,32 @@ export class TrainingCoordinatorDO {
         event: "R2_ARTIFACT_UPLOADED",
         notifiedSockets: this.ctx.getWebSockets().length,
         key: b.key || "",
+      });
+    }
+
+    if (route === "/hf-event" && request.method === "POST") {
+      const b = await request.json().catch(() => ({}));
+      const now = new Date().toISOString();
+      const repo = b.repo || this.env?.HF_WEIGHTS_REPO || HF_CLEARINGHOUSE_DEFAULTS.weightsRepo;
+      const key = b.key || "";
+      this._broadcastEvent({
+        event: "HF_ARTIFACT_UPLOADED",
+        provider: "huggingface-hub",
+        repo,
+        action: b.action || "update",
+        scope: b.scope || "discussion",
+        prNum: b.prNum ?? null,
+        ref: b.ref || null,
+        commitOid: b.commitOid || null,
+        key,
+        timestamp: now,
+      });
+      return jsonRes({
+        ok: true,
+        event: "HF_ARTIFACT_UPLOADED",
+        notifiedSockets: this.ctx.getWebSockets().length,
+        repo,
+        key,
       });
     }
 
@@ -421,7 +518,7 @@ export class TrainingCoordinatorDO {
         );
       }
 
-      const presigned = await this._buildPresignedUrls(job.job_id, wallet, job.current_epoch);
+      const presigned = await this._buildPresignedUrls(job.job_id, wallet, job.current_epoch, job.dataset_uri);
       this._broadcastEvent({
         event: "WORKER_JOINED",
         jobId: job.job_id,
@@ -715,6 +812,15 @@ export async function handleTrainingRoute(request, env, ctx, url, deps = {}) {
         workerJoinUrl: `${url.origin}/api/v1/training/rooms/${jobId}/join`,
         submitEpochUrl: `${url.origin}/api/v1/training/rooms/${jobId}/submit`,
         settleEpochUrl: `${url.origin}/api/v1/training/rooms/${jobId}/settle`,
+        hfWebhookUrl: `${url.origin}/api/v1/training/hf-webhook`,
+        storageBackend: {
+          activeMode:
+            env?.R2_ACCOUNT_ID && env?.R2_ACCESS_KEY_ID && env?.R2_SECRET_ACCESS_KEY
+              ? "R2_PRESIGNED_V4"
+              : "HF_HUB_CLEARINGHOUSE_LIVE",
+          hfWeightsRepo: env?.HF_WEIGHTS_REPO || HF_CLEARINGHOUSE_DEFAULTS.weightsRepo,
+          hfDatasetRepo: env?.HF_DATASET_REPO || HF_CLEARINGHOUSE_DEFAULTS.datasetRepo,
+        },
         ethicalScreening: moralCheck
           ? {
               verdict: moralCheck.verdict,
@@ -727,6 +833,55 @@ export async function handleTrainingRoute(request, env, ctx, url, deps = {}) {
       },
       initRes.status
     );
+  }
+
+  // POST /api/v1/training/hf-webhook — Hugging Face Hub PR/push notification -> Broadcast to hibernated WS workers
+  if (pathname === "/api/v1/training/hf-webhook" && request.method === "POST") {
+    if (env?.HF_WEBHOOK_SECRET) {
+      const provided = request.headers.get("x-webhook-secret") || "";
+      if (provided !== env.HF_WEBHOOK_SECRET) {
+        return jsonRes({ ok: false, error: "UNAUTHORIZED_HF_WEBHOOK" }, 401);
+      }
+    }
+    const body = await request.json().catch(() => ({}));
+    const repo =
+      typeof body?.repo === "string"
+        ? body.repo
+        : body?.repo?.name || env?.HF_WEIGHTS_REPO || HF_CLEARINGHOUSE_DEFAULTS.weightsRepo;
+    const key = String(body?.key || body?.object?.key || "");
+    const titleOrMsg = String(
+      body?.discussion?.title || body?.commitMessage || body?.commit?.title || ""
+    );
+    const km = key.match(/^jobs\/([a-zA-Z0-9_-]+)\//);
+    const bm = titleOrMsg.match(/\[([a-zA-Z0-9_-]{4,40})\]/);
+    const jm = titleOrMsg.match(/jobId[:=\s]+([a-zA-Z0-9_-]+)/i);
+    const rawJobId = String(body?.jobId || km?.[1] || bm?.[1] || jm?.[1] || "").replace(
+      /[^a-zA-Z0-9_-]/g,
+      ""
+    );
+    if (!rawJobId) {
+      return jsonRes({
+        ok: true,
+        ignored: true,
+        reason: "NO_JOB_ID_IN_HF_EVENT",
+        repo,
+        seal: "ORI-𓆃",
+      });
+    }
+    const action = body?.event?.action || body?.action || "update";
+    const scope = body?.event?.scope || body?.scope || "discussion";
+    const prNum = body?.discussion?.num ?? body?.prNum ?? null;
+    const firstRef = Array.isArray(body?.updatedRefs) ? body.updatedRefs[0] : null;
+    const ref = body?.ref || firstRef?.ref || null;
+    const commitOid = body?.commitOid || firstRef?.newSha || body?.commit?.id || null;
+
+    const stub = env.TRAINING_COORDINATOR.get(env.TRAINING_COORDINATOR.idFromName(rawJobId));
+    const r = await stub.fetch("https://do/hf-event", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ repo, action, scope, prNum, ref, commitOid, key }),
+    });
+    return jsonRes({ ...(await r.json()), jobId: rawJobId, seal: "ORI-𓆃" }, r.status);
   }
 
   // POST /api/v1/training/r2-event — R2 Object-Create Notification -> Broadcast to hibernated WS workers

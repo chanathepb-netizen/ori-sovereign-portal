@@ -17,6 +17,8 @@ services:
       - ORI_EDGE_URL=https://ori-sovereign-portal.chanathep-b.workers.dev
       - VALIDATOR_POLL_MS=60000
       - WATCH_JOB_IDS=
+      - HF_WEIGHTS_REPO=DDDD4xori/ori-ethical-training-weights
+      - HF_DATASET_REPO=DDDD4xori/ori-ai-security-benchmark
       - DEPIN_MARKETPLACE_12=0x35f1961165CbBb8761018a55A6956dFc4a73F588
       - ROYALTY_VAULT_15=0x0335B2e5218439035A7D06bf6fe397D534c8b3bA
       - PQ_LATTICE_VAULT_16=0x0f99C1eD42B58C57C2A4310C0540A3bD36f97A88

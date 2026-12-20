@@ -1200,7 +1200,7 @@ const MCP_TOOLS = [
   },
   {
     name: "ori_training_worker_join",
-    description: "Registers a global GPU worker node (Akash, Vast.ai, or home GPU) into an active ORI Ethical Training Room. Verifies #10 $ORI-SOUL balance and #13 GolemAutoimmuneFirewall safety live on Base Mainnet and returns zero-egress R2 presigned URLs (or BYO storage ticket) plus $TZEDEK merit tier.",
+    description: "Registers a global GPU worker node (Akash, Vast.ai, or home GPU) into an active ORI Ethical Training Room. Verifies #10 $ORI-SOUL balance and #13 GolemAutoimmuneFirewall safety live on Base Mainnet and returns live zero-egress Hugging Face Hub (DDDD4xori/ori-ethical-training-weights & DDDD4xori/ori-ai-security-benchmark) upload/download endpoints (with automatic upgrade to Cloudflare R2 Presigned URLs when configured) plus $TZEDEK merit tier.",
     annotations: { title: "Join Ethical AI Training Room as GPU Worker", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     inputSchema: {
       type: "object",

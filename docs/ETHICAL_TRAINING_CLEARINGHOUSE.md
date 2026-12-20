@@ -23,6 +23,8 @@
 - **Submit Gradient Epoch:** `POST /api/v1/training/rooms/:jobId/submit`
 - **Spot-Check & Settle (`#19` Voucher):** `POST /api/v1/training/rooms/:jobId/settle`
 - **Inspect Live Room State:** `GET /api/v1/training/rooms/:jobId/state`
+- **Hugging Face Hub Webhook (PR / Push → WebSockets):** `POST /api/v1/training/hf-webhook`
+- **R2 Event Notification Webhook (Future Upgrade):** `POST /api/v1/training/r2-event`
 
 ---
 
@@ -36,11 +38,17 @@ Encodes real Base Mainnet `#12 DePINComputeMarketplace.settleComputeLease(...)` 
 
 ---
 
-## 4. Activating Direct Zero-Egress Cloudflare R2 Presigned URLs (1-Step Later)
+## 4. Zero-Egress Artifact Storage: Hugging Face Hub Live (`HF_HUB_CLEARINGHOUSE_LIVE`) & Automatic R2 Upgrade
 
-`src/training_coordinator.js` already ships a pure Web Crypto **AWS SigV4 R2 Presigned URL generator** (running in `BYO_URI_FALLBACK_ENABLE_R2_IN_DASHBOARD` mode until R2 is toggled on in Cloudflare Dashboard).
+**Active Default Today — Hugging Face Hub (`HF_HUB_CLEARINGHOUSE_LIVE`):**
+- **Weights & Checkpoints Model Repo:** `https://huggingface.co/DDDD4xori/ori-ethical-training-weights`
+- **Benchmark Dataset Repo:** `https://huggingface.co/datasets/DDDD4xori/ori-ai-security-benchmark`
+- External GPU workers (Akash, Vast.ai, io.net, home GPUs) download datasets directly from HF Hub CDN (`resolve/main/...`) and upload encrypted `.safetensors` epoch checkpoints safely via **Community Pull Requests (`create_pr=True`)** to `jobs/{jobId}/epoch-{epoch}/worker-{wallet8}.safetensors` — zero write access to `main` required!
+- `POST /api/v1/training/hf-webhook` receives Hugging Face Hub native Webhook payloads (matching `[jobId]` in PR titles or `jobs/{jobId}/...` keys) and broadcasts `HF_ARTIFACT_UPLOADED` to all hibernated WebSocket clients in `TrainingCoordinatorDO`. Optional shared-secret validation activates automatically if `HF_WEBHOOK_SECRET` is set.
+- Repo overrides supported via Worker env/secrets: `HF_WEIGHTS_REPO`, `HF_DATASET_REPO`, `HF_DATASET_FILE`, `HF_WEBHOOK_SECRET`.
 
-Once R2 is enabled in **Cloudflare Dashboard → R2 Object Storage**:
+**Future 1-Step Upgrade — Cloudflare R2 Presigned URLs (`R2_PRESIGNED_V4`):**
+`src/training_coordinator.js` also ships a pure Web Crypto **AWS SigV4 R2 Presigned URL generator**. Once R2 is enabled in **Cloudflare Dashboard → R2 Object Storage**:
 1. Create bucket `ori-ethical-training-weights`.
 2. Add Worker secrets:
    ```bash
@@ -52,4 +60,4 @@ Once R2 is enabled in **Cloudflare Dashboard → R2 Object Storage**:
    ```json
    "r2_buckets": [{ "binding": "ORI_MODEL_VAULT", "bucket_name": "ori-ethical-training-weights" }]
    ```
-Presigned PUT/GET URLs switch automatically to `mode: "R2_PRESIGNED_V4"` with zero code changes!
+Presigned PUT/GET URLs switch automatically from `HF_HUB_CLEARINGHOUSE_LIVE` to `mode: "R2_PRESIGNED_V4"` with zero code changes!

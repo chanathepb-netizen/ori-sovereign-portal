@@ -128,6 +128,8 @@ async function runLiveDemo() {
   console.log("[2] Workers Joined:", {
     honestTier: joinHonest.json.tzedekTier,
     honestStorageMode: joinHonest.json.storage?.uploadGradient?.mode,
+    honestUploadUrl: joinHonest.json.storage?.uploadGradient?.commitApiUrl,
+    honestDatasetUrl: joinHonest.json.storage?.downloadDataset?.url,
     honestFirewallSafe: joinHonest.json.baseEligibility?.firewallSafe,
     poisonTier: joinPoison.json.tzedekTier,
   });
@@ -139,7 +141,7 @@ async function runLiveDemo() {
       epoch: 1,
       reportedLoss: 1.85,
       cosineSimilarity: honestCosine,
-      artifactUri: `byo://akash/${jobId}/epoch-1/honest.safetensors`,
+      artifactUri: `https://huggingface.co/DDDD4xori/ori-ethical-training-weights/resolve/main/jobs/${jobId}/epoch-1/worker-${honestWallet.slice(2, 10)}.safetensors`,
     }),
     postJson(`${ORI_EDGE_URL}/api/v1/training/rooms/${jobId}/submit`, {
       workerWallet: poisonWallet,
@@ -185,6 +187,14 @@ async function runLiveDemo() {
   const assert = (c, m) => {
     if (!c) throw new Error(`ASSERT FAIL: ${m}`);
   };
+  assert(
+    ["HF_HUB_CLEARINGHOUSE_LIVE", "R2_PRESIGNED_V4"].includes(joinHonest.json.storage?.uploadGradient?.mode),
+    "Storage upload mode must be HF_HUB_CLEARINGHOUSE_LIVE or R2_PRESIGNED_V4"
+  );
+  assert(
+    String(joinHonest.json.storage?.downloadDataset?.url || "").startsWith("https://"),
+    "Dataset download URL must be a live https:// URL"
+  );
   assert(subHonest.json.status === "VERIFIED_PENDING_SETTLEMENT", "Honest worker must verify");
   assert(subPoison.json.status === "QUARANTINED_POISONING", "Poisoned worker must be quarantined");
   assert(s.workerPayouts?.length === 1 && s.workerPayouts[0].payoutUsdc === 45, "Honest worker must receive $45 (90% of $50 epoch)");
