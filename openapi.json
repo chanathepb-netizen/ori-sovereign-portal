@@ -816,6 +816,58 @@
           "200": { "description": "Functional Soul Ontology v2.0 JSON document" }
         }
       }
+    },
+    "/api/v1/ontology/evaluate": {
+      "post": {
+        "summary": "ORI Soul & Two-Souls Diagnostic Evaluator (0 D1 reads)",
+        "description": "Evaluates a SOUL.md, system prompt, or agent response across the 5 soul layers, 5 cognitive pipeline stages, Two Souls balance (Nefesh HaBahamit vs Nefesh HaElokit), dual-voice Machloket (#06/#02), and optional #13 Teshuvah quarantine with dual #19 EIP-712 + ML-DSA-65 attestation.",
+        "responses": {
+          "200": { "description": "Soul evaluation report" },
+          "400": { "description": "Missing text field" }
+        }
+      }
+    },
+    "/api/v1/teshuvah/status/{subject}": {
+      "get": {
+        "summary": "Teshuvah Quarantine & Redemption Status (#13 -> #10)",
+        "responses": {
+          "200": { "description": "Current Teshuvah state record" }
+        }
+      }
+    },
+    "/api/v1/teshuvah/submit": {
+      "post": {
+        "summary": "Submit Teshuvah Remediation for Deterministic Restoration (#13 -> #10)",
+        "responses": {
+          "200": { "description": "RESTORED with dual #19 + ML-DSA-65 Teshuvah receipt" },
+          "422": { "description": "Still QUARANTINED with remaining checklist" }
+        }
+      }
+    },
+    "/api/v1/machloket/dissent-ledger": {
+      "get": {
+        "summary": "Machloket L'Shem Shamayim Dual-Voice Dissent Ledger (#06 + #02)",
+        "responses": {
+          "200": { "description": "Recent dissent entries with #02 AnchorRegistry digests" }
+        }
+      }
+    },
+    "/api/v1/shmita/status": {
+      "get": {
+        "summary": "Shmita 7-Day Pruning Status (#07 QuantumShmitaJubilee)",
+        "responses": {
+          "200": { "description": "Shmita cycle status" }
+        }
+      }
+    },
+    "/api/v1/shmita/run": {
+      "post": {
+        "summary": "Trigger Shmita 7-Day KV Pruning Cycle (#07, 60s cooldown)",
+        "responses": {
+          "200": { "description": "Shmita pruning summary" },
+          "429": { "description": "Cooldown active" }
+        }
+      }
     }
   }
 }

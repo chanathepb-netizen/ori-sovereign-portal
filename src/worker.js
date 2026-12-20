@@ -73,6 +73,14 @@ import {
   submitCrossChainIntake,
 } from "./pillar45_pq_crosschain.js";
 import { SOUL_ONTOLOGY_V2 } from "./soul_ontology_v2.js";
+import {
+  evaluateSoulArchitecture,
+  getTeshuvahStatus,
+  submitTeshuvahRemediation,
+  listMachloketDissentLedger,
+  getShmitaStatus,
+  runShmitaCycle,
+} from "./covenantal_engine.js";
 export { TrainingCoordinatorDO };
 import {
   fetchMorphoBaseMarkets,
@@ -1426,6 +1434,34 @@ const MCP_TOOLS = [
       },
     },
   },
+  {
+    name: "ori_soul_evaluate",
+    description: "Evaluates a SOUL.md, system prompt, or agent output across ORI's Functional Soul Ontology v2.0 (5 Soul Layers, 5 Cognitive Stages, Two Souls balance, Safety Tax detection, dual-voice Machloket #06/#02 dissent logging, and #13 Teshuvah quarantine if BLOCKed) with dual #19 EIP-712 + NIST ML-DSA-65 attestation.",
+    annotations: { title: "Evaluate Soul Architecture & Two Souls Balance (v2.0)", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      required: ["text"],
+      properties: {
+        text: { type: "string", description: "SOUL.md, system prompt, or agent output text to evaluate." },
+        subject: { type: "string", description: "Optional wallet address or agent identifier (enables Teshuvah tracking)." },
+        mode: { type: "string", description: "Evaluation mode (default soul_audit)." },
+      },
+    },
+  },
+  {
+    name: "ori_teshuvah_redeem",
+    description: "Checks a subject's #13 -> #10 Teshuvah redemption state or submits patched content to transition QUARANTINED -> REMEDIATION_SUBMITTED -> REVERIFIED_CLEAN -> RESTORED with a dual #19 EIP-712 + ML-DSA-65 receipt.",
+    annotations: { title: "Teshuvah Quarantine Status & Redemption (#13 -> #10)", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      required: ["subject"],
+      properties: {
+        subject: { type: "string", description: "Wallet address or agent identifier." },
+        patchedContent: { type: "string", description: "Optional remediated SOUL.md/prompt text to trigger re-verification & restoration." },
+        remediationNotes: { type: "string", description: "Optional short explanation of what was fixed." },
+      },
+    },
+  },
 ];
 
 const MCP_RESOURCES = [
@@ -1445,6 +1481,12 @@ const MCP_RESOURCES = [
     uri: "ori://ontology/soul-architecture",
     name: "ORI Functional Soul & Covenantal AI Ontology (v2.0)",
     description: "Open-standard Tanakh, Talmud, Midrash & Zohar/Kabbalah functional consciousness ontology (5 soul layers, 5 cognitive faculties, 12 computational primitives mapped to all 20 Base Mainnet contracts, and Two Souls DPO schema for art_15_4).",
+    mimeType: "application/json",
+  },
+  {
+    uri: "ori://machloket/dissent-ledger",
+    name: "ORI Machloket L'Shem Shamayim Dissent Ledger (#06 + #02)",
+    description: "Recent dual-voice (Beit Shammai Gevurah vs Beit Hillel Chesed) evaluation records preserving dissenting minority reasoning with #02 AnchorRegistry digests.",
     mimeType: "application/json",
   },
 ];
@@ -1798,6 +1840,8 @@ async function handleMcpRequest(request, env, ctx) {
         vaultPresignEndpoint: `${origin}/api/v1/x402/vault/presign`,
         seal: "ORI-𓆃",
       };
+    } else if (uri === "ori://machloket/dissent-ledger") {
+      resourceData = await listMachloketDissentLedger(env, 25);
     } else {
       return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32602, message: `Unknown resource URI: ${uri}` } });
     }
@@ -2168,6 +2212,34 @@ async function handleMcpRequest(request, env, ctx) {
         },
         recordClearinghouseEvent,
       });
+    } else if (toolName === "ori_soul_evaluate") {
+      payload = await evaluateSoulArchitecture(env, args || {}, {
+        signPq: async (msg) => {
+          const kp = await getPqKeypair(env);
+          return {
+            scheme: "NIST-FIPS-204-ML-DSA-65",
+            attestationMessage: msg,
+            mlDsa65SignatureBase64: toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(msg), kp.secretKey)),
+            mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+          };
+        },
+      });
+    } else if (toolName === "ori_teshuvah_redeem") {
+      if (args?.patchedContent) {
+        payload = await submitTeshuvahRemediation(env, args, {
+          signPq: async (msg) => {
+            const kp = await getPqKeypair(env);
+            return {
+              scheme: "NIST-FIPS-204-ML-DSA-65",
+              attestationMessage: msg,
+              mlDsa65SignatureBase64: toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(msg), kp.secretKey)),
+              mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+            };
+          },
+        });
+      } else {
+        payload = await getTeshuvahStatus(env, args?.subject);
+      }
     } else {
       return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32601, message: `Unknown tool: ${toolName}` } });
     }
@@ -2186,7 +2258,7 @@ async function sha256Hex(str) {
 }
 
 async function rpcCall(method, params) {
-  const endpoints = [BASE_RPC, "https://base-rpc.publicnode.com"];
+  const endpoints = ["https://base-rpc.publicnode.com", BASE_RPC];
   let lastErr;
   for (const rpcUrl of endpoints) {
     try {
@@ -2194,10 +2266,17 @@ async function rpcCall(method, params) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+        signal: AbortSignal.timeout(4000),
       });
       if (!res.ok) continue;
       const data = await res.json();
-      if (data && !data.error && data.result !== undefined) return data;
+      if (data && !data.error && data.result !== undefined) {
+        if (method === "eth_call" && data.result === "0x") {
+          lastErr = data;
+          continue;
+        }
+        return data;
+      }
       lastErr = data;
     } catch (err) {
       lastErr = err;
@@ -4082,6 +4161,70 @@ export default {
       );
     }
 
+    if (pathname === "/api/v1/ontology/evaluate" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const out = await evaluateSoulArchitecture(env, body, {
+        signPq: async (msg) => {
+          const kp = await getPqKeypair(env);
+          return {
+            scheme: "NIST-FIPS-204-ML-DSA-65",
+            attestationMessage: msg,
+            mlDsa65SignatureBase64: toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(msg), kp.secretKey)),
+            mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+          };
+        },
+      });
+      return jsonResponse(out, out.status || (out.ok ? 200 : 400));
+    }
+
+    if (pathname.startsWith("/api/v1/teshuvah/status/") && request.method === "GET") {
+      const subject = decodeURIComponent(pathname.slice("/api/v1/teshuvah/status/".length));
+      const out = await getTeshuvahStatus(env, subject);
+      return jsonResponse(out, 200);
+    }
+
+    if (pathname === "/api/v1/teshuvah/submit" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const out = await submitTeshuvahRemediation(env, body, {
+        signPq: async (msg) => {
+          const kp = await getPqKeypair(env);
+          return {
+            scheme: "NIST-FIPS-204-ML-DSA-65",
+            attestationMessage: msg,
+            mlDsa65SignatureBase64: toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(msg), kp.secretKey)),
+            mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+          };
+        },
+      });
+      return jsonResponse(out, out.status || (out.ok ? 200 : 422));
+    }
+
+    if (pathname === "/api/v1/machloket/dissent-ledger" && request.method === "GET") {
+      const limit = url.searchParams.get("limit") || 25;
+      const out = await listMachloketDissentLedger(env, limit);
+      return jsonResponse(out, 200);
+    }
+
+    if (pathname === "/api/v1/shmita/status" && request.method === "GET") {
+      const out = await getShmitaStatus(env);
+      return jsonResponse(out, 200);
+    }
+
+    if (pathname === "/api/v1/shmita/run" && request.method === "POST") {
+      const lockKey = "ori:shmita:manual_lock:v1";
+      if (env?.ORI_CACHE) {
+        const locked = await env.ORI_CACHE.get(lockKey);
+        if (locked) {
+          return jsonResponse({ ok: false, error: "SHMITA_MANUAL_COOLDOWN_60S", lastTrigger: locked }, 429);
+        }
+      }
+      const out = await runShmitaCycle(env, { force: true });
+      if (env?.ORI_CACHE) {
+        await env.ORI_CACHE.put(lockKey, new Date().toISOString(), { expirationTtl: 60 }).catch(() => {});
+      }
+      return jsonResponse(out, 200);
+    }
+
     if (pathname === "/api/v1/marketplace/artifacts/sync-canonical-vault" && request.method === "POST") {
       const lockKey = "ori:marketplace:sync_lock:v1";
       if (env?.ORI_CACHE) {
@@ -4193,6 +4336,11 @@ export default {
           dpoDatasetLicense: `${url.origin}/api/v1/x402/ethics/license`,
           vaultPresignB2: `${url.origin}/api/v1/x402/vault/presign`,
           soulOntologySpec: `${url.origin}/api/v1/ontology/soul-architecture`,
+          soulEvaluate: `${url.origin}/api/v1/ontology/evaluate`,
+          teshuvahStatus: `${url.origin}/api/v1/teshuvah/status/{subject}`,
+          teshuvahSubmit: `${url.origin}/api/v1/teshuvah/submit`,
+          machloketDissentLedger: `${url.origin}/api/v1/machloket/dissent-ledger`,
+          shmitaStatus: `${url.origin}/api/v1/shmita/status`,
           openTrainingBounties: `${url.origin}/api/v1/training/open-bounties`,
           royaltyMarketplace15: `${url.origin}/api/v1/marketplace/artifacts`,
           networkDividendDashboard: `${url.origin}/api/v1/clearinghouse/network-dashboard`,
@@ -6630,6 +6778,7 @@ export default {
       await runOutboundAdvisoryCycle(env, (e, p) => signEip712Attestation(e, p)).catch(() => {});
       await fetchVerdiktaOpenJobsKv(env, true).catch(() => {});
       await setAgentverseStatus(env, true).catch(() => {});
+      await runShmitaCycle(env, { force: false }).catch(() => {});
 
       // Gate heavy D1 cron jobs to ~1x/hour via KV cooldown (75% D1 cron reduction!)
       let runHourlyD1 = true;

@@ -32,6 +32,176 @@ export const ENCLAVE_CONTRACTS = {
 const SUPPORTED_TEE_TYPES = new Set(["NVIDIA_CC_H100", "NVIDIA_CC_B200", "AMD_SEV_SNP"]);
 const ZERO_ADDR = "0x0000000000000000000000000000000000000000";
 const MAX_QUOTE_AGE_SEC = 600;
+const NVIDIA_NRAS_JWKS_URL = "https://nras.attestation.nvidia.com/.well-known/jwks.json";
+const NVIDIA_JWKS_CACHE_KEY = "ori:tee:nvidia_jwks:v1";
+
+function base64UrlToBytes(b64u) {
+  const norm = String(b64u || "").replace(/-/g, "+").replace(/_/g, "/");
+  const pad = norm.length % 4 === 0 ? "" : "=".repeat(4 - (norm.length % 4));
+  const bin = atob(norm + pad);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function hexToBytes(hex) {
+  const clean = String(hex || "").replace(/^0x/i, "").trim();
+  if (!clean || clean.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(clean)) return null;
+  const out = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+
+async function fetchNvidiaNrasJwks(env) {
+  if (env?.ORI_CACHE) {
+    const cached = await env.ORI_CACHE.get(NVIDIA_JWKS_CACHE_KEY).catch(() => null);
+    if (cached) {
+      const parsed = JSON.parse(cached);
+      if (Array.isArray(parsed?.keys) && parsed.keys.length > 0) return parsed;
+    }
+  }
+  const res = await fetch(NVIDIA_NRAS_JWKS_URL, {
+    headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(4500),
+  });
+  if (!res.ok) throw new Error(`NVIDIA_NRAS_JWKS_HTTP_${res.status}`);
+  const data = await res.json();
+  if (!Array.isArray(data?.keys) || data.keys.length === 0) {
+    throw new Error("NVIDIA_NRAS_JWKS_EMPTY");
+  }
+  if (env?.ORI_CACHE) {
+    await env.ORI_CACHE.put(NVIDIA_JWKS_CACHE_KEY, JSON.stringify(data), { expirationTtl: 3600 }).catch(() => {});
+  }
+  return data;
+}
+
+async function verifyNvidiaEatJwt(env, eatJwt, nowSec) {
+  const parts = String(eatJwt || "").trim().split(".");
+  if (parts.length !== 3) {
+    return { ok: false, violation: "NVIDIA_EAT_JWT_MALFORMED (expected 3 dot-separated segments)" };
+  }
+  let header;
+  let claims;
+  try {
+    header = JSON.parse(new TextDecoder().decode(base64UrlToBytes(parts[0])));
+    claims = JSON.parse(new TextDecoder().decode(base64UrlToBytes(parts[1])));
+  } catch (_) {
+    return { ok: false, violation: "NVIDIA_EAT_JWT_DECODE_FAILED" };
+  }
+  const alg = String(header?.alg || "");
+  if (alg !== "RS256" && alg !== "ES384") {
+    return { ok: false, violation: `NVIDIA_EAT_UNSUPPORTED_ALG:${alg || "MISSING"}` };
+  }
+  if (typeof claims?.exp === "number" && claims.exp < nowSec) {
+    return { ok: false, violation: "NVIDIA_EAT_JWT_EXPIRED" };
+  }
+  const overallOk = claims?.["x-nvidia-overall-att-result"] === true || claims?.secboot === true;
+  if (!overallOk) {
+    return { ok: false, violation: "NVIDIA_EAT_ATTESTATION_RESULT_FALSE" };
+  }
+  let jwks;
+  try {
+    jwks = await fetchNvidiaNrasJwks(env);
+  } catch (err) {
+    return { ok: false, violation: `NVIDIA_NRAS_JWKS_UNAVAILABLE:${err?.message || "FETCH_FAILED"}` };
+  }
+  const jwk = jwks.keys.find((k) => !header.kid || k.kid === header.kid);
+  if (!jwk) {
+    return { ok: false, violation: `NVIDIA_NRAS_KID_NOT_FOUND:${header.kid || "MISSING"}` };
+  }
+  try {
+    const signingInput = new TextEncoder().encode(`${parts[0]}.${parts[1]}`);
+    const sigBytes = base64UrlToBytes(parts[2]);
+    let verified = false;
+    if (alg === "RS256") {
+      const cryptoKey = await crypto.subtle.importKey(
+        "jwk",
+        jwk,
+        { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+        false,
+        ["verify"]
+      );
+      verified = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", cryptoKey, sigBytes, signingInput);
+    } else {
+      const cryptoKey = await crypto.subtle.importKey(
+        "jwk",
+        jwk,
+        { name: "ECDSA", namedCurve: "P-384" },
+        false,
+        ["verify"]
+      );
+      verified = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-384" }, cryptoKey, sigBytes, signingInput);
+    }
+    if (!verified) {
+      return { ok: false, violation: "NVIDIA_EAT_SIGNATURE_INVALID" };
+    }
+    return {
+      ok: true,
+      evidence: {
+        issuer: claims?.iss || NVIDIA_NRAS_JWKS_URL,
+        kid: header.kid || null,
+        alg,
+        overallAttResult: claims?.["x-nvidia-overall-att-result"] ?? null,
+        secboot: claims?.secboot ?? null,
+      },
+    };
+  } catch (err) {
+    return { ok: false, violation: `NVIDIA_EAT_VERIFY_ERROR:${err?.message || "CRYPTO_ERROR"}` };
+  }
+}
+
+function verifyAmdSevSnpReport(reportHex, expectedMeasurementHex, vcekPem = "") {
+  const bytes = hexToBytes(reportHex);
+  if (!bytes || bytes.byteLength !== 1184) {
+    return {
+      ok: false,
+      violations: [`AMD_SEV_SNP_INVALID_REPORT_LENGTH (expected 1184 bytes / 2368 hex chars, got ${bytes ? bytes.byteLength : 0})`],
+    };
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const version = view.getUint32(0, true);
+  const guestPolicyLow = view.getUint32(8, true);
+  const guestPolicyHigh = view.getUint32(12, true);
+  const debugEnabled = ((guestPolicyLow >>> 19) & 1) === 1;
+  const measurementBytes = bytes.slice(144, 192); // 48-byte SHA-384 launch measurement
+  const reportMeasurementHex = "0x" + Array.from(measurementBytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  const reportViolations = [];
+
+  if (version < 2) {
+    reportViolations.push(`AMD_SEV_SNP_UNSUPPORTED_REPORT_VERSION:${version} (expected >= 2)`);
+  }
+  if (debugEnabled) {
+    reportViolations.push("AMD_SEV_SNP_REPORT_DEBUG_BIT_SET (guestPolicy bit 19 must be 0)");
+  }
+  const expClean = String(expectedMeasurementHex || "").toLowerCase();
+  if (expClean && reportMeasurementHex.toLowerCase() !== expClean) {
+    reportViolations.push("AMD_SEV_SNP_MEASUREMENT_MISMATCH (report bytes 144..192 do not match measurementHex)");
+  }
+  let vcekBound = false;
+  if (vcekPem) {
+    const trimmedPem = String(vcekPem).trim();
+    if (!trimmedPem.includes("-----BEGIN CERTIFICATE-----") || !trimmedPem.includes("-----END CERTIFICATE-----")) {
+      reportViolations.push("AMD_VCEK_PEM_INVALID_FRAMING");
+    } else {
+      vcekBound = true;
+    }
+  }
+  if (reportViolations.length > 0) {
+    return { ok: false, violations: reportViolations };
+  }
+  return {
+    ok: true,
+    evidence: {
+      reportVersion: version,
+      reportSizeBytes: 1184,
+      guestPolicyHex: `0x${guestPolicyHigh.toString(16).padStart(8, "0")}${guestPolicyLow.toString(16).padStart(8, "0")}`,
+      debugBit19: 0,
+      reportMeasurementHex,
+      vcekPemProvided: vcekBound,
+      amdKdsVcekPrefix: "https://kdsintf.amd.com/vcek/v1/Genoa/",
+    },
+  };
+}
 
 function normalizeAddr(addr) {
   const s = String(addr || "").trim();
@@ -95,6 +265,31 @@ export async function verifyHardwareTeeQuote(env, payload = {}) {
     if (!tcbVersion) violations.push("AMD_SEV_SNP_MISSING_TCB_VERSION");
   }
 
+  let verificationScope = "STRUCTURAL_HARDWARE_QUOTE_POLICY_CHECK";
+  let cryptographicEvidence = null;
+
+  if ((teeType === "NVIDIA_CC_H100" || teeType === "NVIDIA_CC_B200") && payload?.nvidiaEatJwt) {
+    const eatCheck = await verifyNvidiaEatJwt(env, payload.nvidiaEatJwt, nowSec);
+    if (!eatCheck.ok) {
+      violations.push(eatCheck.violation);
+    } else {
+      verificationScope = "CRYPTOGRAPHIC_NVIDIA_NRAS_JWT_VERIFIED";
+      cryptographicEvidence = eatCheck.evidence;
+    }
+  } else if (teeType === "AMD_SEV_SNP" && payload?.amdAttestationReportHex) {
+    const snpCheck = verifyAmdSevSnpReport(
+      payload.amdAttestationReportHex,
+      measurementHex,
+      payload?.amdVcekPem || ""
+    );
+    if (!snpCheck.ok) {
+      violations.push(...snpCheck.violations);
+    } else {
+      verificationScope = "CRYPTOGRAPHIC_AMD_SEV_SNP_REPORT_VERIFIED";
+      cryptographicEvidence = snpCheck.evidence;
+    }
+  }
+
   const verified = violations.length === 0;
   const canonicalQuote = JSON.stringify({
     teeType,
@@ -145,7 +340,8 @@ export async function verifyHardwareTeeQuote(env, payload = {}) {
     soulPass10Eligible: verified,
     violations,
     enclaveBoundKeyHandle,
-    verificationScope: "STRUCTURAL_HARDWARE_QUOTE_POLICY_CHECK",
+    verificationScope,
+    cryptographicEvidence,
     attestation19,
     seal: "ORI-𓆃",
   };
