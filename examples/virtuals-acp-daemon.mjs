@@ -67,8 +67,12 @@ async function runNvidiaSafetySecondOpinion(payload) {
   }
 }
 
+const HAS_GLOBAL_ACP = fs.existsSync("/usr/local/bin/acp");
+const ACP_CMD = HAS_GLOBAL_ACP ? "acp" : "npx";
+const ACP_BASE_ARGS = HAS_GLOBAL_ACP ? [] : ["-y", "@virtuals-protocol/acp-cli"];
+
 async function runAcp(args) {
-  const { stdout } = await execFileAsync("npx", ["-y", "@virtuals-protocol/acp-cli", ...args, "--json"], {
+  const { stdout } = await execFileAsync(ACP_CMD, [...ACP_BASE_ARGS, ...args, "--json"], {
     timeout: 60000,
   });
   return JSON.parse(stdout.trim() || "{}");
@@ -338,7 +342,7 @@ function startHealthServer() {
 function startListener() {
   console.log("🦌 Starting ORI Guardian Virtuals ACP Event Daemon...");
   listenerState = "connecting";
-  const child = spawn("npx", ["-y", "@virtuals-protocol/acp-cli", "events", "listen", "--all"], {
+  const child = spawn(ACP_CMD, [...ACP_BASE_ARGS, "events", "listen", "--all"], {
     stdio: ["ignore", "pipe", "pipe"],
   });
 

@@ -36,15 +36,16 @@ services:
       - ORI_PRO_API_KEY=REPLACE_WITH_ORI_PRO_API_KEY
 
   ori-sovereign-node:
-    image: node:22-alpine
+    image: node:22-slim
     command:
       - sh
       - -c
       - |
-        apk add --no-cache git &&
+        apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/* &&
         git clone --depth 1 https://github.com/chanathepb-netizen/ori-sovereign-portal.git /app &&
         cd /app &&
         npm ci --omit=dev &&
+        npm install -g @virtuals-protocol/acp-cli &&
         node bin/ori-akash-acp-boot.mjs
     env:
       - ORI_BASE_URL=https://ori-sovereign-portal.chanathep-b.workers.dev
@@ -90,6 +91,7 @@ services:
         apk add --no-cache git &&
         git clone --depth 1 https://github.com/chanathepb-netizen/ori-sovereign-portal.git /app &&
         cd /app &&
+        npm ci --omit=dev &&
         node bin/ori-training-spotcheck-validator.mjs --daemon
     env:
       - NODE_ID=akash-clearinghouse-validator-1
