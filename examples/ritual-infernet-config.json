@@ -13,6 +13,8 @@
       "env": {
         "SIGNER_MODE": "readonly",
         "ORI_EDGE_URL": "https://ori-sovereign-portal.chanathep-b.workers.dev",
+        "ORI_OPEN_BOUNTIES_URL": "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/training/open-bounties",
+        "ORI_VAULT_PRESIGN_URL": "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/vault/presign",
         "L1_RPC_URL": "https://ethereum-rpc.publicnode.com"
       },
       "volumes": [],

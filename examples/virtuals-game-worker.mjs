@@ -109,11 +109,74 @@ export function createOriGameWorker({
     },
   });
 
+  const listDatasetsAndJobsFn = new GameFunction({
+    name: "ori_list_datasets_and_jobs",
+    description:
+      "Free read-only catalog of ORI #15 datasets, LoRA starter kits (live in Backblaze B2 Private Vault), and open ethical AI training bounties on Base #12.",
+    args: [],
+    executable: async () => {
+      try {
+        const [marketplace, openBounties] = await Promise.all([
+          fetch(`${ORI_BASE}/api/v1/marketplace/artifacts`).then((r) => r.json()),
+          fetch(`${ORI_BASE}/api/v1/training/open-bounties`).then((r) => r.json()),
+        ]);
+        return new ExecutableGameFunctionResponse(
+          ExecutableGameFunctionStatus.Done,
+          JSON.stringify({ ok: true, marketplace, openBounties })
+        );
+      } catch (err) {
+        return new ExecutableGameFunctionResponse(
+          ExecutableGameFunctionStatus.Failed,
+          `ORI catalog fetch failed: ${err.message}`
+        );
+      }
+    },
+  });
+
+  const vaultDatasetAccessFn = new GameFunction({
+    name: "ori_vault_dataset_access",
+    description:
+      "Request a 15-minute presigned Backblaze B2 Private Vault URL for ORI #15 artifacts (art_15_1 36-pair Golden DPO, art_15_2 LoRA Kit, art_15_3 Cyber-Ethics Skill Pack). Pass paymentTxHash ($0.05 Base USDC -> #18) for paid x402 access or omit for Pe'ah preview.",
+    args: [
+      { name: "action", type: "string", description: "'download' or 'upload' (default 'download')" },
+      { name: "artifactId", type: "string", description: "art_15_1, art_15_2, or art_15_3" },
+      { name: "paymentTxHash", type: "string", description: "Optional Base Mainnet USDC tx hash settling $0.05 to #18" },
+    ],
+    executable: async (args) => {
+      try {
+        const hasPayment = Boolean(args.paymentTxHash && /^0x[0-9a-fA-F]{64}$/.test(String(args.paymentTxHash).trim()));
+        const headers = { "Content-Type": "application/json" };
+        if (hasPayment) headers["X-PAYMENT"] = String(args.paymentTxHash).trim();
+        const url = hasPayment
+          ? `${ORI_BASE}/api/v1/x402/vault/presign`
+          : `${ORI_BASE}/api/v1/vault/presign/preview`;
+        const res = await fetch(url, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            action: args.action === "upload" ? "upload" : "download",
+            artifactId: args.artifactId || "art_15_1",
+          }),
+        });
+        const data = await res.json();
+        return new ExecutableGameFunctionResponse(
+          ExecutableGameFunctionStatus.Done,
+          JSON.stringify(data)
+        );
+      } catch (err) {
+        return new ExecutableGameFunctionResponse(
+          ExecutableGameFunctionStatus.Failed,
+          `ORI vault access failed: ${err.message}`
+        );
+      }
+    },
+  });
+
   return new GameWorker({
     id: "ori_sovereign_security_worker",
     name: "ORI Sovereign Security Worker",
     description:
-      "Pre-payment ERC-8004/x402 scam checker, Pre-Sign Wallet Guardian (Golem Firewall #13), and Real-Time Threat Intelligence on Base Mainnet.",
-    functions: [fullCheckFn, guardrailScanFn, threatFeedFn],
+      "Pre-payment ERC-8004/x402 scam checker, Pre-Sign Wallet Guardian (Golem Firewall #13), Threat Intelligence, #15 Royalty Vault datasets (Backblaze B2 Private), and #12 Open Training Bounties on Base Mainnet.",
+    functions: [fullCheckFn, guardrailScanFn, threatFeedFn, listDatasetsAndJobsFn, vaultDatasetAccessFn],
   });
 }

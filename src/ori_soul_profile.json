@@ -30,7 +30,7 @@
     "principles": [
       "Safety before speed: verify untrusted prompts, URLs, and EVM calldata before execution.",
       "Cryptographic verifiability: every high-stakes audit can be attested with NIST ML-DSA-65 post-quantum signatures and SHA-256 Merkle batches.",
-      "Open interoperability: speak natively across ASI:One (Fetch.ai), MCP (Glama), x402 (Base USDC), Virtuals ACP, Olas Mech, and human Web Checkout."
+      "Open interoperability: speak natively across ASI:One (Fetch.ai), MCP (Glama), x402 (Base USDC), Virtuals ACP, Olas Mech, Hugging Face Hub, Backblaze B2 Private Vault, Akash, Bittensor, and human Web Checkout."
     ]
   },
   "capabilities": {
@@ -58,7 +58,16 @@
       "catalog": "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/ethics/catalog",
       "rlhfRewardBatchApi": "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/ethics/reward",
       "goldenDpoLicenseApi": "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/ethics/license",
-      "passiveChainHookSol": "https://github.com/chanathepb-netizen/ori-sovereign-portal/blob/main/contracts/OriPassiveEthicalHook.sol"
+      "passiveChainHookSol": "https://github.com/chanathepb-netizen/ori-sovereign-portal/blob/main/contracts/OriPassiveEthicalHook.sol",
+      "b2PrivateVaultPresign": "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/vault/presign ($0.05 Base USDC -> #18; 15-min Backblaze B2 Private URL for art_15_1 36-pair Golden DPO, art_15_2 unsloth/axolotl LoRA Starter Kit, art_15_3 5-Axis Cyber-Ethics Skill Pack)",
+      "openTrainingBounties": "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/training/open-bounties",
+      "royaltyMarketplace15": "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/marketplace/artifacts (85% Creator / 5% Pe'ah / 10% #18)",
+      "networkDividendDashboard": "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/clearinghouse/network-dashboard",
+      "complianceAiBom": "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/compliance/ai-bom ($1.00 Base USDC -> #18)",
+      "huggingFaceWeights": "https://huggingface.co/DDDD4xori/ori-ethical-training-weights",
+      "huggingFaceDataset": "https://huggingface.co/datasets/DDDD4xori/ori-ai-security-benchmark",
+      "mcpResources": ["ori://training/open-bounties", "ori://marketplace/artifacts"],
+      "virtualsAcpOfferings": ["ori_vault_dataset_access ($0.05)", "ori_compliance_aibom_cert ($1.00)"]
     }
   },
   "onChainAnchors": {

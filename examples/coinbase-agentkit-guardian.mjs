@@ -46,3 +46,29 @@ export async function verifyPeerAgent({ targetUrl, address, erc8004Id }) {
   });
   return res.json();
 }
+
+export async function listOriDatasetsAndBounties() {
+  const [marketplace, openBounties] = await Promise.all([
+    fetch(`${ORI_BASE}/api/v1/marketplace/artifacts`).then((r) => r.json()),
+    fetch(`${ORI_BASE}/api/v1/training/open-bounties`).then((r) => r.json()),
+  ]);
+  return { ok: true, marketplace, openBounties };
+}
+
+export async function requestOriVaultAccess({ action = "download", artifactId = "art_15_1", txHash = null } = {}) {
+  const hasPayment = Boolean(txHash && /^0x[0-9a-fA-F]{64}$/.test(String(txHash).trim()));
+  const headers = { "Content-Type": "application/json" };
+  if (hasPayment) headers["X-PAYMENT"] = String(txHash).trim();
+  const url = hasPayment
+    ? `${ORI_BASE}/api/v1/x402/vault/presign`
+    : `${ORI_BASE}/api/v1/vault/presign/preview`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      action: action === "upload" ? "upload" : "download",
+      artifactId,
+    }),
+  });
+  return res.json();
+}
