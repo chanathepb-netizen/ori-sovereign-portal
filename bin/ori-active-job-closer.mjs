@@ -233,7 +233,7 @@ console.log(JSON.stringify({
   olasMech: OLAS_MECH_789,
 }));
 
-await runCycle();
+await runCycle().catch((err) => console.error("[ORI Track 2] initial cycle error:", err.message));
 if (!RUN_ONCE) {
   setInterval(() => {
     runCycle().catch((err) => console.error("[ORI Track 2] cycle error:", err.message));

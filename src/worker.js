@@ -122,6 +122,7 @@ async function ensureDb(db) {
     db.prepare("CREATE INDEX IF NOT EXISTS idx_execution_ledger_job ON execution_ledger(job_id)"),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_execution_ledger_batch ON execution_ledger(batch_id)"),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_execution_ledger_ts ON execution_ledger(ts DESC)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_exec_ledger_stage_asset ON execution_ledger(stage, paid_asset)"),
     db.prepare(
       "CREATE TABLE IF NOT EXISTS audit_batches (batch_id TEXT PRIMARY KEY, merkle_root TEXT NOT NULL, leaf_count INTEGER NOT NULL, anchor_contract TEXT NOT NULL, anchor_network TEXT NOT NULL, window_start TEXT NOT NULL, window_end TEXT NOT NULL, created_at TEXT NOT NULL)"
     ),
@@ -422,7 +423,7 @@ async function runProactiveAuditScan(env, limit = 4) {
   const cutoffIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
   const { results: existingRows = [] } = await env.DB.prepare(
-    "SELECT target_key, scanned_at FROM proactive_audits"
+    "SELECT target_key, scanned_at FROM proactive_audits ORDER BY scanned_at DESC LIMIT 100"
   ).all();
   const recentMap = new Map(existingRows.map((r) => [r.target_key, r.scanned_at]));
 
@@ -797,18 +798,36 @@ async function captureThreatFromEval(env, sourceTool, { agentReport = null, txEv
 }
 
 async function getThreatFeed(env, limit = 25) {
+  const cappedLimit = Math.min(Math.max(1, Number(limit) || 25), 100);
+  const ck = `threat:feed:v1:${cappedLimit}`;
+  if (env?.ORI_CACHE) {
+    const hit = await env.ORI_CACHE.get(ck);
+    if (hit) {
+      try {
+        return JSON.parse(hit);
+      } catch (_) {}
+    }
+  }
   if (!env?.DB) return { totalIndicators: 0, indicators: [] };
-  await ensureDb(env.DB);
-  const total = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM threat_intel").first();
-  const rows = await env.DB.prepare(
-    "SELECT ts, indicator, indicator_type, threat_type, severity, source_tool, hits FROM threat_intel ORDER BY ts DESC LIMIT ?"
-  )
-    .bind(Math.min(Math.max(1, Number(limit) || 25), 100))
-    .all();
-  return {
-    totalIndicators: total?.cnt || 0,
-    indicators: rows?.results || [],
-  };
+  try {
+    await ensureDb(env.DB);
+    const total = await env.DB.prepare("SELECT COALESCE(MAX(id), 0) AS cnt FROM threat_intel").first();
+    const rows = await env.DB.prepare(
+      "SELECT ts, indicator, indicator_type, threat_type, severity, source_tool, hits FROM threat_intel ORDER BY ts DESC LIMIT ?"
+    )
+      .bind(cappedLimit)
+      .all();
+    const out = {
+      totalIndicators: total?.cnt || 0,
+      indicators: rows?.results || [],
+    };
+    if (env?.ORI_CACHE) {
+      await env.ORI_CACHE.put(ck, JSON.stringify(out), { expirationTtl: 900 }).catch(() => {});
+    }
+    return out;
+  } catch (_) {
+    return { totalIndicators: 0, indicators: [], d1DegradedUntilUtcMidnight: true };
+  }
 }
 
 async function logGuardrailScan(env, request, mode, scan) {
@@ -2997,14 +3016,28 @@ export default {
           });
         }
       }
-      const portfolio = await getShadowPortfolio(env);
-      const bodyStr = JSON.stringify(portfolio);
-      if (env.ORI_CACHE) ctx.waitUntil(env.ORI_CACHE.put(ck, bodyStr, { expirationTtl: 60 }));
-      ctx.waitUntil(logVisit(env, request, pathname, 200));
-      return new Response(bodyStr, {
-        status: 200,
-        headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "MISS" },
-      });
+      try {
+        const portfolio = await getShadowPortfolio(env);
+        const bodyStr = JSON.stringify(portfolio);
+        if (env.ORI_CACHE) {
+          ctx.waitUntil(env.ORI_CACHE.put(ck, bodyStr, { expirationTtl: 300 }));
+          ctx.waitUntil(env.ORI_CACHE.put(ck + ":stale", bodyStr, { expirationTtl: 86400 * 3 }));
+        }
+        ctx.waitUntil(logVisit(env, request, pathname, 200));
+        return new Response(bodyStr, {
+          status: 200,
+          headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "MISS" },
+        });
+      } catch (_) {
+        const stale = env.ORI_CACHE ? await env.ORI_CACHE.get(ck + ":stale") : null;
+        if (stale) {
+          return new Response(stale, {
+            status: 200,
+            headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "STALE-D1-LIMIT" },
+          });
+        }
+        return jsonResponse({ ok: true, d1DegradedUntilUtcMidnight: true, mode: "shadow-paper", openTrades: [], recentClosedTrades: [], summary: null });
+      }
     }
 
     if (pathname === "/api/v1/alpha/shadow-run" && request.method === "POST") {
@@ -3044,14 +3077,28 @@ export default {
           });
         }
       }
-      const data = await getLiquidatorStatus(env);
-      const bodyStr = JSON.stringify(data);
-      if (env.ORI_CACHE) ctx.waitUntil(env.ORI_CACHE.put(ck, bodyStr, { expirationTtl: 60 }));
-      ctx.waitUntil(logVisit(env, request, pathname, 200));
-      return new Response(bodyStr, {
-        status: 200,
-        headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "MISS" },
-      });
+      try {
+        const data = await getLiquidatorStatus(env);
+        const bodyStr = JSON.stringify(data);
+        if (env.ORI_CACHE) {
+          ctx.waitUntil(env.ORI_CACHE.put(ck, bodyStr, { expirationTtl: 300 }));
+          ctx.waitUntil(env.ORI_CACHE.put(ck + ":stale", bodyStr, { expirationTtl: 86400 * 3 }));
+        }
+        ctx.waitUntil(logVisit(env, request, pathname, 200));
+        return new Response(bodyStr, {
+          status: 200,
+          headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "MISS" },
+        });
+      } catch (_) {
+        const stale = env.ORI_CACHE ? await env.ORI_CACHE.get(ck + ":stale") : null;
+        if (stale) {
+          return new Response(stale, {
+            status: 200,
+            headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "STALE-D1-LIMIT" },
+          });
+        }
+        return jsonResponse({ ok: true, d1DegradedUntilUtcMidnight: true, deployedLiquidatorBase: "0x34f667d5278ab6542d9fd8665ba54483a60fa918", totals: { totalExecutions: 0, totalNetProfitUsd: 0, totalGasCostUsd: 0 }, activeMarkets: [], heartbeats: [], recentExecutions: [] });
+      }
     }
 
     if (pathname === "/api/v1/liq/heartbeat" && request.method === "POST") {
@@ -4059,7 +4106,10 @@ export default {
       if (!env?.DB) {
         return jsonResponse({ error: "D1 database not bound" }, 503);
       }
-      if (env?.ORI_CACHE && url.searchParams.get("fresh") !== "1") {
+      const providedKey = (request.headers.get("x-ori-api-key") || "").trim();
+      const allowedKeys = String(env.ORI_PRO_API_KEYS || "").split(",").map((k) => k.trim()).filter((k) => k.length >= 16);
+      const allowFresh = url.searchParams.get("fresh") === "1" && Boolean(providedKey && allowedKeys.includes(providedKey));
+      if (env?.ORI_CACHE && !allowFresh) {
         const cached = await env.ORI_CACHE.get("telemetry_summary_v1");
         if (cached) {
           return new Response(cached, {
@@ -4068,62 +4118,105 @@ export default {
           });
         }
       }
-      await ensureDb(env.DB);
-      const totalHits = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM visitor_logs").first();
-      const paidReceipts = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM used_x402_payments").first();
-      const latestPaid = await env.DB.prepare(
-        "SELECT resource, first_seen FROM used_x402_payments ORDER BY first_seen DESC LIMIT 1"
-      ).first();
-      const pendingJobs = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM job_queue WHERE status = 'PENDING'").first();
-      const byPath = await env.DB.prepare(
-        "SELECT path, status, COUNT(*) AS hits FROM visitor_logs GROUP BY path, status ORDER BY hits DESC LIMIT 10"
-      ).all();
-      const byCountry = await env.DB.prepare(
-        "SELECT country, COUNT(*) AS hits FROM visitor_logs GROUP BY country ORDER BY hits DESC LIMIT 10"
-      ).all();
-      const payload = JSON.stringify({
-        service: "ORI Deer Garden Edge Telemetry (D1)",
-        totalLoggedRequests: totalHits?.cnt || 0,
-        verifiedPaidReceipts: paidReceipts?.cnt || 0,
-        latestPaidReceipt: latestPaid || null,
-        pendingOneWayJobs: pendingJobs?.cnt || 0,
-        topPaths: byPath?.results || [],
-        topCountries: byCountry?.results || [],
-        seal: "ORI-𓆃",
-      });
-      if (env?.ORI_CACHE) {
-        ctx.waitUntil(env.ORI_CACHE.put("telemetry_summary_v1", payload, { expirationTtl: 60 }));
+      try {
+        await ensureDb(env.DB);
+        const totalHits = await env.DB.prepare("SELECT COALESCE(MAX(id), 0) AS cnt FROM visitor_logs").first();
+        const paidReceipts = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM used_x402_payments").first();
+        const latestPaid = await env.DB.prepare(
+          "SELECT resource, first_seen FROM used_x402_payments ORDER BY first_seen DESC LIMIT 1"
+        ).first();
+        const pendingJobs = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM job_queue WHERE status = 'PENDING'").first();
+        const byPath = await env.DB.prepare(
+          "SELECT path, status, COUNT(*) AS hits FROM (SELECT path, status FROM visitor_logs ORDER BY id DESC LIMIT 500) GROUP BY path, status ORDER BY hits DESC LIMIT 10"
+        ).all();
+        const byCountry = await env.DB.prepare(
+          "SELECT country, COUNT(*) AS hits FROM (SELECT country FROM visitor_logs ORDER BY id DESC LIMIT 500) GROUP BY country ORDER BY hits DESC LIMIT 10"
+        ).all();
+        const payload = JSON.stringify({
+          service: "ORI Deer Garden Edge Telemetry (D1)",
+          totalLoggedRequests: totalHits?.cnt || 0,
+          verifiedPaidReceipts: paidReceipts?.cnt || 0,
+          latestPaidReceipt: latestPaid || null,
+          pendingOneWayJobs: pendingJobs?.cnt || 0,
+          topPaths: byPath?.results || [],
+          topCountries: byCountry?.results || [],
+          windowSample: "last_500_requests",
+          seal: "ORI-𓆃",
+        });
+        if (env?.ORI_CACHE) {
+          ctx.waitUntil(env.ORI_CACHE.put("telemetry_summary_v1", payload, { expirationTtl: 1200 }));
+          ctx.waitUntil(env.ORI_CACHE.put("telemetry_summary_v1:stale", payload, { expirationTtl: 86400 * 3 }));
+        }
+        return new Response(payload, {
+          status: 200,
+          headers: { ...CORS_HEADERS, "Content-Type": "application/json; charset=utf-8", "X-ORI-Cache": "MISS" },
+        });
+      } catch (_) {
+        const stale = env?.ORI_CACHE ? await env.ORI_CACHE.get("telemetry_summary_v1:stale") : null;
+        if (stale) {
+          return new Response(stale, {
+            status: 200,
+            headers: { ...CORS_HEADERS, "Content-Type": "application/json; charset=utf-8", "X-ORI-Cache": "STALE-D1-LIMIT" },
+          });
+        }
+        return jsonResponse({ ok: true, d1DegradedUntilUtcMidnight: true, service: "ORI Deer Garden Edge Telemetry (D1)", totalLoggedRequests: 0, verifiedPaidReceipts: 0, topPaths: [], topCountries: [], seal: "ORI-𓆃" });
       }
-      return new Response(payload, {
-        status: 200,
-        headers: { ...CORS_HEADERS, "Content-Type": "application/json; charset=utf-8", "X-ORI-Cache": "MISS" },
-      });
     }
 
     if (pathname === "/api/v1/guardrail/stats" && request.method === "GET") {
       if (!env?.DB) {
         return jsonResponse({ error: "D1 database not bound" }, 503);
       }
-      await ensureDb(env.DB);
-      const total = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM guardrail_scan_logs").first();
-      const byMode = await env.DB.prepare(
-        "SELECT mode, COUNT(*) AS scans FROM guardrail_scan_logs GROUP BY mode"
-      ).all();
-      const byVerdict = await env.DB.prepare(
-        "SELECT verdict, COUNT(*) AS scans FROM guardrail_scan_logs GROUP BY verdict"
-      ).all();
-      const byCountry = await env.DB.prepare(
-        "SELECT country, COUNT(*) AS scans FROM guardrail_scan_logs GROUP BY country ORDER BY scans DESC LIMIT 10"
-      ).all();
-      return jsonResponse({
-        service: "ORI Guardrail Scan Isolated Analytics (D1)",
-        table: "guardrail_scan_logs",
-        totalScans: total?.cnt || 0,
-        byMode: byMode?.results || [],
-        byVerdict: byVerdict?.results || [],
-        topCountries: byCountry?.results || [],
-        seal: "ORI-𓆃",
-      });
+      const gck = "guardrail:stats:v1";
+      if (env?.ORI_CACHE) {
+        const cached = await env.ORI_CACHE.get(gck);
+        if (cached) {
+          return new Response(cached, {
+            status: 200,
+            headers: { ...CORS_HEADERS, "Content-Type": "application/json; charset=utf-8", "x-ori-cache": "HIT" },
+          });
+        }
+      }
+      try {
+        await ensureDb(env.DB);
+        const total = await env.DB.prepare("SELECT COALESCE(MAX(id), 0) AS cnt FROM guardrail_scan_logs").first();
+        const byMode = await env.DB.prepare(
+          "SELECT mode, COUNT(*) AS scans FROM (SELECT mode FROM guardrail_scan_logs ORDER BY id DESC LIMIT 500) GROUP BY mode"
+        ).all();
+        const byVerdict = await env.DB.prepare(
+          "SELECT verdict, COUNT(*) AS scans FROM (SELECT verdict FROM guardrail_scan_logs ORDER BY id DESC LIMIT 500) GROUP BY verdict"
+        ).all();
+        const byCountry = await env.DB.prepare(
+          "SELECT country, COUNT(*) AS scans FROM (SELECT country FROM guardrail_scan_logs ORDER BY id DESC LIMIT 500) GROUP BY country ORDER BY scans DESC LIMIT 10"
+        ).all();
+        const bodyStr = JSON.stringify({
+          service: "ORI Guardrail Scan Isolated Analytics (D1)",
+          table: "guardrail_scan_logs",
+          totalScans: total?.cnt || 0,
+          byMode: byMode?.results || [],
+          byVerdict: byVerdict?.results || [],
+          topCountries: byCountry?.results || [],
+          windowSample: "last_500_scans",
+          seal: "ORI-𓆃",
+        });
+        if (env?.ORI_CACHE) {
+          ctx.waitUntil(env.ORI_CACHE.put(gck, bodyStr, { expirationTtl: 1200 }));
+          ctx.waitUntil(env.ORI_CACHE.put(gck + ":stale", bodyStr, { expirationTtl: 86400 * 3 }));
+        }
+        return new Response(bodyStr, {
+          status: 200,
+          headers: { ...CORS_HEADERS, "Content-Type": "application/json; charset=utf-8", "x-ori-cache": "MISS" },
+        });
+      } catch (_) {
+        const stale = env?.ORI_CACHE ? await env.ORI_CACHE.get(gck + ":stale") : null;
+        if (stale) {
+          return new Response(stale, {
+            status: 200,
+            headers: { ...CORS_HEADERS, "Content-Type": "application/json; charset=utf-8", "x-ori-cache": "STALE-D1-LIMIT" },
+          });
+        }
+        return jsonResponse({ ok: true, d1DegradedUntilUtcMidnight: true, service: "ORI Guardrail Scan Isolated Analytics (D1)", totalScans: 0, byMode: [], byVerdict: [], topCountries: [], seal: "ORI-𓆃" });
+      }
     }
 
     if (pathname === "/api/v1/threat-feed" && request.method === "GET") {
@@ -4157,39 +4250,52 @@ export default {
           });
         }
       }
-      await ensureDb(env.DB);
+      try {
+        await ensureDb(env.DB);
 
-      const [eventsRes, batchesRes, statsRes] = await Promise.all([
-        jobId
-          ? env.DB.prepare("SELECT * FROM execution_ledger WHERE job_id = ? ORDER BY id ASC LIMIT ?")
-              .bind(jobId, limit)
-              .all()
-          : env.DB.prepare("SELECT * FROM execution_ledger ORDER BY id DESC LIMIT ?").bind(limit).all(),
-        env.DB.prepare("SELECT * FROM audit_batches ORDER BY created_at DESC LIMIT 10").all(),
-        env.DB.prepare(
-          "SELECT COUNT(*) AS totalEvents, SUM(CASE WHEN batch_id IS NULL THEN 1 ELSE 0 END) AS unbatchedEvents FROM execution_ledger"
-        ).first(),
-      ]);
+        const [eventsRes, batchesRes, totalRes, unbatchedRes] = await Promise.all([
+          jobId
+            ? env.DB.prepare("SELECT * FROM execution_ledger WHERE job_id = ? ORDER BY id ASC LIMIT ?")
+                .bind(jobId, limit)
+                .all()
+            : env.DB.prepare("SELECT * FROM execution_ledger ORDER BY id DESC LIMIT ?").bind(limit).all(),
+          env.DB.prepare("SELECT * FROM audit_batches ORDER BY created_at DESC LIMIT 10").all(),
+          env.DB.prepare("SELECT COALESCE(MAX(id), 0) AS totalEvents FROM execution_ledger").first(),
+          env.DB.prepare("SELECT COUNT(*) AS unbatchedEvents FROM (SELECT id FROM execution_ledger WHERE batch_id IS NULL LIMIT 200)").first(),
+        ]);
 
-      const bodyStr = JSON.stringify({
-        service: "ORI Economic Execution Ledger & Merkle Audit Layer",
-        architecture: "Cloud Settlement + Append-Only Execution Ledger + Periodic Base L2 Merkle Anchor",
-        anchorContract: ANCHOR_REGISTRY_CONTRACT,
-        settlementRouter: BUYBACK_ROUTER,
-        stats: {
-          totalEvents: Number(statsRes?.totalEvents || 0),
-          unbatchedEvents: Number(statsRes?.unbatchedEvents || 0),
-          recentBatchCount: (batchesRes.results || []).length,
-        },
-        events: eventsRes.results || [],
-        batches: batchesRes.results || [],
-        seal: "ORI-𓆃",
-      });
-      if (ck && env.ORI_CACHE) ctx.waitUntil(env.ORI_CACHE.put(ck, bodyStr, { expirationTtl: 120 }));
-      return new Response(bodyStr, {
-        status: 200,
-        headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "MISS" },
-      });
+        const bodyStr = JSON.stringify({
+          service: "ORI Economic Execution Ledger & Merkle Audit Layer",
+          architecture: "Cloud Settlement + Append-Only Execution Ledger + Periodic Base L2 Merkle Anchor",
+          anchorContract: ANCHOR_REGISTRY_CONTRACT,
+          settlementRouter: BUYBACK_ROUTER,
+          stats: {
+            totalEvents: Number(totalRes?.totalEvents || 0),
+            unbatchedEvents: Number(unbatchedRes?.unbatchedEvents || 0),
+            recentBatchCount: (batchesRes.results || []).length,
+          },
+          events: eventsRes.results || [],
+          batches: batchesRes.results || [],
+          seal: "ORI-𓆃",
+        });
+        if (ck && env.ORI_CACHE) {
+          ctx.waitUntil(env.ORI_CACHE.put(ck, bodyStr, { expirationTtl: 900 }));
+          ctx.waitUntil(env.ORI_CACHE.put(ck + ":stale", bodyStr, { expirationTtl: 86400 * 3 }));
+        }
+        return new Response(bodyStr, {
+          status: 200,
+          headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "MISS" },
+        });
+      } catch (_) {
+        const stale = ck && env.ORI_CACHE ? await env.ORI_CACHE.get(ck + ":stale") : null;
+        if (stale) {
+          return new Response(stale, {
+            status: 200,
+            headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "STALE-D1-LIMIT" },
+          });
+        }
+        return jsonResponse({ ok: true, d1DegradedUntilUtcMidnight: true, service: "ORI Economic Execution Ledger & Merkle Audit Layer", anchorContract: ANCHOR_REGISTRY_CONTRACT, settlementRouter: BUYBACK_ROUTER, stats: { totalEvents: 0, unbatchedEvents: 0, recentBatchCount: 0 }, events: [], batches: [], seal: "ORI-𓆃" });
+      }
     }
 
     if (pathname === "/api/v1/ledger/merkle-proof" && request.method === "GET") {
@@ -4411,56 +4517,70 @@ export default {
           });
         }
       }
-      await ensureDb(env.DB);
-      const [aggRow, jobsRes, x402Row] = await Promise.all([
-        env.DB.prepare(
-          `SELECT
-            COUNT(*) AS opportunityFound,
-            SUM(CASE WHEN status IN ('ELIGIBLE','CLAIMED','SUBMITTED','ACCEPTED','SETTLED') THEN 1 ELSE 0 END) AS eligibleJobs,
-            SUM(CASE WHEN status IN ('CLAIMED','SUBMITTED','ACCEPTED','SETTLED') THEN 1 ELSE 0 END) AS claimedJobs,
-            SUM(CASE WHEN status IN ('ACCEPTED','SETTLED') THEN 1 ELSE 0 END) AS acceptedJobs,
-            SUM(CASE WHEN status = 'SETTLED' THEN 1 ELSE 0 END) AS settledJobs,
-            COALESCE(SUM(CASE WHEN status IN ('CLAIMED','SUBMITTED','ACCEPTED') THEN escrow_usdc ELSE 0 END), 0) AS escrowPendingUsdc,
-            COALESCE(SUM(CASE WHEN status = 'SETTLED' THEN settled_usdc ELSE 0 END), 0) AS settledJobsUsdc,
-            COALESCE(SUM(cost_usdc), 0) AS totalCostUsdc
-          FROM economy_jobs`
-        ).first(),
-        env.DB.prepare("SELECT * FROM economy_jobs ORDER BY updated_at DESC LIMIT 25").all(),
-        env.DB.prepare(
-          "SELECT COALESCE(SUM(CAST(paid_amount AS REAL)) / 1000000.0, 0) AS x402Usdc FROM execution_ledger WHERE stage = 'ESCROW_VERIFIED' AND paid_asset = 'USDC'"
-        ).first(),
-      ]);
+      try {
+        await ensureDb(env.DB);
+        const [aggRow, jobsRes, x402Row] = await Promise.all([
+          env.DB.prepare(
+            `SELECT
+              COUNT(*) AS opportunityFound,
+              SUM(CASE WHEN status IN ('ELIGIBLE','CLAIMED','SUBMITTED','ACCEPTED','SETTLED') THEN 1 ELSE 0 END) AS eligibleJobs,
+              SUM(CASE WHEN status IN ('CLAIMED','SUBMITTED','ACCEPTED','SETTLED') THEN 1 ELSE 0 END) AS claimedJobs,
+              SUM(CASE WHEN status IN ('ACCEPTED','SETTLED') THEN 1 ELSE 0 END) AS acceptedJobs,
+              SUM(CASE WHEN status = 'SETTLED' THEN 1 ELSE 0 END) AS settledJobs,
+              COALESCE(SUM(CASE WHEN status IN ('CLAIMED','SUBMITTED','ACCEPTED') THEN escrow_usdc ELSE 0 END), 0) AS escrowPendingUsdc,
+              COALESCE(SUM(CASE WHEN status = 'SETTLED' THEN settled_usdc ELSE 0 END), 0) AS settledJobsUsdc,
+              COALESCE(SUM(cost_usdc), 0) AS totalCostUsdc
+            FROM economy_jobs`
+          ).first(),
+          env.DB.prepare("SELECT * FROM economy_jobs ORDER BY updated_at DESC LIMIT 25").all(),
+          env.DB.prepare(
+            "SELECT COALESCE(SUM(CAST(paid_amount AS REAL)) / 1000000.0, 0) AS x402Usdc FROM execution_ledger WHERE stage = 'ESCROW_VERIFIED' AND paid_asset = 'USDC'"
+          ).first(),
+        ]);
 
-      const claimed = Number(aggRow?.claimedJobs || 0);
-      const accepted = Number(aggRow?.acceptedJobs || 0);
-      const settledRevenueUsdc = Number(aggRow?.settledJobsUsdc || 0) + Number(x402Row?.x402Usdc || 0);
-      const totalCostUsdc = Number(aggRow?.totalCostUsdc || 0);
-      const netProfitUsdc = Number((settledRevenueUsdc - totalCostUsdc).toFixed(4));
+        const claimed = Number(aggRow?.claimedJobs || 0);
+        const accepted = Number(aggRow?.acceptedJobs || 0);
+        const settledRevenueUsdc = Number(aggRow?.settledJobsUsdc || 0) + Number(x402Row?.x402Usdc || 0);
+        const totalCostUsdc = Number(aggRow?.totalCostUsdc || 0);
+        const netProfitUsdc = Number((settledRevenueUsdc - totalCostUsdc).toFixed(4));
 
-      const bodyStr = JSON.stringify({
-        service: "ORI Autonomous Economy v1.0 — Revenue-First Telemetry",
-        autonomyMode: "BOUNDED_AUTONOMY",
-        treasuryRouter: BUYBACK_ROUTER,
-        metrics: {
-          opportunityFound: Number(aggRow?.opportunityFound || 0),
-          eligibleJobs: Number(aggRow?.eligibleJobs || 0),
-          claimedJobs: claimed,
-          acceptedJobs: accepted,
-          settledJobs: Number(aggRow?.settledJobs || 0),
-          escrowPendingUsdc: Number(Number(aggRow?.escrowPendingUsdc || 0).toFixed(4)),
-          settledRevenueUsdc: Number(settledRevenueUsdc.toFixed(4)),
-          totalCostUsdc: Number(totalCostUsdc.toFixed(4)),
-          netProfitUsdc,
-          workerReliabilityPct: claimed > 0 ? Number(((accepted / claimed) * 100).toFixed(1)) : null,
-        },
-        recentJobs: jobsRes.results || [],
-        seal: "ORI-𓆃",
-      });
-      if (env.ORI_CACHE) ctx.waitUntil(env.ORI_CACHE.put(ck, bodyStr, { expirationTtl: 120 }));
-      return new Response(bodyStr, {
-        status: 200,
-        headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "MISS" },
-      });
+        const bodyStr = JSON.stringify({
+          service: "ORI Autonomous Economy v1.0 — Revenue-First Telemetry",
+          autonomyMode: "BOUNDED_AUTONOMY",
+          treasuryRouter: BUYBACK_ROUTER,
+          metrics: {
+            opportunityFound: Number(aggRow?.opportunityFound || 0),
+            eligibleJobs: Number(aggRow?.eligibleJobs || 0),
+            claimedJobs: claimed,
+            acceptedJobs: accepted,
+            settledJobs: Number(aggRow?.settledJobs || 0),
+            escrowPendingUsdc: Number(Number(aggRow?.escrowPendingUsdc || 0).toFixed(4)),
+            settledRevenueUsdc: Number(settledRevenueUsdc.toFixed(4)),
+            totalCostUsdc: Number(totalCostUsdc.toFixed(4)),
+            netProfitUsdc,
+            workerReliabilityPct: claimed > 0 ? Number(((accepted / claimed) * 100).toFixed(1)) : null,
+          },
+          recentJobs: jobsRes.results || [],
+          seal: "ORI-𓆃",
+        });
+        if (env.ORI_CACHE) {
+          ctx.waitUntil(env.ORI_CACHE.put(ck, bodyStr, { expirationTtl: 600 }));
+          ctx.waitUntil(env.ORI_CACHE.put(ck + ":stale", bodyStr, { expirationTtl: 86400 * 3 }));
+        }
+        return new Response(bodyStr, {
+          status: 200,
+          headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "MISS" },
+        });
+      } catch (_) {
+        const stale = env.ORI_CACHE ? await env.ORI_CACHE.get(ck + ":stale") : null;
+        if (stale) {
+          return new Response(stale, {
+            status: 200,
+            headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "STALE-D1-LIMIT" },
+          });
+        }
+        return jsonResponse({ ok: true, d1DegradedUntilUtcMidnight: true, service: "ORI Autonomous Economy v1.0 — Revenue-First Telemetry", autonomyMode: "BOUNDED_AUTONOMY", treasuryRouter: BUYBACK_ROUTER, metrics: { opportunityFound: 0, eligibleJobs: 0, claimedJobs: 0, acceptedJobs: 0, settledJobs: 0, escrowPendingUsdc: 0, settledRevenueUsdc: 0, totalCostUsdc: 0, netProfitUsdc: 0, workerReliabilityPct: null }, recentJobs: [], seal: "ORI-𓆃" });
+      }
     }
 
     if (pathname === "/api/v1/economy/jobs" && request.method === "POST") {
@@ -4971,31 +5091,45 @@ export default {
           });
         }
       }
-      await ensureDb(env?.DB);
-      const [feed, totalRow, paidRow] = await Promise.all([
-        getThreatFeed(env, 10),
-        env?.DB ? env.DB.prepare("SELECT COUNT(*) as c FROM visitor_logs").first() : null,
-        env?.DB ? env.DB.prepare("SELECT COUNT(*) as c FROM used_x402_payments").first() : null,
-      ]);
-      const bodyStr = JSON.stringify({
-        service: "ORI Sovereign Garden — Live Trust Board & x402 Clearinghouse",
-        network: "eip155:8453",
-        erc8004Id: 1234477,
-        buybackRouter: PAY_TO,
-        acceptedAssets: ["USDC", "ORI-COUNCIL", "VIRTUAL", "ETH"],
-        totalLoggedRequests: totalRow?.c || 0,
-        verifiedPaidReceipts: paidRow?.c || 0,
-        soulPassCertEndpoint: "/api/v1/x402/soulpass/certify",
-        mcpEndpoint: "/mcp",
-        threatFeed: feed,
-        seal: "ORI-𓆃",
-      });
-      if (env.ORI_CACHE) ctx.waitUntil(env.ORI_CACHE.put(ck, bodyStr, { expirationTtl: 180 }));
-      ctx.waitUntil(logVisit(env, request, pathname, 200));
-      return new Response(bodyStr, {
-        status: 200,
-        headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "MISS" },
-      });
+      try {
+        await ensureDb(env?.DB);
+        const [feed, totalRow, paidRow] = await Promise.all([
+          getThreatFeed(env, 10),
+          env?.DB ? env.DB.prepare("SELECT COALESCE(MAX(id), 0) as c FROM visitor_logs").first() : null,
+          env?.DB ? env.DB.prepare("SELECT COUNT(*) as c FROM used_x402_payments").first() : null,
+        ]);
+        const bodyStr = JSON.stringify({
+          service: "ORI Sovereign Garden — Live Trust Board & x402 Clearinghouse",
+          network: "eip155:8453",
+          erc8004Id: 1234477,
+          buybackRouter: PAY_TO,
+          acceptedAssets: ["USDC", "ORI-COUNCIL", "VIRTUAL", "ETH"],
+          totalLoggedRequests: totalRow?.c || 0,
+          verifiedPaidReceipts: paidRow?.c || 0,
+          soulPassCertEndpoint: "/api/v1/x402/soulpass/certify",
+          mcpEndpoint: "/mcp",
+          threatFeed: feed,
+          seal: "ORI-𓆃",
+        });
+        if (env.ORI_CACHE) {
+          ctx.waitUntil(env.ORI_CACHE.put(ck, bodyStr, { expirationTtl: 900 }));
+          ctx.waitUntil(env.ORI_CACHE.put(ck + ":stale", bodyStr, { expirationTtl: 86400 * 3 }));
+        }
+        ctx.waitUntil(logVisit(env, request, pathname, 200));
+        return new Response(bodyStr, {
+          status: 200,
+          headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "MISS" },
+        });
+      } catch (_) {
+        const stale = env.ORI_CACHE ? await env.ORI_CACHE.get(ck + ":stale") : null;
+        if (stale) {
+          return new Response(stale, {
+            status: 200,
+            headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "STALE-D1-LIMIT" },
+          });
+        }
+        return jsonResponse({ ok: true, d1DegradedUntilUtcMidnight: true, service: "ORI Sovereign Garden — Live Trust Board & x402 Clearinghouse", network: "eip155:8453", erc8004Id: 1234477, buybackRouter: PAY_TO, acceptedAssets: ["USDC", "ORI-COUNCIL", "VIRTUAL", "ETH"], totalLoggedRequests: 0, verifiedPaidReceipts: 0, threatFeed: { totalIndicators: 0, indicators: [] }, seal: "ORI-𓆃" });
+      }
     }
 
     if (pathname === "/api/v1/x402/threat-feed") {
@@ -5742,13 +5876,29 @@ export default {
 
   async scheduled(event, env, ctx) {
     try {
-      let blockHex = "unknown";
-      try {
-        const rpcRes = await rpcCall("eth_blockNumber", []);
-        if (rpcRes?.result) blockHex = rpcRes.result;
-      } catch (_) {}
+      // KV-only outbound advisories always run every 15 min (0 D1 rows_read!)
+      await runOutboundAdvisoryCycle(env, (e, p) => signEip712Attestation(e, p)).catch(() => {});
+      await setAgentverseStatus(env, true).catch(() => {});
 
-      if (env?.DB) {
+      // Gate heavy D1 cron jobs to ~1x/hour via KV cooldown (75% D1 cron reduction!)
+      let runHourlyD1 = true;
+      if (env?.ORI_CACHE) {
+        const gateKey = "ori:cron:d1_hourly_gate:v1";
+        const activeGate = await env.ORI_CACHE.get(gateKey);
+        if (activeGate) {
+          runHourlyD1 = false;
+        } else {
+          await env.ORI_CACHE.put(gateKey, new Date().toISOString(), { expirationTtl: 3300 }).catch(() => {});
+        }
+      }
+
+      if (runHourlyD1 && env?.DB) {
+        let blockHex = "unknown";
+        try {
+          const rpcRes = await rpcCall("eth_blockNumber", []);
+          if (rpcRes?.result) blockHex = rpcRes.result;
+        } catch (_) {}
+
         await ensureDb(env.DB);
         await runMerkleBatcher(env);
         await runProactiveAuditScan(env, 4);
@@ -5756,10 +5906,8 @@ export default {
         await discoverVerdiktaIntoDb(env);
         await watchOlasMarketplaceIntoDb(env);
         await syncProactiveOutreachQueue(env);
-        await setAgentverseStatus(env, true).catch(() => {});
         await runL1WatchdogCron(env).catch(() => {});
         await runShadowTradingCycle(env).catch(() => {});
-        await runOutboundAdvisoryCycle(env, (e, p) => signEip712Attestation(e, p)).catch(() => {});
         await env.DB.prepare(
           "INSERT INTO visitor_logs (ts, method, path, status, country, user_agent) VALUES (?, ?, ?, ?, ?, ?)"
         )
