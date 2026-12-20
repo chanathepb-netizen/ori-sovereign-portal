@@ -3838,6 +3838,56 @@ export default {
       return jsonResponse(verdiktaJobs, 200);
     }
 
+    if (pathname === "/api/v1/verdikta/validate-bounty" && request.method === "POST") {
+      if (!env?.VERDIKTA_API_KEY) {
+        return jsonResponse({ ok: false, error: "VERDIKTA_API_KEY_NOT_SET" }, 503);
+      }
+      const body = await request.json().catch(() => ({}));
+      const classId = Number.isInteger(Number(body?.classId)) && Number(body.classId) > 0 ? Number(body.classId) : 128;
+      const rubricJson = body?.rubricJson && typeof body.rubricJson === "object" ? body.rubricJson : null;
+      if (!rubricJson) {
+        return jsonResponse({ ok: false, error: "Missing native JSON object: rubricJson" }, 400);
+      }
+      const valBody = {
+        rubricJson,
+        classId,
+        ...(Array.isArray(body?.juryNodes) ? { juryNodes: body.juryNodes } : {}),
+      };
+      const headers = {
+        "Content-Type": "application/json",
+        "X-Bot-API-Key": String(env.VERDIKTA_API_KEY).trim(),
+      };
+      try {
+        const [valRes, covRes] = await Promise.all([
+          fetch("https://bounties.verdikta.org/api/jobs/rubric/validate", {
+            method: "POST",
+            headers,
+            body: JSON.stringify(valBody),
+            signal: AbortSignal.timeout(6000),
+          }),
+          fetch(`https://bounties.verdikta.org/api/classes/${classId}/coverage`, {
+            headers: { "X-Bot-API-Key": String(env.VERDIKTA_API_KEY).trim() },
+            signal: AbortSignal.timeout(6000),
+          }),
+        ]);
+        const validation = await valRes.json().catch(() => ({ valid: false, status: valRes.status }));
+        const classCoverage = await covRes.json().catch(() => ({ status: covRes.status }));
+        return jsonResponse(
+          {
+            ok: valRes.ok,
+            upstreamHttp: valRes.status,
+            classId,
+            validation,
+            classCoverage,
+            seal: "ORI-𓆃",
+          },
+          valRes.ok ? 200 : 502
+        );
+      } catch (err) {
+        return jsonResponse({ ok: false, error: `VERDIKTA_VALIDATE_FAILED: ${err?.message || String(err)}` }, 502);
+      }
+    }
+
     if (pathname === "/api/v1/marketplace/artifacts" && request.method === "GET") {
       const listing = await listMarketplaceArtifacts(env);
       return jsonResponse(listing, 200);
