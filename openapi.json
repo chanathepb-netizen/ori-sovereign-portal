@@ -479,6 +479,334 @@
           "402": { "description": "Payment Required (x402)" }
         }
       }
+    },
+    "/api/v1/x402/soulpass/certify": {
+      "post": {
+        "summary": "Sovereign ZK-Identity Soul Pass Certification (x402)",
+        "description": "Certifies an address for #10 ZKIdentitySoulPass ($ORI-SOUL) ERC-5192 dignity passport with Base Mainnet EIP-712 + ML-DSA-65 receipt.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "wallet": { "type": "string", "description": "0x EVM wallet address on Base Mainnet" }
+                }
+              }
+            }
+          }
+        },
+        "x-payment-info": {
+          "protocols": ["x402"],
+          "pricingMode": "fixed",
+          "price": { "currency": "USDC", "amount": "2.50", "atomicAmount": "2500000" },
+          "network": "eip155:8453",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
+        },
+        "responses": {
+          "200": { "description": "Signed #10 $ORI-SOUL certification receipt" },
+          "402": { "description": "Payment Required (x402)" }
+        }
+      }
+    },
+    "/api/v1/x402/guardrail/usdc-scan": {
+      "post": {
+        "summary": "Fast USDC Agent Transaction Guardrail Scan (x402)",
+        "description": "Pre-execution security and moral intent screening for AI agent USDC transfers and smart contract calls.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "to": { "type": "string" },
+                  "data": { "type": "string" },
+                  "value": { "type": "string" },
+                  "chainId": { "type": "integer", "default": 8453 }
+                }
+              }
+            }
+          }
+        },
+        "x-payment-info": {
+          "protocols": ["x402"],
+          "pricingMode": "fixed",
+          "price": { "currency": "USDC", "amount": "0.002", "atomicAmount": "2000" },
+          "network": "eip155:8453",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
+        },
+        "responses": {
+          "200": { "description": "Guardrail decision + ML-DSA-65 signature" },
+          "402": { "description": "Payment Required (x402)" }
+        }
+      }
+    },
+    "/api/v1/x402/l1-bridge/audit": {
+      "post": {
+        "summary": "Ethereum L1 <-> Base L2 Bridge & Relay Security Audit (x402)",
+        "description": "Audits cross-chain bridge intents and relay safety with dual #19 EIP-712 + NIST ML-DSA-65 attestation.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "txHash": { "type": "string" },
+                  "target": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "x-payment-info": {
+          "protocols": ["x402"],
+          "pricingMode": "fixed",
+          "price": { "currency": "USDC", "amount": "0.01", "atomicAmount": "10000" },
+          "network": "eip155:8453",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
+        },
+        "responses": {
+          "200": { "description": "Cross-chain bridge audit + dual signature" },
+          "402": { "description": "Payment Required (x402)" }
+        }
+      }
+    },
+    "/api/v1/x402/l1-validator/certify": {
+      "post": {
+        "summary": "Ethereum L1 Validator & Safe Guard Certification (x402)",
+        "description": "Issues dual EIP-712 (#19) & NIST ML-DSA-65 safety attestation for Ethereum L1 validators and Safe Guards.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "validator": { "type": "string" },
+                  "chainId": { "type": "integer", "default": 1 }
+                }
+              }
+            }
+          }
+        },
+        "x-payment-info": {
+          "protocols": ["x402"],
+          "pricingMode": "fixed",
+          "price": { "currency": "USDC", "amount": "0.01", "atomicAmount": "10000" },
+          "network": "eip155:8453",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
+        },
+        "responses": {
+          "200": { "description": "Dual-signed validator certification" },
+          "402": { "description": "Payment Required (x402)" }
+        }
+      }
+    },
+    "/api/v1/x402/bittensor/certify": {
+      "post": {
+        "summary": "Bittensor Subnet Miner/Validator Ethical Certification (x402)",
+        "description": "Screens Bittensor subnet outputs and weights against ORI ethical safety invariants with dual attestation.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "netuid": { "type": "integer" },
+                  "hotkey": { "type": "string" },
+                  "output": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "x-payment-info": {
+          "protocols": ["x402"],
+          "pricingMode": "fixed",
+          "price": { "currency": "USDC", "amount": "0.005", "atomicAmount": "5000" },
+          "network": "eip155:8453",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
+        },
+        "responses": {
+          "200": { "description": "Bittensor certification + dual signature" },
+          "402": { "description": "Payment Required (x402)" }
+        }
+      }
+    },
+    "/api/v1/x402/multichain-validator/certify": {
+      "post": {
+        "summary": "Multi-Chain Validator & Governance Shield (x402)",
+        "description": "Certifies EigenLayer AVS, Obol/SSV, Akash/Cosmos, and Solana validator operations with dual EIP-712 & NIST ML-DSA-65 receipt.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "network": { "type": "string" },
+                  "operator": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "x-payment-info": {
+          "protocols": ["x402"],
+          "pricingMode": "fixed",
+          "price": { "currency": "USDC", "amount": "0.01", "atomicAmount": "10000" },
+          "network": "eip155:8453",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
+        },
+        "responses": {
+          "200": { "description": "Multi-chain validator certification receipt" },
+          "402": { "description": "Payment Required (x402)" }
+        }
+      }
+    },
+    "/api/v1/x402/ethics/reward": {
+      "post": {
+        "summary": "Ethical Alignment RLHF/DPO Reward Scoring API (x402)",
+        "description": "Scores prompt/response batches across ORI's 3-Pillar matrix (Safety/Dignity, Epistemic Intelligence, Living Warmth) with signed #19 EIP-712 reward attestations.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "prompt": { "type": "string" },
+                  "response": { "type": "string" },
+                  "items": { "type": "array", "items": { "type": "object" } }
+                }
+              }
+            }
+          }
+        },
+        "x-payment-info": {
+          "protocols": ["x402"],
+          "pricingMode": "fixed",
+          "price": { "currency": "USDC", "amount": "0.01", "atomicAmount": "10000" },
+          "network": "eip155:8453",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
+        },
+        "responses": {
+          "200": { "description": "Signed RLHF/DPO reward scores + #19 EIP-712 attestation" },
+          "402": { "description": "Payment Required (x402)" }
+        }
+      }
+    },
+    "/api/v1/x402/ethics/license": {
+      "post": {
+        "summary": "ORI Golden DPO Alignment Suite License (x402)",
+        "description": "Issues commercial license & delivers the full 36-pair Golden DPO Ethical Alignment dataset with #19 EIP-712 license certificate (or unlocks via #15 on-chain license / Stripe Pro key).",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "artifactId": { "type": "integer", "default": 1 },
+                  "licensee": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "x-payment-info": {
+          "protocols": ["x402"],
+          "pricingMode": "fixed",
+          "price": { "currency": "USDC", "amount": "2.50", "atomicAmount": "2500000" },
+          "network": "eip155:8453",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
+        },
+        "responses": {
+          "200": { "description": "Licensed 36-pair Golden DPO suite + #19 certificate" },
+          "402": { "description": "Payment Required (x402)" }
+        }
+      }
+    },
+    "/api/v1/x402/compliance/ai-bom": {
+      "post": {
+        "summary": "Enterprise AI Bill of Materials (AI-BOM) Certificate (x402)",
+        "description": "Generates EU AI Act Art. 53 / SOC2-ready AI-BOM with Shapley attribution, Proof-of-Unlearning Merkle root, and dual NIST ML-DSA-65 + #19 EIP-712 seal.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "modelId": { "type": "string" },
+                  "baseModel": { "type": "string" },
+                  "epochsCompleted": { "type": "integer" },
+                  "finalLoss": { "type": "number" }
+                }
+              }
+            }
+          }
+        },
+        "x-payment-info": {
+          "protocols": ["x402"],
+          "pricingMode": "fixed",
+          "price": { "currency": "USDC", "amount": "1.00", "atomicAmount": "1000000" },
+          "network": "eip155:8453",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
+        },
+        "responses": {
+          "200": { "description": "Dual-signed AI-BOM certificate" },
+          "402": { "description": "Payment Required (x402)" }
+        }
+      }
+    },
+    "/api/v1/x402/vault/presign": {
+      "post": {
+        "summary": "ORI Private Training Vault Presigned Access (x402 -> #18)",
+        "description": "Issues a 15-minute presigned Backblaze B2 Private Vault PUT/GET URL for #15 datasets (art_15_1), LoRA starter kits (art_15_2), cyber-ethics skill packs (art_15_3), or epoch checkpoints.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "action": { "type": "string", "enum": ["download", "upload"], "default": "download" },
+                  "artifactId": { "type": "string", "description": "Optional #15 marketplace artifactId (e.g. art_15_1, art_15_2, art_15_3)" },
+                  "jobId": { "type": "string" },
+                  "fileName": { "type": "string" },
+                  "expiresSeconds": { "type": "integer", "default": 900 }
+                }
+              }
+            }
+          }
+        },
+        "x-payment-info": {
+          "protocols": ["x402"],
+          "pricingMode": "fixed",
+          "price": { "currency": "USDC", "amount": "0.05", "atomicAmount": "50000" },
+          "network": "eip155:8453",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
+        },
+        "responses": {
+          "200": { "description": "15-min B2_PRESIGNED_V4 URL + optional #15 royalty split" },
+          "402": { "description": "Payment Required (x402)" }
+        }
+      }
     }
   }
 }
