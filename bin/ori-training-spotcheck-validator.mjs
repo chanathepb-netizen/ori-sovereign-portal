@@ -128,8 +128,11 @@ async function runLiveDemo() {
   console.log("[2] Workers Joined:", {
     honestTier: joinHonest.json.tzedekTier,
     honestStorageMode: joinHonest.json.storage?.uploadGradient?.mode,
-    honestUploadUrl: joinHonest.json.storage?.uploadGradient?.commitApiUrl,
-    honestDatasetUrl: joinHonest.json.storage?.downloadDataset?.url,
+    honestUploadReady: Boolean(
+      joinHonest.json.storage?.uploadGradient?.url ||
+        joinHonest.json.storage?.uploadGradient?.commitApiUrl
+    ),
+    honestDatasetReady: Boolean(joinHonest.json.storage?.downloadDataset?.url),
     honestFirewallSafe: joinHonest.json.baseEligibility?.firewallSafe,
     poisonTier: joinPoison.json.tzedekTier,
   });
@@ -188,8 +191,10 @@ async function runLiveDemo() {
     if (!c) throw new Error(`ASSERT FAIL: ${m}`);
   };
   assert(
-    ["HF_HUB_CLEARINGHOUSE_LIVE", "R2_PRESIGNED_V4"].includes(joinHonest.json.storage?.uploadGradient?.mode),
-    "Storage upload mode must be HF_HUB_CLEARINGHOUSE_LIVE or R2_PRESIGNED_V4"
+    ["HF_HUB_CLEARINGHOUSE_LIVE", "B2_PRESIGNED_V4", "R2_PRESIGNED_V4"].includes(
+      joinHonest.json.storage?.uploadGradient?.mode
+    ),
+    "Storage upload mode must be HF_HUB_CLEARINGHOUSE_LIVE, B2_PRESIGNED_V4, or R2_PRESIGNED_V4"
   );
   assert(
     String(joinHonest.json.storage?.downloadDataset?.url || "").startsWith("https://"),

@@ -97,17 +97,21 @@ export async function generateS3PresignedUrl({
   mode = "S3_PRESIGNED_V4",
 }) {
   const host = String(endpointHost || "").trim();
+  const cleanRegion = String(region || "auto").trim();
+  const cleanAccessKeyId = String(accessKeyId || "").trim();
+  const cleanSecretAccessKey = String(secretAccessKey || "").trim();
+  const cleanBucket = String(bucket || "").trim();
   const service = "s3";
   const ttl = Math.max(60, Math.min(604800, Number(expiresSeconds) || 900));
   const now = new Date();
   const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
   const dateStamp = amzDate.slice(0, 8);
-  const credentialScope = `${dateStamp}/${region}/${service}/aws4_request`;
-  const canonicalUri = "/" + [bucket, ...String(objectKey || "").split("/").filter(Boolean)].map(encodeRfc3986).join("/");
+  const credentialScope = `${dateStamp}/${cleanRegion}/${service}/aws4_request`;
+  const canonicalUri = "/" + [cleanBucket, ...String(objectKey || "").split("/").filter(Boolean)].map(encodeRfc3986).join("/");
 
   const queryParams = [
     ["X-Amz-Algorithm", "AWS4-HMAC-SHA256"],
-    ["X-Amz-Credential", `${accessKeyId}/${credentialScope}`],
+    ["X-Amz-Credential", `${cleanAccessKeyId}/${credentialScope}`],
     ["X-Amz-Date", amzDate],
     ["X-Amz-Expires", String(ttl)],
     ["X-Amz-SignedHeaders", "host"],
@@ -131,8 +135,8 @@ export async function generateS3PresignedUrl({
     await sha256HexStr(canonicalRequest),
   ].join("\n");
 
-  const kDate = await hmacSha256Raw(`AWS4${secretAccessKey}`, dateStamp);
-  const kRegion = await hmacSha256Raw(kDate, region);
+  const kDate = await hmacSha256Raw(`AWS4${cleanSecretAccessKey}`, dateStamp);
+  const kRegion = await hmacSha256Raw(kDate, cleanRegion);
   const kService = await hmacSha256Raw(kRegion, service);
   const kSigning = await hmacSha256Raw(kService, "aws4_request");
   const signature = toHex(await hmacSha256Raw(kSigning, stringToSign));
@@ -140,8 +144,8 @@ export async function generateS3PresignedUrl({
   return {
     mode,
     method: method.toUpperCase(),
-    bucket,
-    region,
+    bucket: cleanBucket,
+    region: cleanRegion,
     objectKey,
     expiresSeconds: ttl,
     url: `https://${host}${canonicalUri}?${canonicalQuery}&X-Amz-Signature=${signature}`,
