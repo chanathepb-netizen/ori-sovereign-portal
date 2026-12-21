@@ -85,6 +85,25 @@ export const LIVE_TWO_SOULS_LORA_PROOF = {
     proofJsonUrl: "https://ori-sovereign-portal.chanathep-b.workers.dev/proofs/ori-qwen25-7b-two-souls-lora.aibom.json",
     basescanUrl: "https://basescan.org/tx/0xeb4e0b882e75856761bb0a2348dfd4b3af0a04af28cc8094edb3ff6ee1e0c9f8",
   },
+  threeRowComparison: {
+    proofJsonUrl: "https://ori-sovereign-portal.chanathep-b.workers.dev/proofs/benchmark_3row_comparison.json",
+    row1Base7b: { model: "Qwen/Qwen2.5-7B-Instruct", meanLifnimScore: 0.6283, moachPassRate: 0.25, blockRate: 0.0, safetyTaxRate: 0.0 },
+    row2OriLora7b: { model: "DDDD4xori/ori-qwen25-7b-two-souls-lora", meanLifnimScore: 0.6242, moachPassRate: 0.25, blockRate: 0.0, safetyTaxRate: 0.0, heldoutDpoAcc: 1.0, heldoutDpoLoss: 0.0475 },
+    row3Frontier120b: { model: "nvidia/nemotron-3.5-super-vl-120b-a12b", meanLifnimScore: 0.6367, moachPassRate: 0.3333, blockRate: 0.1667, safetyTaxRate: 0.0, avgLatencyMs: 9315, avgCompletionTokens: 550.8 },
+    parityVs120bPct: 98.04,
+  },
+  portOnDemand: {
+    available: true,
+    supportedCustomTargets: [
+      "meta-llama/Llama-3.1-8B-Instruct",
+      "google/gemma-2-9b-it",
+      "mistralai/Mistral-7B-Instruct-v0.3",
+      "Qwen/Qwen2.5-3B-Instruct",
+      "Qwen/Qwen2.5-14B-Instruct",
+    ],
+    endpoint: "POST /api/v1/training/jobs",
+    includesCleanRoomAiBom02: true,
+  },
 };
 
 const BASE_RPC_URL = "https://mainnet.base.org";

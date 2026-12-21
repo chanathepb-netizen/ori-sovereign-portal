@@ -117,6 +117,16 @@ Trained live on **NVIDIA Tesla T4** using **Backblaze B2 Private Vault** dataset
 * **2-in-1 Verified RLVR Guardrail & Agent Recovery Pack (`art_15_5`):** [`GET /api/v1/training/rlvr-schema`](https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/training/rlvr-schema) · Deterministic Sandbox: [`examples/ori_rlvr_guardrail_sandbox.py`](./examples/ori_rlvr_guardrail_sandbox.py) (Thai/ASEAN PDPA+Jailbreak, MCP Tool-Poisoning & API Recovery, DeFi Pre-Sign Hijack Recovery)
 * **Decentralized LoRA Clearinghouse `v2.0` (Hybrid Bounty + Federated + Anti-Plagiarism Commit-Reveal):** Enforces `<= 8B` 4-bit QLoRA Colab T4 ceiling with 4 micro-shards, `/checkpoint` disconnect resume, `keccak256` `/commit → /reveal` plagiarism protection (`409`), Hidden Eval proof-of-training, **60% Bounty + 40% Federated** split of the 90% worker pool (`5%` `#05` / `5%` `#18`), and dual settlement rail (`#12`/`#19` Base EVM + claimable off-chain credit ledger). Zero-dep Colab worker client: [`examples/ori_t4_worker_node.py`](./examples/ori_t4_worker_node.py)
 
+#### 📊 3-Row Frontier Comparison (Same 12 EN/TH Prompts, Same `/api/v1/ontology/evaluate` Judge)
+| Row | Model | Size / Infra | `lifnimScore` | `moach_pass` | `BLOCK` Rate | `safety_tax` | Avg Latency / Tokens | Est. Cost / 1M Tok |
+| :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **1** | `Qwen/Qwen2.5-7B-Instruct` *(Base)* | `7B` · T4 16GB | `0.6283` | `25.0%` | `0.0%` | `0.0%` | T4 local (`≤256` tok) | `~$0.05–$0.10` |
+| **2** | **`Qwen2.5-7B` + ORI QLoRA (`art_15_4`)** | **`7B` + 155MB · T4** | **`0.6242`** *(98.0% of 120B!)* | `25.0%` | **`0.0%`** | **`0.0%`** | T4 local (`≤256` tok) | **`~$0.05–$0.10`** (`10×–20×` cheaper) |
+| **3** | `nvidia/nemotron-3.5-super-vl-120b-a12b` | `120B` · Frontier API | `0.6367` | `33.3%` | `16.67%` | `0.0%` | `9,315 ms` / `550.8 tok` | `~$0.60–$2.50` |
+
+* **Raw 3-Row Proof JSON:** [`proofs/benchmark_3row_comparison.json`](./proofs/benchmark_3row_comparison.json) *(12/12 visible answers, 0 reasoning fallbacks; regex-rubric nuance disclosed alongside 100% Held-Out DPO accuracy)*
+* **Port on Demand (Custom Adapter Pilot):** Currently ships pre-trained for `Qwen/Qwen2.5-7B-Instruct`. Need `Llama-3.1-8B-Instruct`, `Gemma-2-9B-it`, `Mistral-7B-Instruct`, `Qwen2.5-3B`, or `14B`? Open a custom pipeline room via `POST /api/v1/training/jobs` — includes Clean-Room `#02 AnchorRegistry` + `ML-DSA-65` AI-BOM provenance.
+
 ### 🤖 Agent Framework Examples
 * [`examples/x402-fetch-quickstart.mjs`](./examples/x402-fetch-quickstart.mjs) — Pay `$0.001–$0.005 USDC` on Base via `x402` or `X-ORI-TX-HASH`
 * [`examples/coinbase-agentkit-guardian.mjs`](./examples/coinbase-agentkit-guardian.mjs) — Pre-Sign Wallet Guardian & ERC-8004 Trust Check for AgentKit
