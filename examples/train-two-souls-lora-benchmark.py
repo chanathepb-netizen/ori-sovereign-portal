@@ -158,6 +158,8 @@ def main():
     if not dataset_path.exists():
         raise SystemExit(f"Dataset file not found: {dataset_path}")
 
+    import inspect
+    import torch
     from datasets import load_dataset
     from trl import DPOConfig, DPOTrainer
     from unsloth import FastLanguageModel
@@ -192,21 +194,31 @@ def main():
     )
     dataset = load_dataset("json", data_files=str(dataset_path), split="train")
 
-    trainer = DPOTrainer(
-        model=model,
-        ref_model=None,
-        tokenizer=tokenizer,
-        train_dataset=dataset,
-        args=DPOConfig(
-            beta=args.beta,
-            per_device_train_batch_size=2,
-            gradient_accumulation_steps=4,
-            learning_rate=5e-5,
-            num_train_epochs=args.epochs,
-            output_dir=str(out_dir / "checkpoints"),
-            logging_steps=5,
-        ),
+    use_bf16 = bool(torch.cuda.is_available() and torch.cuda.is_bf16_supported())
+    print(f"Precision selected -> bf16={use_bf16}, fp16={not use_bf16}")
+
+    dpo_args = DPOConfig(
+        beta=args.beta,
+        per_device_train_batch_size=2,
+        gradient_accumulation_steps=4,
+        learning_rate=5e-5,
+        num_train_epochs=args.epochs,
+        output_dir=str(out_dir / "checkpoints"),
+        logging_steps=5,
+        bf16=use_bf16,
+        fp16=not use_bf16,
+        report_to="none",
     )
+    trainer_sig = inspect.signature(DPOTrainer.__init__).parameters
+    tok_kwarg = "processing_class" if "processing_class" in trainer_sig else "tokenizer"
+    trainer_kwargs = {
+        "model": model,
+        "ref_model": None,
+        tok_kwarg: tokenizer,
+        "train_dataset": dataset,
+        "args": dpo_args,
+    }
+    trainer = DPOTrainer(**trainer_kwargs)
     trainer.train()
 
     final_adapter = out_dir / "final-adapter"
