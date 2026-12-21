@@ -759,9 +759,12 @@ output_dir: ./ori-ethical-lora-axolotl
     results.push(meta);
   }
 
+  let kvCacheWarning = null;
   if (env?.ORI_CACHE) {
     await env.ORI_CACHE.put(MARKETPLACE_VAULT_INVENTORY_KV_KEY, JSON.stringify(inventoryMap), {
       expirationTtl: 86400 * 90,
+    }).catch(() => {
+      kvCacheWarning = "KV_DAILY_PUT_LIMIT_REACHED";
     });
   }
 
@@ -769,6 +772,7 @@ output_dir: ./ori-ethical-lora-axolotl
     ok: true,
     status: 200,
     syncedCount: results.length,
+    ...(kvCacheWarning ? { kvCacheWarning } : {}),
     inventory: results,
     seal: "ORI-𓆃",
   };

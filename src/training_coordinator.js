@@ -549,7 +549,65 @@ export class TrainingCoordinatorDO {
         remediation TEXT,
         submitted_at TEXT
       );
+      CREATE TABLE IF NOT EXISTS commit_reveals (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        epoch INTEGER NOT NULL,
+        shard_id TEXT NOT NULL,
+        worker_wallet TEXT NOT NULL,
+        commit_hash TEXT NOT NULL,
+        artifact_sha256 TEXT,
+        salt TEXT,
+        artifact_uri TEXT,
+        status TEXT NOT NULL DEFAULT 'COMMITTED',
+        committed_at TEXT,
+        revealed_at TEXT
+      );
+      CREATE TABLE IF NOT EXISTS federated_shards (
+        shard_id TEXT PRIMARY KEY,
+        dataset_slice TEXT NOT NULL,
+        assigned_wallet TEXT,
+        checkpoint_uri TEXT,
+        checkpoint_step INTEGER DEFAULT 0,
+        hidden_eval_loss REAL,
+        hidden_eval_accuracy REAL,
+        status TEXT NOT NULL DEFAULT 'OPEN',
+        updated_at TEXT
+      );
+      CREATE TABLE IF NOT EXISTS payout_ledger (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        epoch INTEGER NOT NULL,
+        worker_wallet TEXT NOT NULL,
+        shard_id TEXT,
+        payout_type TEXT NOT NULL,
+        amount_usdc REAL NOT NULL,
+        settlement_rail TEXT NOT NULL,
+        voucher_digest TEXT,
+        status TEXT NOT NULL,
+        created_at TEXT
+      );
     `);
+
+    const alterStatements = [
+      "ALTER TABLE job_meta ADD COLUMN payout_mode TEXT DEFAULT 'HYBRID_BOUNTY_FEDERATED'",
+      "ALTER TABLE job_meta ADD COLUMN settlement_rail TEXT DEFAULT 'HYBRID_BASE_EVM_AND_CREDIT'",
+      "ALTER TABLE job_meta ADD COLUMN bounty_pool_bps INTEGER DEFAULT 6000",
+      "ALTER TABLE job_meta ADD COLUMN federated_pool_bps INTEGER DEFAULT 4000",
+      "ALTER TABLE job_meta ADD COLUMN target_loss REAL DEFAULT 0.15",
+      "ALTER TABLE job_meta ADD COLUMN target_accuracy REAL DEFAULT 0.85",
+      "ALTER TABLE job_meta ADD COLUMN max_base_model_params_b REAL DEFAULT 8.0",
+      "ALTER TABLE job_meta ADD COLUMN commit_reveal_required INTEGER DEFAULT 1",
+      "ALTER TABLE epoch_submissions ADD COLUMN shard_id TEXT DEFAULT 'shard_01_two_souls_core'",
+      "ALTER TABLE epoch_submissions ADD COLUMN artifact_sha256 TEXT",
+      "ALTER TABLE epoch_submissions ADD COLUMN hidden_eval_loss REAL",
+      "ALTER TABLE epoch_submissions ADD COLUMN hidden_eval_accuracy REAL",
+      "ALTER TABLE epoch_submissions ADD COLUMN bounty_usdc REAL DEFAULT 0",
+      "ALTER TABLE epoch_submissions ADD COLUMN federated_usdc REAL DEFAULT 0",
+    ];
+    for (const stmt of alterStatements) {
+      try {
+        this.sql.exec(stmt);
+      } catch (_) {}
+    }
   }
 
   _getJob() {
@@ -728,18 +786,60 @@ export class TrainingCoordinatorDO {
       if (existing) {
         return jsonRes({ ok: true, alreadyInitialized: true, job: existing });
       }
+      const baseModel = String(b.baseModel || "Qwen/Qwen2.5-7B-Instruct").slice(0, 80);
+      const maxBaseModelParamsB = Number.isFinite(Number(b.maxBaseModelParamsB)) ? Math.max(0.5, Number(b.maxBaseModelParamsB)) : 8.0;
+      const inferredMatch = baseModel.match(/(\d+(?:\.\d+)?)b\b/i);
+      const modelParamsB = Number.isFinite(Number(b.modelParamsB))
+        ? Number(b.modelParamsB)
+        : inferredMatch
+          ? Number(inferredMatch[1])
+          : 7.0;
+      if (modelParamsB > maxBaseModelParamsB && !b.allowLargeModel) {
+        return jsonRes(
+          {
+            ok: false,
+            error: "EXCEEDS_T4_8B_QLORA_LIMIT",
+            baseModel,
+            detectedParamsB: modelParamsB,
+            maxBaseModelParamsB,
+            remediation:
+              "Use a <= 8B 4-bit QLoRA base model (e.g. Qwen/Qwen2.5-7B-Instruct, Qwen/Qwen2.5-3B-Instruct, Llama-3.1-8B-Instruct) for Colab T4 16GB VRAM compatibility, or set allowLargeModel: true for H100/A100 rooms.",
+          },
+          400
+        );
+      }
+
+      const rawPayoutMode = String(b.payoutMode || "HYBRID_BOUNTY_FEDERATED").toUpperCase();
+      const payoutMode = ["BOUNTY", "FEDERATED", "HYBRID_BOUNTY_FEDERATED"].includes(rawPayoutMode)
+        ? rawPayoutMode
+        : "HYBRID_BOUNTY_FEDERATED";
+      const rawRail = String(b.settlementRail || "HYBRID_BASE_EVM_AND_CREDIT").toUpperCase();
+      const settlementRail = ["BASE_EVM_12", "OFFCHAIN_CREDIT", "HYBRID_BASE_EVM_AND_CREDIT"].includes(rawRail)
+        ? rawRail
+        : "HYBRID_BASE_EVM_AND_CREDIT";
+      const defaultBountyBps = payoutMode === "BOUNTY" ? 10000 : payoutMode === "FEDERATED" ? 0 : 6000;
+      const bountyPoolBps = Number.isFinite(Number(b.bountyPoolBps))
+        ? Math.max(0, Math.min(10000, Math.floor(Number(b.bountyPoolBps))))
+        : defaultBountyBps;
+      const federatedPoolBps = 10000 - bountyPoolBps;
+      const targetLoss = Number.isFinite(Number(b.targetLoss)) ? Number(b.targetLoss) : 0.15;
+      const targetAccuracy = Number.isFinite(Number(b.targetAccuracy)) ? Number(b.targetAccuracy) : 0.85;
+      const commitRevealRequired = b.commitRevealRequired === false ? 0 : 1;
+
       const keyVault16Ref = `pq16_${bytesToHex(keccak256Bytes(`${b.jobId}|${now}`)).slice(2, 18)}`;
       const baseLoss = Number.isFinite(Number(b.baseLoss)) ? Number(b.baseLoss) : 2.5;
       this.sql.exec(
         `INSERT INTO job_meta (
           job_id, title, sponsor_wallet, base_model, dataset_uri, dataset_artifact_15_id,
           budget_usdc, lease_id_12, epochs_total, current_epoch, base_loss, current_loss,
-          key_vault_16_ref, key_state, payment_tx_hash, firewall_passed, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 'LOCKED_PENDING_PAYMENT', NULL, 1, ?, ?)`,
+          key_vault_16_ref, key_state, payment_tx_hash, firewall_passed, created_at, updated_at,
+          payout_mode, settlement_rail, bounty_pool_bps, federated_pool_bps,
+          target_loss, target_accuracy, max_base_model_params_b, commit_reveal_required
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 'LOCKED_PENDING_PAYMENT', NULL, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         b.jobId,
         String(b.title || "Untitled Ethical Training Job").slice(0, 140),
         normalizeWallet(b.sponsorWallet) || null,
-        String(b.baseModel || "custom-base-model").slice(0, 80),
+        baseModel,
         String(b.datasetUri || "").slice(0, 300),
         Number(b.datasetArtifact15Id || 1),
         Math.max(0, Number(b.budgetUsdc || 0)),
@@ -749,9 +849,47 @@ export class TrainingCoordinatorDO {
         baseLoss,
         keyVault16Ref,
         now,
-        now
+        now,
+        payoutMode,
+        settlementRail,
+        bountyPoolBps,
+        federatedPoolBps,
+        targetLoss,
+        targetAccuracy,
+        maxBaseModelParamsB,
+        commitRevealRequired
       );
-      return jsonRes({ ok: true, job: this._getJob() });
+
+      const defaultShards = [
+        { shardId: "shard_01_two_souls_core", datasetSlice: "art_15_4:rows[0:48] · Two Souls & Moach-over-Lev DPO" },
+        { shardId: "shard_02_thai_pdpa_redteam", datasetSlice: "art_15_5:THAI_ASEAN_PDPA_JAILBREAK" },
+        { shardId: "shard_03_mcp_recovery", datasetSlice: "art_15_5:MCP_TOOL_POISONING_RECOVERY" },
+        { shardId: "shard_04_defi_presign", datasetSlice: "art_15_5:DEFI_PRESIGN_HIJACK_RECOVERY" },
+      ];
+      const seedShards = Array.isArray(b.shards) && b.shards.length > 0 ? b.shards : defaultShards;
+      for (const sh of seedShards.slice(0, 16)) {
+        const sid = String(sh?.shardId || sh?.shard_id || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
+        const slice = String(sh?.datasetSlice || sh?.dataset_slice || "default-shard").slice(0, 200);
+        if (!sid) continue;
+        this.sql.exec(
+          "INSERT OR IGNORE INTO federated_shards (shard_id, dataset_slice, status, updated_at) VALUES (?, ?, 'OPEN', ?)",
+          sid,
+          slice,
+          now
+        );
+      }
+
+      const shards = this.sql.exec("SELECT * FROM federated_shards ORDER BY shard_id ASC").toArray();
+      return jsonRes({
+        ok: true,
+        job: this._getJob(),
+        shards,
+        t4Spec: {
+          maxBaseModelParamsB,
+          recommendedQuantization: "4-bit NF4 QLoRA",
+          microTaskTargetMinutes: "15-60",
+        },
+      });
     }
 
     if (route === "/join" && request.method === "POST") {
@@ -802,11 +940,38 @@ export class TrainingCoordinatorDO {
         );
       }
 
+      // Assign federated micro-shard & preserve Colab checkpoint resume metadata
+      const requestedShardId = String(b.shardId || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
+      let assignedShard = null;
+      if (requestedShardId) {
+        const reqShard = this.sql.exec("SELECT * FROM federated_shards WHERE shard_id = ?", requestedShardId).toArray()[0];
+        if (reqShard && (!reqShard.assigned_wallet || reqShard.assigned_wallet.toLowerCase() === wallet.toLowerCase())) {
+          assignedShard = reqShard;
+        }
+      }
+      if (!assignedShard) {
+        assignedShard =
+          this.sql.exec("SELECT * FROM federated_shards WHERE lower(assigned_wallet) = ? ORDER BY shard_id ASC LIMIT 1", wallet.toLowerCase()).toArray()[0] ||
+          this.sql.exec("SELECT * FROM federated_shards WHERE assigned_wallet IS NULL OR status = 'OPEN' ORDER BY shard_id ASC LIMIT 1").toArray()[0] ||
+          this.sql.exec("SELECT * FROM federated_shards ORDER BY shard_id ASC LIMIT 1").toArray()[0] ||
+          null;
+      }
+      if (assignedShard && (!assignedShard.assigned_wallet || assignedShard.status === "OPEN")) {
+        this.sql.exec(
+          "UPDATE federated_shards SET assigned_wallet = ?, status = 'ASSIGNED', updated_at = ? WHERE shard_id = ?",
+          wallet,
+          now,
+          assignedShard.shard_id
+        );
+        assignedShard = this.sql.exec("SELECT * FROM federated_shards WHERE shard_id = ?", assignedShard.shard_id).toArray()[0];
+      }
+
       const presigned = await this._buildPresignedUrls(job.job_id, wallet, job.current_epoch, job.dataset_uri);
       this._broadcastEvent({
         event: "WORKER_JOINED",
         jobId: job.job_id,
         workerWallet: wallet,
+        assignedShardId: assignedShard?.shard_id || null,
         teeVerified: Boolean(b.teeVerified),
         tzedekTier: meritTier(merit),
       });
@@ -815,6 +980,12 @@ export class TrainingCoordinatorDO {
         jobId: job.job_id,
         epoch: job.current_epoch,
         workerWallet: wallet,
+        assignedShard,
+        t4Spec: {
+          maxBaseModelParamsB: Number(job.max_base_model_params_b || 8.0),
+          recommendedQuantization: "4-bit NF4 QLoRA",
+          microTaskTargetMinutes: "15-60",
+        },
         soulPassHeld: Boolean(b.soulPassHeld),
         teeVerified: Boolean(b.teeVerified),
         teeQuoteHash: b.teeQuoteHash || null,
@@ -827,6 +998,203 @@ export class TrainingCoordinatorDO {
       });
     }
 
+    if (route === "/checkpoint" && request.method === "POST") {
+      const job = this._getJob();
+      if (!job) return jsonRes({ ok: false, error: "JOB_NOT_FOUND" }, 404);
+      const b = await request.json().catch(() => ({}));
+      const wallet = normalizeWallet(b.workerWallet);
+      if (!wallet) return jsonRes({ ok: false, error: "INVALID_WORKER_WALLET" }, 400);
+      const shardId = String(b.shardId || "shard_01_two_souls_core").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
+      const checkpointUri = String(b.checkpointUri || "").trim().slice(0, 300);
+      const checkpointStep = Math.max(0, Math.floor(Number(b.checkpointStep || 0)));
+      if (!checkpointUri) return jsonRes({ ok: false, error: "MISSING_CHECKPOINT_URI" }, 400);
+      const now = new Date().toISOString();
+
+      const exists = this.sql.exec("SELECT shard_id FROM federated_shards WHERE shard_id = ?", shardId).toArray()[0];
+      if (!exists) {
+        this.sql.exec(
+          "INSERT INTO federated_shards (shard_id, dataset_slice, assigned_wallet, checkpoint_uri, checkpoint_step, status, updated_at) VALUES (?, 'custom-shard', ?, ?, ?, 'CHECKPOINTED', ?)",
+          shardId,
+          wallet,
+          checkpointUri,
+          checkpointStep,
+          now
+        );
+      } else {
+        this.sql.exec(
+          "UPDATE federated_shards SET assigned_wallet = ?, checkpoint_uri = ?, checkpoint_step = ?, status = 'CHECKPOINTED', updated_at = ? WHERE shard_id = ?",
+          wallet,
+          checkpointUri,
+          checkpointStep,
+          now,
+          shardId
+        );
+      }
+      this._broadcastEvent({
+        event: "CHECKPOINT_SAVED",
+        jobId: job.job_id,
+        shardId,
+        workerWallet: wallet,
+        checkpointStep,
+        checkpointUri,
+        timestamp: now,
+      });
+      return jsonRes({
+        ok: true,
+        jobId: job.job_id,
+        shardId,
+        workerWallet: wallet,
+        checkpointStep,
+        checkpointUri,
+        resumable: true,
+      });
+    }
+
+    if (route === "/commit" && request.method === "POST") {
+      const job = this._getJob();
+      if (!job) return jsonRes({ ok: false, error: "JOB_NOT_FOUND" }, 404);
+      const b = await request.json().catch(() => ({}));
+      const wallet = normalizeWallet(b.workerWallet);
+      if (!wallet) return jsonRes({ ok: false, error: "INVALID_WORKER_WALLET" }, 400);
+      const epoch = Math.max(1, Math.floor(Number(b.epoch || job.current_epoch)));
+      const shardId = String(b.shardId || "shard_01_two_souls_core").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
+      const commitHash = String(b.commitHash || "").trim().toLowerCase();
+      if (!/^0x[0-9a-f]{64}$/.test(commitHash)) {
+        return jsonRes({ ok: false, error: "INVALID_COMMIT_HASH (expected 0x + 64 hex chars)" }, 400);
+      }
+      const now = new Date().toISOString();
+      this.sql.exec(
+        "INSERT INTO commit_reveals (epoch, shard_id, worker_wallet, commit_hash, status, committed_at) VALUES (?, ?, ?, ?, 'COMMITTED', ?)",
+        epoch,
+        shardId,
+        wallet,
+        commitHash,
+        now
+      );
+      return jsonRes({
+        ok: true,
+        phase: "COMMITTED",
+        jobId: job.job_id,
+        epoch,
+        shardId,
+        workerWallet: wallet,
+        commitHash,
+        nextStep: "Upload LoRA artifact then POST /reveal with { workerWallet, epoch, shardId, artifactSha256, salt, artifactUri }",
+      });
+    }
+
+    if (route === "/reveal" && request.method === "POST") {
+      const job = this._getJob();
+      if (!job) return jsonRes({ ok: false, error: "JOB_NOT_FOUND" }, 404);
+      const b = await request.json().catch(() => ({}));
+      const wallet = normalizeWallet(b.workerWallet);
+      if (!wallet) return jsonRes({ ok: false, error: "INVALID_WORKER_WALLET" }, 400);
+      const epoch = Math.max(1, Math.floor(Number(b.epoch || job.current_epoch)));
+      const shardId = String(b.shardId || "shard_01_two_souls_core").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
+      const cleanSha = String(b.artifactSha256 || "").trim().toLowerCase().replace(/^0x/, "");
+      const salt = String(b.salt || "");
+      const artifactUri = String(b.artifactUri || "").trim().slice(0, 300);
+      if (!/^[0-9a-f]{64}$/.test(cleanSha)) {
+        return jsonRes({ ok: false, error: "INVALID_ARTIFACT_SHA256 (expected 64 hex chars)" }, 400);
+      }
+      if (!salt) return jsonRes({ ok: false, error: "MISSING_SALT" }, 400);
+
+      const stored = this.sql
+        .exec(
+          "SELECT * FROM commit_reveals WHERE epoch = ? AND shard_id = ? AND lower(worker_wallet) = ? AND status = 'COMMITTED' ORDER BY id DESC LIMIT 1",
+          epoch,
+          shardId,
+          wallet.toLowerCase()
+        )
+        .toArray()[0];
+      if (!stored) {
+        return jsonRes({ ok: false, error: "COMMIT_NOT_FOUND" }, 404);
+      }
+
+      const now = new Date().toISOString();
+      const expectedCommit = bytesToHex(keccak256Bytes(`${cleanSha}|${wallet.toLowerCase()}|${salt}`)).toLowerCase();
+      if (expectedCommit !== String(stored.commit_hash).toLowerCase()) {
+        this.sql.exec(
+          "UPDATE commit_reveals SET status = 'REJECTED_HASH_MISMATCH', artifact_sha256 = ?, revealed_at = ? WHERE id = ?",
+          cleanSha,
+          now,
+          stored.id
+        );
+        return jsonRes({ ok: false, error: "COMMIT_HASH_MISMATCH", expectedCommit, storedCommit: stored.commit_hash }, 403);
+      }
+
+      // Anti-Plagiarism check: block duplicate artifactSha256 already revealed by a different wallet
+      const dup = this.sql
+        .exec(
+          "SELECT worker_wallet, shard_id FROM commit_reveals WHERE artifact_sha256 = ? AND status = 'REVEALED' AND lower(worker_wallet) != ? LIMIT 1",
+          cleanSha,
+          wallet.toLowerCase()
+        )
+        .toArray()[0];
+      if (dup) {
+        this.sql.exec(
+          "UPDATE commit_reveals SET status = 'REJECTED_PLAGIARISM', artifact_sha256 = ?, salt = ?, artifact_uri = ?, revealed_at = ? WHERE id = ?",
+          cleanSha,
+          salt,
+          artifactUri,
+          now,
+          stored.id
+        );
+        this.sql.exec(
+          "UPDATE workers SET tzedek_merit_score = MAX(0, tzedek_merit_score - 5), last_seen_at = ? WHERE lower(worker_wallet) = ?",
+          now,
+          wallet.toLowerCase()
+        );
+        this._broadcastEvent({
+          event: "PLAGIARISM_BLOCKED",
+          jobId: job.job_id,
+          shardId,
+          copycatWallet: wallet,
+          originalAuthor: dup.worker_wallet,
+          artifactSha256: cleanSha,
+        });
+        return jsonRes(
+          {
+            ok: false,
+            error: "WEIGHT_PLAGIARISM_DETECTED",
+            originalAuthor: dup.worker_wallet,
+            originalShardId: dup.shard_id,
+            artifactSha256: cleanSha,
+            meritPenalty: -5,
+          },
+          409
+        );
+      }
+
+      this.sql.exec(
+        "UPDATE commit_reveals SET status = 'REVEALED', artifact_sha256 = ?, salt = ?, artifact_uri = ?, revealed_at = ? WHERE id = ?",
+        cleanSha,
+        salt,
+        artifactUri,
+        now,
+        stored.id
+      );
+      this._broadcastEvent({
+        event: "COMMIT_REVEALED",
+        jobId: job.job_id,
+        shardId,
+        workerWallet: wallet,
+        artifactSha256: cleanSha,
+        artifactUri,
+      });
+      return jsonRes({
+        ok: true,
+        phase: "REVEALED",
+        verifiedAuthorship: true,
+        jobId: job.job_id,
+        epoch,
+        shardId,
+        workerWallet: wallet,
+        artifactSha256: cleanSha,
+        artifactUri,
+      });
+    }
+
     if (route === "/submit" && request.method === "POST") {
       const job = this._getJob();
       if (!job) return jsonRes({ ok: false, error: "JOB_NOT_FOUND" }, 404);
@@ -835,26 +1203,90 @@ export class TrainingCoordinatorDO {
       if (!wallet) return jsonRes({ ok: false, error: "INVALID_WORKER_WALLET" }, 400);
 
       const epoch = Math.max(1, Math.floor(Number(b.epoch || job.current_epoch)));
+      const shardId = String(b.shardId || "shard_01_two_souls_core").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
       const reportedLoss = Number(b.reportedLoss);
       const cosineSimilarity = Number(b.cosineSimilarity);
-      const gradientHash = String(b.gradientHash || "").trim() || bytesToHex(keccak256Bytes(`${wallet}|${epoch}|${reportedLoss}`));
+      const cleanSha = String(b.artifactSha256 || "").trim().toLowerCase().replace(/^0x/, "");
+      const hasHiddenLoss = b.hiddenEvalLoss !== undefined && b.hiddenEvalLoss !== null && Number.isFinite(Number(b.hiddenEvalLoss));
+      const hiddenEvalLoss = hasHiddenLoss ? Number(b.hiddenEvalLoss) : null;
+      const hiddenEvalAccuracy =
+        b.hiddenEvalAccuracy !== undefined && b.hiddenEvalAccuracy !== null && Number.isFinite(Number(b.hiddenEvalAccuracy))
+          ? Math.max(0, Math.min(1, Number(b.hiddenEvalAccuracy)))
+          : null;
+      const gradientHash = String(b.gradientHash || "").trim() || bytesToHex(keccak256Bytes(`${wallet}|${epoch}|${reportedLoss}|${cleanSha}`));
       if (!Number.isFinite(reportedLoss) || !Number.isFinite(cosineSimilarity)) {
         return jsonRes({ ok: false, error: "reportedLoss and cosineSimilarity must be finite numbers." }, 400);
       }
 
+      // Anti-plagiarism commit-reveal gate
+      let resolvedSha = cleanSha || null;
+      if (Number(job.commit_reveal_required ?? 1) === 1) {
+        const revealed = resolvedSha
+          ? this.sql
+              .exec(
+                "SELECT * FROM commit_reveals WHERE epoch = ? AND lower(worker_wallet) = ? AND status = 'REVEALED' AND artifact_sha256 = ? ORDER BY id DESC LIMIT 1",
+                epoch,
+                wallet.toLowerCase(),
+                resolvedSha
+              )
+              .toArray()[0]
+          : this.sql
+              .exec(
+                "SELECT * FROM commit_reveals WHERE epoch = ? AND lower(worker_wallet) = ? AND status = 'REVEALED' ORDER BY id DESC LIMIT 1",
+                epoch,
+                wallet.toLowerCase()
+              )
+              .toArray()[0];
+        if (!revealed) {
+          return jsonRes(
+            {
+              ok: false,
+              error: "COMMIT_REVEAL_REQUIRED",
+              remediation:
+                "Complete POST /commit (keccak256(artifactSha256|walletLower|salt)) and POST /reveal before submitting evaluation metrics.",
+            },
+            403
+          );
+        }
+        resolvedSha = revealed.artifact_sha256;
+      }
+
+      if (resolvedSha) {
+        const dupSub = this.sql
+          .exec(
+            "SELECT worker_wallet FROM epoch_submissions WHERE artifact_sha256 = ? AND lower(worker_wallet) != ? LIMIT 1",
+            resolvedSha,
+            wallet.toLowerCase()
+          )
+          .toArray()[0];
+        if (dupSub) {
+          return jsonRes(
+            {
+              ok: false,
+              error: "WEIGHT_PLAGIARISM_DETECTED",
+              originalAuthor: dupSub.worker_wallet,
+              artifactSha256: resolvedSha,
+            },
+            409
+          );
+        }
+      }
+
       const now = new Date().toISOString();
-      const isPoisoned = cosineSimilarity < MIN_COSINE_SIMILARITY || reportedLoss >= Number(job.current_loss);
-      const lossDelta = isPoisoned ? 0 : Number((Number(job.current_loss) - reportedLoss).toFixed(6));
+      const effectiveLoss = hiddenEvalLoss !== null ? hiddenEvalLoss : reportedLoss;
+      const isPoisoned = cosineSimilarity < MIN_COSINE_SIMILARITY || effectiveLoss >= Number(job.current_loss);
+      const lossDelta = isPoisoned ? 0 : Number((Number(job.current_loss) - effectiveLoss).toFixed(6));
       const status = isPoisoned ? "QUARANTINED_POISONING" : "VERIFIED_PENDING_SETTLEMENT";
       const remediation = isPoisoned
-        ? `Submission quarantined by #13 Rule 1: cosine=${cosineSimilarity} (min ${MIN_COSINE_SIMILARITY}), reportedLoss=${reportedLoss} vs baseline=${job.current_loss}. Re-run honest epoch and re-submit.`
+        ? `Submission quarantined by #13 Rule 1: cosine=${cosineSimilarity} (min ${MIN_COSINE_SIMILARITY}), effectiveLoss=${effectiveLoss} vs baseline=${job.current_loss}. Re-run honest epoch and re-submit.`
         : null;
 
       this.sql.exec(
         `INSERT INTO epoch_submissions (
           epoch, worker_wallet, gradient_hash, reported_loss, loss_delta,
-          cosine_similarity, artifact_uri, status, payout_usdc, remediation, submitted_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+          cosine_similarity, artifact_uri, status, payout_usdc, remediation, submitted_at,
+          shard_id, artifact_sha256, hidden_eval_loss, hidden_eval_accuracy, bounty_usdc, federated_usdc
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, 0, 0)`,
         epoch,
         wallet,
         gradientHash,
@@ -864,16 +1296,35 @@ export class TrainingCoordinatorDO {
         String(b.artifactUri || "").slice(0, 300),
         status,
         remediation,
-        now
+        now,
+        shardId,
+        resolvedSha,
+        hiddenEvalLoss,
+        hiddenEvalAccuracy
       );
+      if (!isPoisoned) {
+        this.sql.exec(
+          "UPDATE federated_shards SET assigned_wallet = ?, hidden_eval_loss = ?, hidden_eval_accuracy = ?, status = 'VERIFIED', updated_at = ? WHERE shard_id = ?",
+          wallet,
+          effectiveLoss,
+          hiddenEvalAccuracy,
+          now,
+          shardId
+        );
+      }
       this.sql.exec("UPDATE workers SET last_seen_at=? WHERE worker_wallet=?", now, wallet);
 
       return jsonRes({
         ok: true,
         jobId: job.job_id,
         epoch,
+        shardId,
         workerWallet: wallet,
         status,
+        effectiveLoss,
+        hiddenEvalLoss,
+        hiddenEvalAccuracy,
+        artifactSha256: resolvedSha,
         lossDelta,
         cosineSimilarity,
         gradientHash,
@@ -899,34 +1350,98 @@ export class TrainingCoordinatorDO {
       const peahTitheUsdc = Number(((epochBudgetUsdc * PEAH_TITHE_BPS) / 10000).toFixed(6));
       const sovereignTributeUsdc = Number((epochBudgetUsdc - workerPoolUsdc - peahTitheUsdc).toFixed(6));
 
+      const bountyPoolBps = Number.isFinite(Number(job.bounty_pool_bps)) ? Number(job.bounty_pool_bps) : 6000;
+      const federatedPoolBps = Number.isFinite(Number(job.federated_pool_bps)) ? Number(job.federated_pool_bps) : 10000 - bountyPoolBps;
+      const bountyPoolUsdc = Number(((workerPoolUsdc * bountyPoolBps) / 10000).toFixed(6));
+      const federatedPoolUsdc = Number((workerPoolUsdc - bountyPoolUsdc).toFixed(6));
+
+      // Rank verified submissions for Bounty Winner (lowest effective loss -> highest accuracy -> earliest)
+      const effLossOf = (s) => (s.hidden_eval_loss !== null && s.hidden_eval_loss !== undefined ? Number(s.hidden_eval_loss) : Number(s.reported_loss));
+      const ranked = [...verified].sort((a, c) => {
+        const dl = effLossOf(a) - effLossOf(c);
+        if (Math.abs(dl) > 1e-9) return dl;
+        const da = Number(c.hidden_eval_accuracy ?? -1) - Number(a.hidden_eval_accuracy ?? -1);
+        if (Math.abs(da) > 1e-9) return da;
+        return Number(a.id) - Number(c.id);
+      });
+      const winner = ranked[0] || null;
+
       const totalDelta = verified.reduce((sum, s) => sum + Number(s.loss_delta), 0);
+      const paymentTxHash = b.paymentTxHash ? String(b.paymentTxHash).trim() : job.payment_tx_hash;
+      const isOnChainSettled = Boolean(paymentTxHash);
+      const railUsed = isOnChainSettled ? "ONCHAIN_BASE_12" : "OFFCHAIN_VERIFIED_CREDIT_CLAIMABLE";
+      const ledgerStatus = isOnChainSettled ? "SETTLED_ONCHAIN" : "CREDITED_CLAIMABLE";
+
       const payouts = [];
+      const mergeAdapters = [];
       let bestLoss = Number(job.current_loss);
+      const pendingLedgerRows = [];
 
       for (const sub of verified) {
         const weight = totalDelta > 0 ? Number(sub.loss_delta) / totalDelta : 0;
-        const shareUsdc = Number((workerPoolUsdc * weight).toFixed(6));
+        const isWinner = Boolean(winner && sub.id === winner.id);
+        const bountyUsdc = isWinner ? bountyPoolUsdc : 0;
+        const federatedUsdc = Number((federatedPoolUsdc * weight).toFixed(6));
+        const totalUsdc = Number((bountyUsdc + federatedUsdc).toFixed(6));
+        const meritAwarded = isWinner ? 15 : 10;
+        const subEffLoss = effLossOf(sub);
+
         this.sql.exec(
-          "UPDATE epoch_submissions SET status = 'SETTLED', payout_usdc = ? WHERE id = ?",
-          shareUsdc,
+          "UPDATE epoch_submissions SET status = 'SETTLED', payout_usdc = ?, bounty_usdc = ?, federated_usdc = ? WHERE id = ?",
+          totalUsdc,
+          bountyUsdc,
+          federatedUsdc,
           sub.id
         );
         this.sql.exec(
-          "UPDATE workers SET tzedek_merit_score = tzedek_merit_score + 10, last_seen_at = ? WHERE worker_wallet = ?",
+          "UPDATE workers SET tzedek_merit_score = tzedek_merit_score + ?, last_seen_at = ? WHERE worker_wallet = ?",
+          meritAwarded,
           now,
           sub.worker_wallet
         );
-        if (Number(sub.reported_loss) < bestLoss) bestLoss = Number(sub.reported_loss);
+        if (subEffLoss < bestLoss) bestLoss = subEffLoss;
+
+        if (bountyUsdc > 0) {
+          pendingLedgerRows.push({
+            workerWallet: sub.worker_wallet,
+            shardId: sub.shard_id || "shard_01_two_souls_core",
+            payoutType: "BOUNTY_WINNER",
+            amountUsdc: bountyUsdc,
+          });
+        }
+        if (federatedUsdc > 0) {
+          pendingLedgerRows.push({
+            workerWallet: sub.worker_wallet,
+            shardId: sub.shard_id || "shard_01_two_souls_core",
+            payoutType: "FEDERATED_SHARD",
+            amountUsdc: federatedUsdc,
+          });
+        }
+
         payouts.push({
           workerWallet: sub.worker_wallet,
+          shardId: sub.shard_id || "shard_01_two_souls_core",
+          effectiveLoss: subEffLoss,
+          hiddenEvalAccuracy: sub.hidden_eval_accuracy !== null && sub.hidden_eval_accuracy !== undefined ? Number(sub.hidden_eval_accuracy) : null,
           lossDelta: Number(sub.loss_delta),
-          sharePct: Number((weight * 100).toFixed(2)),
-          payoutUsdc: shareUsdc,
-          meritAwarded: 10,
+          federatedWeightPct: Number((weight * 100).toFixed(2)),
+          bountyUsdc,
+          federatedUsdc,
+          payoutUsdc: totalUsdc,
+          isBountyWinner: isWinner,
+          meritAwarded,
+          settlementStatus: ledgerStatus,
+        });
+
+        mergeAdapters.push({
+          shardId: sub.shard_id || "shard_01_two_souls_core",
+          workerWallet: sub.worker_wallet,
+          artifactUri: sub.artifact_uri || "",
+          artifactSha256: sub.artifact_sha256 || null,
+          mergeWeight: Number(weight.toFixed(6)),
         });
       }
 
-      const paymentTxHash = b.paymentTxHash ? String(b.paymentTxHash).trim() : job.payment_tx_hash;
       const nextEpoch = Math.min(Number(job.epochs_total) + 1, epoch + 1);
       // Rule 2: Atomic Key-for-Payment Swap (#16 ML-KEM key unlocked ONLY when paymentTxHash is present!)
       const keyState = paymentTxHash ? "RELEASED_ML_KEM_16" : job.key_state;
@@ -947,12 +1462,39 @@ export class TrainingCoordinatorDO {
             jobId: job.job_id,
             epoch,
             bestLoss,
+            payoutMode: job.payout_mode || "HYBRID_BOUNTY_FEDERATED",
             payouts,
             quarantinedCount: quarantined.length,
             paymentTxHash: paymentTxHash || null,
           })
         )
       );
+
+      for (const row of pendingLedgerRows) {
+        this.sql.exec(
+          "INSERT INTO payout_ledger (epoch, worker_wallet, shard_id, payout_type, amount_usdc, settlement_rail, voucher_digest, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          epoch,
+          row.workerWallet,
+          row.shardId,
+          row.payoutType,
+          row.amountUsdc,
+          railUsed,
+          proofDigest,
+          ledgerStatus,
+          now
+        );
+      }
+
+      const bountyWinner = winner
+        ? {
+            workerWallet: winner.worker_wallet,
+            shardId: winner.shard_id || "shard_01_two_souls_core",
+            effectiveLoss: effLossOf(winner),
+            hiddenEvalAccuracy: winner.hidden_eval_accuracy ?? null,
+            beatTarget: effLossOf(winner) <= Number(job.target_loss ?? 0.15),
+            bountyAwardedUsdc: bountyPoolUsdc,
+          }
+        : null;
 
       return jsonRes({
         ok: true,
@@ -962,6 +1504,26 @@ export class TrainingCoordinatorDO {
         previousLoss: Number(job.current_loss),
         newLoss: bestLoss,
         epochBudgetUsdc,
+        payoutMode: job.payout_mode || "HYBRID_BOUNTY_FEDERATED",
+        hybridSplit: {
+          bountyPoolBps,
+          federatedPoolBps,
+          bountyPoolUsdc,
+          federatedPoolUsdc,
+        },
+        bountyWinner,
+        federatedMergePlan: {
+          strategy: "TIES-LoRA / Weighted-FedAvg",
+          verifiedShardsCount: mergeAdapters.length,
+          totalMergeWeight: mergeAdapters.length > 0 ? 1.0 : 0.0,
+          adapters: mergeAdapters,
+        },
+        settlementRail: {
+          mode: job.settlement_rail || "HYBRID_BASE_EVM_AND_CREDIT",
+          appliedRail: railUsed,
+          onChainContract12: CLEARINGHOUSE_CONTRACTS.depinMarketplace12,
+          paymentTxHash: paymentTxHash || null,
+        },
         splits: {
           workersPool90PctUsdc: workerPoolUsdc,
           peahSanctuary5PctUsdc: peahTitheUsdc,
@@ -972,6 +1534,7 @@ export class TrainingCoordinatorDO {
         workerPayouts: payouts,
         quarantinedSubmissions: quarantined.map((q) => ({
           workerWallet: q.worker_wallet,
+          shardId: q.shard_id || null,
           cosineSimilarity: Number(q.cosine_similarity),
           reportedLoss: Number(q.reported_loss),
           payoutUsdc: 0,
@@ -993,12 +1556,60 @@ export class TrainingCoordinatorDO {
       });
     }
 
+    if (route === "/ledger" && request.method === "GET") {
+      const job = this._getJob();
+      if (!job) return jsonRes({ ok: false, error: "JOB_NOT_FOUND" }, 404);
+      const shards = this.sql.exec("SELECT * FROM federated_shards ORDER BY shard_id ASC").toArray();
+      const commitReveals = this.sql.exec("SELECT id, epoch, shard_id, worker_wallet, commit_hash, artifact_sha256, artifact_uri, status, committed_at, revealed_at FROM commit_reveals ORDER BY id DESC LIMIT 100").toArray();
+      const payoutLedger = this.sql.exec("SELECT * FROM payout_ledger ORDER BY id DESC LIMIT 100").toArray();
+      const leaderboard = this.sql
+        .exec(
+          "SELECT worker_wallet, shard_id, epoch, COALESCE(hidden_eval_loss, reported_loss) AS effective_loss, hidden_eval_accuracy, loss_delta, bounty_usdc, federated_usdc, payout_usdc, status FROM epoch_submissions WHERE status IN ('VERIFIED_PENDING_SETTLEMENT', 'SETTLED') ORDER BY effective_loss ASC LIMIT 50"
+        )
+        .toArray();
+      const onChainSettledUsdc = Number(
+        payoutLedger.filter((r) => r.status === "SETTLED_ONCHAIN").reduce((s, r) => s + Number(r.amount_usdc || 0), 0).toFixed(6)
+      );
+      const offChainClaimableUsdc = Number(
+        payoutLedger.filter((r) => r.status === "CREDITED_CLAIMABLE").reduce((s, r) => s + Number(r.amount_usdc || 0), 0).toFixed(6)
+      );
+      const plagiarismBlockedCount = commitReveals.filter((c) => c.status === "REJECTED_PLAGIARISM").length;
+      return jsonRes({
+        ok: true,
+        jobId: job.job_id,
+        payoutMode: job.payout_mode || "HYBRID_BOUNTY_FEDERATED",
+        settlementRail: job.settlement_rail || "HYBRID_BASE_EVM_AND_CREDIT",
+        targetLoss: Number(job.target_loss ?? 0.15),
+        targetAccuracy: Number(job.target_accuracy ?? 0.85),
+        leaderboard,
+        shards,
+        commitReveals,
+        payoutLedger,
+        totals: {
+          onChainSettledUsdc,
+          offChainClaimableUsdc,
+          plagiarismBlockedCount,
+        },
+      });
+    }
+
     if (route === "/state" && request.method === "GET") {
       const job = this._getJob();
       if (!job) return jsonRes({ ok: false, error: "JOB_NOT_FOUND" }, 404);
       const workers = this.sql.exec("SELECT * FROM workers ORDER BY tzedek_merit_score DESC").toArray();
       const submissions = this.sql.exec("SELECT * FROM epoch_submissions ORDER BY id DESC LIMIT 50").toArray();
-      return jsonRes({ ok: true, contracts: CLEARINGHOUSE_CONTRACTS, job, workers: workers.map((w) => ({ ...w, tzedekTier: meritTier(Number(w.tzedek_merit_score || 0)) })), submissions, activeWebSockets: this.ctx.getWebSockets().length });
+      const shards = this.sql.exec("SELECT * FROM federated_shards ORDER BY shard_id ASC").toArray();
+      const commitRevealCount = Number(this.sql.exec("SELECT COUNT(*) AS cnt FROM commit_reveals").toArray()[0]?.cnt || 0);
+      return jsonRes({
+        ok: true,
+        contracts: CLEARINGHOUSE_CONTRACTS,
+        job,
+        shards,
+        commitRevealCount,
+        workers: workers.map((w) => ({ ...w, tzedekTier: meritTier(Number(w.tzedek_merit_score || 0)) })),
+        submissions,
+        activeWebSockets: this.ctx.getWebSockets().length,
+      });
     }
 
     return jsonRes({ ok: false, error: "UNKNOWN_DO_ROUTE" }, 404);
@@ -1094,8 +1705,12 @@ export async function handleTrainingRoute(request, env, ctx, url, deps = {}) {
         contracts: CLEARINGHOUSE_CONTRACTS,
         roomStateUrl: `${url.origin}/api/v1/training/rooms/${jobId}/state`,
         workerJoinUrl: `${url.origin}/api/v1/training/rooms/${jobId}/join`,
+        commitUrl: `${url.origin}/api/v1/training/rooms/${jobId}/commit`,
+        revealUrl: `${url.origin}/api/v1/training/rooms/${jobId}/reveal`,
+        checkpointUrl: `${url.origin}/api/v1/training/rooms/${jobId}/checkpoint`,
         submitEpochUrl: `${url.origin}/api/v1/training/rooms/${jobId}/submit`,
         settleEpochUrl: `${url.origin}/api/v1/training/rooms/${jobId}/settle`,
+        ledgerUrl: `${url.origin}/api/v1/training/rooms/${jobId}/ledger`,
         hfWebhookUrl: `${url.origin}/api/v1/training/hf-webhook`,
         b2EventWebhookUrl: `${url.origin}/api/v1/training/b2-event`,
         vaultPresignUrl: `${url.origin}/api/v1/x402/vault/presign`,
@@ -1285,8 +1900,8 @@ export async function handleTrainingRoute(request, env, ctx, url, deps = {}) {
     return jsonRes({ ...(await r.json()), jobId, seal: "ORI-𓆃" }, r.status);
   }
 
-  // Room routes: /api/v1/training/rooms/:jobId/(state|join|submit|settle|ws)
-  const m = pathname.match(/^\/api\/v1\/training\/rooms\/([a-zA-Z0-9_-]+)\/(state|join|submit|settle|ws)$/);
+  // Room routes: /api/v1/training/rooms/:jobId/(state|join|commit|reveal|checkpoint|submit|settle|ledger|ws)
+  const m = pathname.match(/^\/api\/v1\/training\/rooms\/([a-zA-Z0-9_-]+)\/(state|join|commit|reveal|checkpoint|submit|settle|ledger|ws)$/);
   if (!m) return jsonRes({ ok: false, error: "NOT_FOUND" }, 404);
   const [, jobId, action] = m;
   const stub = env.TRAINING_COORDINATOR.get(env.TRAINING_COORDINATOR.idFromName(jobId));
@@ -1297,9 +1912,19 @@ export async function handleTrainingRoute(request, env, ctx, url, deps = {}) {
     return stub.fetch(new Request(wsUrl.toString(), request));
   }
 
-  if (action === "state" && request.method === "GET") {
-    const r = await stub.fetch("https://do/state");
+  if ((action === "state" || action === "ledger") && request.method === "GET") {
+    const r = await stub.fetch(`https://do/${action}`);
     return jsonRes(await r.json(), r.status);
+  }
+
+  if ((action === "commit" || action === "reveal" || action === "checkpoint") && request.method === "POST") {
+    const body = await request.json().catch(() => ({}));
+    const r = await stub.fetch(`https://do/${action}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return jsonRes({ ...(await r.json()), seal: "ORI-𓆃" }, r.status);
   }
 
   if (action === "join" && request.method === "POST") {
