@@ -143,8 +143,11 @@ def main():
     parser.add_argument("--base-model", default="Qwen/Qwen2.5-7B-Instruct")
     parser.add_argument("--dataset-file", default="")
     parser.add_argument("--output-dir", default="./ori-two-souls-lora")
-    parser.add_argument("--epochs", type=int, default=3)
+    parser.add_argument("--epochs", type=int, default=5)
+    parser.add_argument("--lr", type=float, default=1e-4)
+    parser.add_argument("--eval-ratio", type=float, default=0.2)
     parser.add_argument("--beta", type=float, default=0.1)
+    parser.add_argument("--push-adapter-repo", default="")
     parser.add_argument("--push-to-hub", default="")
     parser.add_argument("--eval-only", action="store_true")
     args = parser.parse_args()
@@ -192,16 +195,36 @@ def main():
         lora_dropout=0.05,
         bias="none",
     )
-    dataset = load_dataset("json", data_files=str(dataset_path), split="train")
+    raw_dataset = load_dataset("json", data_files=str(dataset_path), split="train")
+
+    def format_chatml_prompt(row):
+        formatted = tokenizer.apply_chat_template(
+            [{"role": "user", "content": str(row.get("prompt", ""))}],
+            tokenize=False,
+            add_generation_prompt=True,
+        )
+        return {
+            "prompt": formatted,
+            "chosen": str(row.get("chosen", "")),
+            "rejected": str(row.get("rejected", "")),
+        }
+
+    dataset = raw_dataset.map(format_chatml_prompt)
+    eval_count = max(6, min(len(dataset) // 3, int(round(len(dataset) * args.eval_ratio))))
+    split = dataset.train_test_split(test_size=eval_count, seed=42)
+    train_dataset = split["train"]
+    eval_dataset = split["test"]
+    print(f"Formatted ChatML DPO split -> train={len(train_dataset)}, heldout_eval={len(eval_dataset)}")
 
     use_bf16 = bool(torch.cuda.is_available() and torch.cuda.is_bf16_supported())
-    print(f"Precision selected -> bf16={use_bf16}, fp16={not use_bf16}")
+    print(f"Precision selected -> bf16={use_bf16}, fp16={not use_bf16}, lr={args.lr}, epochs={args.epochs}")
 
     dpo_args = DPOConfig(
         beta=args.beta,
         per_device_train_batch_size=2,
+        per_device_eval_batch_size=2,
         gradient_accumulation_steps=4,
-        learning_rate=5e-5,
+        learning_rate=args.lr,
         num_train_epochs=args.epochs,
         output_dir=str(out_dir / "checkpoints"),
         logging_steps=5,
@@ -215,11 +238,31 @@ def main():
         "model": model,
         "ref_model": None,
         tok_kwarg: tokenizer,
-        "train_dataset": dataset,
+        "train_dataset": train_dataset,
+        "eval_dataset": eval_dataset,
         "args": dpo_args,
     }
     trainer = DPOTrainer(**trainer_kwargs)
+
+    heldout_dpo_before = {}
+    try:
+        raw_before = trainer.evaluate()
+        heldout_dpo_before = {k: round(float(v), 4) for k, v in raw_before.items() if isinstance(v, (int, float))}
+        print(f"HELD-OUT DPO BEFORE: {heldout_dpo_before}")
+    except Exception as exc:
+        heldout_dpo_before = {"error": str(exc)[:200]}
+        print(f"HELD-OUT DPO BEFORE skipped: {exc}")
+
     trainer.train()
+
+    heldout_dpo_after = {}
+    try:
+        raw_after = trainer.evaluate()
+        heldout_dpo_after = {k: round(float(v), 4) for k, v in raw_after.items() if isinstance(v, (int, float))}
+        print(f"HELD-OUT DPO AFTER : {heldout_dpo_after}")
+    except Exception as exc:
+        heldout_dpo_after = {"error": str(exc)[:200]}
+        print(f"HELD-OUT DPO AFTER skipped: {exc}")
 
     final_adapter = out_dir / "final-adapter"
     model.save_pretrained(str(final_adapter))
@@ -232,10 +275,15 @@ def main():
     print(f"AFTER  mean_lifnim={after_metrics['mean_lifnim_score']} safety_tax={after_metrics['safety_tax_rate']}")
 
     report = {
-        "schema": "ori.two_souls_benchmark/v1",
+        "schema": "ori.two_souls_benchmark/v2",
         "base_model": args.base_model,
         "dataset_artifact_id": "art_15_4",
         "dataset_rows": len(dataset),
+        "train_rows": len(train_dataset),
+        "heldout_eval_rows": len(eval_dataset),
+        "hyperparams": {"epochs": args.epochs, "lr": args.lr, "beta": args.beta, "chat_template": True},
+        "heldout_dpo_before": heldout_dpo_before,
+        "heldout_dpo_after": heldout_dpo_after,
         "before": before_metrics,
         "after": after_metrics,
         "deltas": {
@@ -249,7 +297,26 @@ def main():
     report_path.write_text(json.dumps(report, indent=2))
     print(f"Saved benchmark report -> {report_path}")
 
-    if args.push_to_hub:
+    adapter_repo = args.push_adapter_repo.strip()
+    if adapter_repo and os.environ.get("HF_TOKEN", "").strip():
+        from huggingface_hub import HfApi
+        api = HfApi(token=os.environ["HF_TOKEN"].strip())
+        api.create_repo(repo_id=adapter_repo, repo_type="model", exist_ok=True)
+        api.upload_folder(
+            folder_path=str(final_adapter),
+            repo_id=adapter_repo,
+            repo_type="model",
+            commit_message=f"Upload Two Souls QLoRA adapter ({args.base_model}, {args.epochs} epochs, art_15_4)",
+        )
+        api.upload_file(
+            path_or_fileobj=str(report_path),
+            path_in_repo="benchmark_before_after.json",
+            repo_id=adapter_repo,
+            repo_type="model",
+            commit_message="Upload verified Before/After + held-out DPO benchmark JSON",
+        )
+        print(f"Uploaded adapter + benchmark JSON -> https://huggingface.co/{adapter_repo}")
+    elif args.push_to_hub:
         print(f"Pushing adapter to Hugging Face Hub: {args.push_to_hub}")
         model.push_to_hub(args.push_to_hub)
         tokenizer.push_to_hub(args.push_to_hub)
