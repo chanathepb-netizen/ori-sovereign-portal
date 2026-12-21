@@ -113,6 +113,8 @@ Trained live on **NVIDIA Tesla T4** using **Backblaze B2 Private Vault** dataset
 * **Raw Benchmark JSON:** [`benchmark_before_after.json`](https://huggingface.co/DDDD4xori/ori-qwen25-7b-two-souls-lora/raw/main/benchmark_before_after.json)
 * **Reproduce on Free GPU:** [Open 1-Click Colab Notebook (`examples/ori_two_souls_lora_colab.ipynb`)](https://colab.research.google.com/github/chanathepb-netizen/ori-sovereign-portal/blob/main/examples/ori_two_souls_lora_colab.ipynb)
 * **Unlock Full `art_15_4` Corpus (`$0.05` Base USDC x402 → `#18`):** `POST /api/v1/x402/vault/presign` with `{"action":"download","artifactId":"art_15_4"}`
+* **On-Chain Clean-Room AI-BOM Proof (`#02 AnchorRegistry`, Base Mainnet):** [`0xeb4e0b88...0c9f8`](https://basescan.org/tx/0xeb4e0b882e75856761bb0a2348dfd4b3af0a04af28cc8094edb3ff6ee1e0c9f8) (Block `73514716`, `bomId: aibom_c07cdd43914018b7`, dual `#19 EIP-712` + `NIST FIPS 204 ML-DSA-65`) · [Full Proof JSON](./proofs/ori-qwen25-7b-two-souls-lora.aibom.json)
+* **2-in-1 Verified RLVR Guardrail & Agent Recovery Pack (`art_15_5`):** [`GET /api/v1/training/rlvr-schema`](https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/training/rlvr-schema) · Deterministic Sandbox: [`examples/ori_rlvr_guardrail_sandbox.py`](./examples/ori_rlvr_guardrail_sandbox.py) (Thai/ASEAN PDPA+Jailbreak, MCP Tool-Poisoning & API Recovery, DeFi Pre-Sign Hijack Recovery)
 
 ### 🤖 Agent Framework Examples
 * [`examples/x402-fetch-quickstart.mjs`](./examples/x402-fetch-quickstart.mjs) — Pay `$0.001–$0.005 USDC` on Base via `x402` or `X-ORI-TX-HASH`

@@ -71,6 +71,20 @@ export const LIVE_TWO_SOULS_LORA_PROOF = {
   adapterRepoUrl: HF_CLEARINGHOUSE_DEFAULTS.loraAdapterUrl,
   benchmarkJsonUrl: HF_CLEARINGHOUSE_DEFAULTS.benchmarkJsonUrl,
   colabNotebookUrl: HF_CLEARINGHOUSE_DEFAULTS.colabNotebookUrl,
+  onChainAnchor02: {
+    contract: "0x25dEF2F5c57606B95088A93501d1c0cAf27C9fd0",
+    chainId: 8453,
+    txHash: "0xeb4e0b882e75856761bb0a2348dfd4b3af0a04af28cc8094edb3ff6ee1e0c9f8",
+    blockNumber: 73514716,
+    digestHex: "0x86e7804d01da66d0b5277c66c875066179fb481b2fcebff7b6528c204fc5ad8f",
+    bomId: "aibom_c07cdd43914018b7",
+    adapterSha256: "a96bd29fe01e92476418856646dee73476ebf47da994673887b0ee1f390674ea",
+    benchmarkSha256: "fa99c81876cc44b7c4344f834c6c99f127805d1f583fb65ec3a29ab9ba717f7b",
+    cleanRoomAttested: true,
+    dualSignedMlDsa65: true,
+    proofJsonUrl: "https://ori-sovereign-portal.chanathep-b.workers.dev/proofs/ori-qwen25-7b-two-souls-lora.aibom.json",
+    basescanUrl: "https://basescan.org/tx/0xeb4e0b882e75856761bb0a2348dfd4b3af0a04af28cc8094edb3ff6ee1e0c9f8",
+  },
 };
 
 const BASE_RPC_URL = "https://mainnet.base.org";

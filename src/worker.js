@@ -74,6 +74,7 @@ import {
   submitCrossChainIntake,
 } from "./pillar45_pq_crosschain.js";
 import { SOUL_ONTOLOGY_V2 } from "./soul_ontology_v2.js";
+import { ART_15_5_SCHEMA, getArt15_5PublicPreview } from "./rlvr_trajectories_art15_5.js";
 import {
   evaluateSoulArchitecture,
   getTeshuvahStatus,
@@ -1361,7 +1362,7 @@ const MCP_TOOLS = [
       type: "object",
       properties: {
         action: { type: "string", enum: ["download", "upload"], description: "Whether to download datasets/weights or upload epoch gradients." },
-        artifactId: { type: "string", description: "Optional #15 marketplace artifactId (e.g. art_15_1, art_15_2, art_15_3, art_15_4) to resolve canonical B2 Private Vault object key automatically." },
+        artifactId: { type: "string", description: "Optional #15 marketplace artifactId (e.g. art_15_1, art_15_2, art_15_3, art_15_4, art_15_5) to resolve canonical B2 Private Vault object key automatically." },
         jobId: { type: "string", description: "Training job identifier used to scope the object key." },
         fileName: { type: "string", description: "Target filename (sanitized against path traversal)." },
         expiresSeconds: { type: "integer", description: "Presigned URL expiry in seconds (60..3600, default 900)." },
@@ -4072,6 +4073,18 @@ export default {
       return jsonResponse(bounties, 200);
     }
 
+    if (pathname === "/api/v1/training/rlvr-schema" && request.method === "GET") {
+      return jsonResponse(
+        {
+          ok: true,
+          ...getArt15_5PublicPreview(url.origin),
+          seal: "ORI-𓆃",
+        },
+        200,
+        { "Cache-Control": "public, max-age=300", "x-ori-cache": "STATIC-RLVR-SCHEMA-V1" }
+      );
+    }
+
     if (pathname === "/api/v1/verdikta/open-jobs" && request.method === "GET") {
       const forceRefresh = url.searchParams.get("refresh") === "1";
       const verdiktaJobs = await fetchVerdiktaOpenJobsKv(env, forceRefresh);
@@ -4406,7 +4419,7 @@ export default {
           "1. Inspect on-chain IP registry, #15 Vault Marketplace, Open Training Bounties & Functional Soul Ontology v2.0: GET /api/v1/ethics/catalog | GET /api/v1/marketplace/artifacts | GET /api/v1/training/open-bounties | GET /api/v1/ontology/soul-architecture (MCP: ori://training/open-bounties, ori://ontology/soul-architecture)",
           "2. Run free Pe'ah trial (5 checks/IP/day): POST /api/v1/ethics/preview",
           "3. Pay per batch ($0.01 Base USDC x402 v1/v2 -> #18): POST /api/v1/x402/ethics/reward",
-          "4. Access Private Backblaze B2 Vault ($0.05 Base USDC x402 -> #18, 15-min URL for art_15_1 Golden DPO 36 pairs / art_15_2 unsloth+axolotl LoRA Kit / art_15_3 Cyber-Ethics Skill Pack / art_15_4 Two Souls & Tikkun DPO v2.0 48 pairs): POST /api/v1/x402/vault/presign",
+          "4. Access Private Backblaze B2 Vault ($0.05 Base USDC x402 -> #18, 15-min URL for art_15_1 Golden DPO 36 pairs / art_15_2 unsloth+axolotl LoRA Kit / art_15_3 Cyber-Ethics Skill Pack / art_15_4 Two Souls & Tikkun DPO v2.0 48 pairs / art_15_5 Verified RLVR Guardrail & Recovery Trajectories 12 clean-room rollouts): POST /api/v1/x402/vault/presign",
           "5. License full 36-pair Golden DPO Dataset + #19 cert ($2.50 Base USDC x402 -> #18): POST /api/v1/x402/ethics/license",
           "6. Alternative enterprise access: Stripe Pro X-ORI-API-KEY, mTLS, Virtuals ACP offerings (ori_vault_dataset_access / ori_compliance_aibom_cert), or direct Base Mainnet #15 $ORI license (X-ORI-LICENSEE-WALLET)",
         ],
@@ -4432,6 +4445,8 @@ export default {
           machloketDissentLedger: `${url.origin}/api/v1/machloket/dissent-ledger`,
           shmitaStatus: `${url.origin}/api/v1/shmita/status`,
           openTrainingBounties: `${url.origin}/api/v1/training/open-bounties`,
+          rlvrTrajectorySchema: `${url.origin}/api/v1/training/rlvr-schema`,
+          loraAnchor02Proof: `${url.origin}/proofs/ori-qwen25-7b-two-souls-lora.aibom.json`,
           royaltyMarketplace15: `${url.origin}/api/v1/marketplace/artifacts`,
           networkDividendDashboard: `${url.origin}/api/v1/clearinghouse/network-dashboard`,
           complianceAiBom: `${url.origin}/api/v1/x402/compliance/ai-bom`,

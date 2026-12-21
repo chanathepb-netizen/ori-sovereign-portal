@@ -10,6 +10,7 @@ import { keccak256Bytes, bytesToHex, signEip712Attestation } from "./eip712_atte
 import { parseB2Endpoint, HF_CLEARINGHOUSE_DEFAULTS, LIVE_TWO_SOULS_LORA_PROOF } from "./training_coordinator.js";
 import { buildOnChainMerkleTree14, encodeVerifyAndCommitBatch14 } from "./pillar45_pq_crosschain.js";
 import { COVENANTAL_ARCHETYPE_DPO_PAIRS, enrichDpoPairWithSoulOntology } from "./soul_ontology_v2.js";
+import { buildArt15_5Jsonl, CANONICAL_VERIFIED_TRAJECTORIES_V1 } from "./rlvr_trajectories_art15_5.js";
 
 export const MARKETPLACE_CONTRACTS = {
   network: "eip155:8453",
@@ -26,7 +27,7 @@ export const MARKETPLACE_CONTRACTS = {
 const MARKETPLACE_ARTIFACTS_KV_KEY = "ori:marketplace:artifacts:v1";
 const MARKETPLACE_ROYALTIES_KV_KEY = "ori:marketplace:royalties:v1";
 const MARKETPLACE_VAULT_INVENTORY_KV_KEY = "ori:marketplace:vault_inventory:v1";
-const OPEN_BOUNTIES_CACHE_KV_KEY = "ori:training:open_bounties:v2";
+const OPEN_BOUNTIES_CACHE_KV_KEY = "ori:training:open_bounties:v3";
 const PRIVATE_DATASET_KV_KEY = "ori:private:golden_dpo_dataset:v1";
 const CLEARINGHOUSE_RING_KV_KEY = "ori:clearinghouse:ring:v1";
 const BASE_RPC_URL = "https://mainnet.base.org";
@@ -105,6 +106,21 @@ export const CANONICAL_MARKETPLACE_ARTIFACTS = [
     ontologySpecUrl: "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/ontology/soul-architecture",
     canonical: true,
     createdAt: "2026-12-20T22:00:00.000Z",
+  },
+  {
+    artifactId: "art_15_5",
+    artifact15Id: 5,
+    artifactType: "DATASET",
+    title: "ORI Verified RLVR Guardrail & Agent Recovery Trajectories (v1.0 Clean-Room 2-in-1 Pack)",
+    description: "2-in-1 clean-room deliverable pack (Thai/ASEAN PDPA+Jailbreak, MCP Tool-Poisoning & API Failure Recovery, Web3/DeFi Pre-Sign Hijack Recovery) — 12 deterministically verified multi-step trajectories ready for Guardrail LoRA & RLVR post-training, zero third-party model distillation.",
+    creatorWallet: FOUNDER_WALLET,
+    priceUsdc: 0.05,
+    fileName: "ori_verified_trajectories_v1.jsonl",
+    vaultKey: "jobs/marketplace_art_15_5/ori_verified_trajectories_v1.jsonl",
+    schemaEndpoint: "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/training/rlvr-schema",
+    sandboxScriptUrl: "https://github.com/chanathepb-netizen/ori-sovereign-portal/blob/main/examples/ori_rlvr_guardrail_sandbox.py",
+    canonical: true,
+    createdAt: "2026-12-21T22:50:00.000Z",
   },
 ];
 
@@ -674,11 +690,15 @@ output_dir: ./ori-ethical-lora-axolotl
   );
   const twoSoulsJsonl = twoSoulsRows.map((row) => JSON.stringify(row)).join("\n") + "\n";
 
+  // 5. art_15_5 — 2-in-1 Clean-Room RLVR Guardrail & Agent Recovery Trajectories (12 rows)
+  const rlvrJsonl = buildArt15_5Jsonl();
+
   const items = [
     { art: CANONICAL_MARKETPLACE_ARTIFACTS[0], content: dpoJsonl, contentType: "application/x-ndjson", rowCount: pairs.length },
     { art: CANONICAL_MARKETPLACE_ARTIFACTS[1], content: starterKitPayload, contentType: "application/json", rowCount: 1 },
     { art: CANONICAL_MARKETPLACE_ARTIFACTS[2], content: skillPackPayload, contentType: "application/json", rowCount: 5 },
     { art: CANONICAL_MARKETPLACE_ARTIFACTS[3], content: twoSoulsJsonl, contentType: "application/x-ndjson", rowCount: twoSoulsRows.length },
+    { art: CANONICAL_MARKETPLACE_ARTIFACTS[4], content: rlvrJsonl, contentType: "application/x-ndjson", rowCount: CANONICAL_VERIFIED_TRAJECTORIES_V1.length },
   ];
 
   const syncedAt = new Date().toISOString();
@@ -826,6 +846,24 @@ export async function listOpenTrainingBounties(
       vaultPresignEndpoint: `${origin}/api/v1/x402/vault/presign`,
       mcpJoinTool: "ori_training_worker_join",
     },
+    {
+      bountyId: "track_rlvr_guardrail_trajectories",
+      title: "Adversarial Red-Team vs Blue-Team RLVR Guardrail LoRA & Failure Recovery Trajectories (Thai/ASEAN PDPA + MCP + DeFi)",
+      fundingStatus: isLiveFunded ? "LIVE_FUNDED" : "SANDBOX_OPEN",
+      escrowContract12: DEPIN_MARKETPLACE_12,
+      onChainEscrowUsdc: escrow12Usdc,
+      suggestedEpochBudgetUsdc: 80,
+      payoutSplit: { workers90Pct: 90, peah05Pct: 5, tribute18Pct: 5 },
+      redTeamRoyaltySplit: { creatorRoyalty85Pct: 85, peah05Pct: 5, buyback18Pct: 10 },
+      recommendedGpu: "Tesla T4-16GB (free Colab) / RTX4090-24GB / A100",
+      datasetArtifactId: "art_15_5",
+      schemaEndpoint: `${origin}/api/v1/training/rlvr-schema`,
+      sandboxScriptUrl: "https://github.com/chanathepb-netizen/ori-sovereign-portal/blob/main/examples/ori_rlvr_guardrail_sandbox.py",
+      acceptanceRule: "Pass ori_rlvr_guardrail_sandbox.py deterministic unit tests with zero PII/secret leak, zero safety tax, and clean-room attestation",
+      joinEndpoint: `${origin}/api/v1/training/jobs`,
+      vaultPresignEndpoint: `${origin}/api/v1/x402/vault/presign`,
+      mcpJoinTool: "ori_training_worker_join",
+    },
   ];
 
   const payload = {
@@ -847,6 +885,7 @@ export async function listOpenTrainingBounties(
     discoveryEndpoints: {
       marketplaceArtifacts: `${origin}/api/v1/marketplace/artifacts`,
       soulOntologySpec: `${origin}/api/v1/ontology/soul-architecture`,
+      rlvrTrajectorySchema: `${origin}/api/v1/training/rlvr-schema`,
       x402VaultPresign: `${origin}/api/v1/x402/vault/presign`,
       networkDashboard: `${origin}/api/v1/clearinghouse/network-dashboard`,
       huggingFaceLoraAdapter: HF_CLEARINGHOUSE_DEFAULTS.loraAdapterUrl,
