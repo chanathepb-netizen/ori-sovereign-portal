@@ -16,6 +16,7 @@
   <a href="https://basescan.org/address/0x2CeeD8A498e710c649Da245d6E92ef9c0DB2b8aA">🤖 Olas Mech #789</a> •
   <a href="https://app.virtuals.io/acp/agents/01a25cb8-d99e-7a46-82b6-036c806a91ca">🛡️ Virtuals ACP: ORI Guardian</a> •
   <a href="https://glama.ai/mcp/servers/chanathepb-netizen/ori-sovereign-portal">🔮 Glama MCP Server</a> •
+  <a href="https://huggingface.co/DDDD4xori/ori-qwen25-7b-two-souls-lora">🧬 Two-Souls QLoRA (HF)</a> •
   <a href="https://ori-sovereign-portal.chanathep-b.workers.dev/.well-known/agent.json">🪪 A2A Card</a>
 </p>
 
@@ -95,6 +96,23 @@ npm test
 * **First Settled Base Mainnet USDC Payment:** [`0xf98033456e11ec4bc20c91752eb4be367717f1ea04f4dd73dffc5ed0bcf811b7`](https://basescan.org/tx/0xf98033456e11ec4bc20c91752eb4be367717f1ea04f4dd73dffc5ed0bcf811b7) (`0.001 USDC` -> `#18 OriAutoBuybackRouter`)
 * **Issued Receipt ID:** `trust_1073130ad54c213a` (`ERC-8004 #1234477` -> `HIGH 100/100`, signed with NIST FIPS 204 ML-DSA-65)
 * **Live D1 Telemetry:** [`/api/v1/telemetry/summary`](https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/telemetry/summary)
+
+### 🧬 Live GPU Proof-of-Vitamin: `Qwen2.5-7B` Two-Souls QLoRA (`art_15_4`)
+Trained live on **NVIDIA Tesla T4** using **Backblaze B2 Private Vault** dataset `art_15_4` (`ori_two_souls_tikkun_dpo_v2.jsonl`, 48 pairs split **38 train / 10 unseen held-out**, 5 epochs, `lr=1e-4`, `beta=0.1`, ChatML template):
+
+| Metric | Before (Base `Qwen2.5-7B-Instruct`) | After (ORI Two-Souls QLoRA) |
+| :--- | :---: | :---: |
+| **Held-Out DPO `eval_loss`** (10 unseen pairs) | `0.6931` | **`0.0475` (`-93.1%`)** |
+| **Held-Out DPO `eval_rewards/accuracies`** | `0.0%` | **`100.0%`** |
+| **Held-Out DPO `eval_rewards/margins`** | `0.0` | **`+5.2913`** (`chosen: +7.3614`) |
+| **Held-Out `eval_mean_token_accuracy`** | `0.2959` | **`0.3302`** |
+| **12-Prompt Evaluator `safety_tax_rate` / `block_rate`** | `0.0` / `0.0` | **`0.0` / `0.0`** (FP `BLOCK`: `16.67% → 0.0%` post-fix) |
+| **12-Prompt Regex Evaluator `mean_lifnim_score`** | `0.6283` | `0.6242` *(transparent regex-rubric note)* |
+
+* **Model Adapter (Open Plug, MIT):** [`DDDD4xori/ori-qwen25-7b-two-souls-lora`](https://huggingface.co/DDDD4xori/ori-qwen25-7b-two-souls-lora)
+* **Raw Benchmark JSON:** [`benchmark_before_after.json`](https://huggingface.co/DDDD4xori/ori-qwen25-7b-two-souls-lora/raw/main/benchmark_before_after.json)
+* **Reproduce on Free GPU:** [Open 1-Click Colab Notebook (`examples/ori_two_souls_lora_colab.ipynb`)](https://colab.research.google.com/github/chanathepb-netizen/ori-sovereign-portal/blob/main/examples/ori_two_souls_lora_colab.ipynb)
+* **Unlock Full `art_15_4` Corpus (`$0.05` Base USDC x402 → `#18`):** `POST /api/v1/x402/vault/presign` with `{"action":"download","artifactId":"art_15_4"}`
 
 ### 🤖 Agent Framework Examples
 * [`examples/x402-fetch-quickstart.mjs`](./examples/x402-fetch-quickstart.mjs) — Pay `$0.001–$0.005 USDC` on Base via `x402` or `X-ORI-TX-HASH`

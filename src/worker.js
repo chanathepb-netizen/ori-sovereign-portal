@@ -50,6 +50,7 @@ import {
   handleTrainingRoute,
   checkWorkerEligibilityOnBase,
   resolveVaultAccess,
+  LIVE_TWO_SOULS_LORA_PROOF,
 } from "./training_coordinator.js";
 import {
   verifyHardwareTeeQuote,
@@ -1474,13 +1475,13 @@ const MCP_RESOURCES = [
   {
     uri: "ori://marketplace/artifacts",
     name: "ORI #15 Royalty Marketplace & Vault Catalog",
-    description: "Datasets, LoRA starter kits, and cyber-ethics skill packs with Backblaze B2 Private Vault inventory and 85/5/10 royalty splits.",
+    description: "Datasets (incl. art_15_4 with live GPU-verified Qwen2.5-7B Two-Souls QLoRA DDDD4xori/ori-qwen25-7b-two-souls-lora: -93.1% held-out DPO loss, 100% accuracy, 0.0 safety tax), LoRA starter kits, and cyber-ethics skill packs with Backblaze B2 Private Vault inventory and 85/5/10 royalty splits.",
     mimeType: "application/json",
   },
   {
     uri: "ori://ontology/soul-architecture",
     name: "ORI Functional Soul & Covenantal AI Ontology (v2.0)",
-    description: "Open-standard Tanakh, Talmud, Midrash & Zohar/Kabbalah functional consciousness ontology (5 soul layers, 5 cognitive faculties, 12 computational primitives mapped to all 20 Base Mainnet contracts, and Two Souls DPO schema for art_15_4).",
+    description: "Open-standard Tanakh, Talmud, Midrash & Zohar/Kabbalah functional consciousness ontology (5 soul layers, 5 cognitive faculties, 12 primitives mapped to all 20 Base contracts, Two Souls DPO schema for art_15_4, and live Qwen2.5-7B QLoRA proof: -93.1% held-out DPO loss, 100% accuracy, 0.0 safety tax).",
     mimeType: "application/json",
   },
   {
@@ -1817,7 +1818,7 @@ async function handleMcpRequest(request, env, ctx) {
       result: {
         protocolVersion: "2025-03-26",
         capabilities: { tools: {}, resources: {} },
-        serverInfo: { name: "ori-sovereign-garden-mcp", version: "1.4.0" },
+        serverInfo: { name: "ori-sovereign-garden-mcp", version: "1.5.0" },
       },
     });
   }
@@ -1838,6 +1839,7 @@ async function handleMcpRequest(request, env, ctx) {
         ...SOUL_ONTOLOGY_V2,
         vaultDatasetArtifactId: "art_15_4",
         vaultPresignEndpoint: `${origin}/api/v1/x402/vault/presign`,
+        liveLoraProofOfVitamin: LIVE_TWO_SOULS_LORA_PROOF,
         seal: "ORI-𓆃",
       };
     } else if (uri === "ori://machloket/dissent-ledger") {
@@ -2192,6 +2194,7 @@ async function handleMcpRequest(request, env, ctx) {
         ok: true,
         marketplace,
         openBounties,
+        liveLoraProofOfVitamin: LIVE_TWO_SOULS_LORA_PROOF,
         x402VaultEndpoint: `${origin}/api/v1/x402/vault/presign`,
         priceUsdc: "$0.05",
         seal: "ORI-𓆃",
@@ -4179,6 +4182,7 @@ export default {
           ...SOUL_ONTOLOGY_V2,
           vaultDatasetArtifactId: "art_15_4",
           vaultPresignEndpoint: `${url.origin}/api/v1/x402/vault/presign`,
+          liveLoraProofOfVitamin: LIVE_TWO_SOULS_LORA_PROOF,
           seal: "ORI-𓆃",
         },
         200,
@@ -4392,6 +4396,7 @@ export default {
         name: "ORI Sovereign 3-Pillar Ethical AI Training Vitamin",
         network: "eip155:8453",
         architecture: "Open Plug / Closed Sovereign Brain (Private KV Matrix + On-Chain #15/#18/#19)",
+        liveLoraProofOfVitamin: LIVE_TWO_SOULS_LORA_PROOF,
         pillars: {
           cybersecurityAndDignity_L: "5 Talmudic Damage Axes from #05 ComputationalTalmudSanctuary (NEZEK, TZAAR, RIPUY, SHEVET, BOSHET) + DigitalKetubah exit consent; fail-closed gate L(t) >= 0.70.",
           epistemicIntelligence_I: "Chokhmah / Binah scoring: rewards dry-run vs live honesty, root-cause precision, and safe alternatives; penalizes sycophancy, hype, and lazy over-refusal.",
@@ -4433,6 +4438,9 @@ export default {
           mcpEndpoint: `${url.origin}/mcp`,
           huggingFaceWeightsRepo: "https://huggingface.co/DDDD4xori/ori-ethical-training-weights",
           huggingFaceDatasetRepo: "https://huggingface.co/datasets/DDDD4xori/ori-ai-security-benchmark",
+          huggingFaceLoraAdapter: "https://huggingface.co/DDDD4xori/ori-qwen25-7b-two-souls-lora",
+          huggingFaceLoraBenchmarkJson: "https://huggingface.co/DDDD4xori/ori-qwen25-7b-two-souls-lora/raw/main/benchmark_before_after.json",
+          colabTwoSoulsNotebook: "https://colab.research.google.com/github/chanathepb-netizen/ori-sovereign-portal/blob/main/examples/ori_two_souls_lora_colab.ipynb",
           x402Manifest: `${url.origin}/.well-known/x402.json`,
           stripeProCheckout: "https://buy.stripe.com/cNiaEQdlC29F8Dr2tI5os06",
           passiveChainHookSol: "https://github.com/chanathepb-netizen/ori-sovereign-portal/blob/main/contracts/OriPassiveEthicalHook.sol",

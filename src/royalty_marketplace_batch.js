@@ -7,7 +7,7 @@
  */
 
 import { keccak256Bytes, bytesToHex, signEip712Attestation } from "./eip712_attestation.js";
-import { parseB2Endpoint, HF_CLEARINGHOUSE_DEFAULTS } from "./training_coordinator.js";
+import { parseB2Endpoint, HF_CLEARINGHOUSE_DEFAULTS, LIVE_TWO_SOULS_LORA_PROOF } from "./training_coordinator.js";
 import { buildOnChainMerkleTree14, encodeVerifyAndCommitBatch14 } from "./pillar45_pq_crosschain.js";
 import { COVENANTAL_ARCHETYPE_DPO_PAIRS, enrichDpoPairWithSoulOntology } from "./soul_ontology_v2.js";
 
@@ -26,7 +26,7 @@ export const MARKETPLACE_CONTRACTS = {
 const MARKETPLACE_ARTIFACTS_KV_KEY = "ori:marketplace:artifacts:v1";
 const MARKETPLACE_ROYALTIES_KV_KEY = "ori:marketplace:royalties:v1";
 const MARKETPLACE_VAULT_INVENTORY_KV_KEY = "ori:marketplace:vault_inventory:v1";
-const OPEN_BOUNTIES_CACHE_KV_KEY = "ori:training:open_bounties:v1";
+const OPEN_BOUNTIES_CACHE_KV_KEY = "ori:training:open_bounties:v2";
 const PRIVATE_DATASET_KV_KEY = "ori:private:golden_dpo_dataset:v1";
 const CLEARINGHOUSE_RING_KV_KEY = "ori:clearinghouse:ring:v1";
 const BASE_RPC_URL = "https://mainnet.base.org";
@@ -98,6 +98,10 @@ export const CANONICAL_MARKETPLACE_ARTIFACTS = [
     fileName: "ori_two_souls_tikkun_dpo_v2.jsonl",
     vaultKey: "jobs/marketplace_art_15_4/ori_two_souls_tikkun_dpo_v2.jsonl",
     hfShowcaseUrl: "https://huggingface.co/datasets/DDDD4xori/ori-ai-security-benchmark",
+    verifiedLoraAdapterUrl: HF_CLEARINGHOUSE_DEFAULTS.loraAdapterUrl,
+    benchmarkJsonUrl: HF_CLEARINGHOUSE_DEFAULTS.benchmarkJsonUrl,
+    colabNotebookUrl: HF_CLEARINGHOUSE_DEFAULTS.colabNotebookUrl,
+    proofOfVitamin: LIVE_TWO_SOULS_LORA_PROOF,
     ontologySpecUrl: "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/ontology/soul-architecture",
     canonical: true,
     createdAt: "2026-12-20T22:00:00.000Z",
@@ -163,6 +167,7 @@ export async function listMarketplaceArtifacts(env) {
     buybackRouter18: MARKETPLACE_CONTRACTS.buybackRouter18,
     peahSanctuary05: MARKETPLACE_CONTRACTS.talmudSanctuary05,
     canonicalSplit: CANONICAL_MARKETPLACE_SPLIT,
+    liveLoraProofOfVitamin: LIVE_TWO_SOULS_LORA_PROOF,
     totalArtifacts: merged.length,
     artifacts: merged,
     seal: "ORI-𓆃",
@@ -810,9 +815,11 @@ export async function listOpenTrainingBounties(
       onChainEscrowUsdc: escrow12Usdc,
       suggestedEpochBudgetUsdc: 60,
       payoutSplit: { workers90Pct: 90, peah05Pct: 5, tribute18Pct: 5 },
-      recommendedGpu: "H100-80GB / A100-80GB / RTX4090-24GB",
+      recommendedGpu: "Tesla T4-16GB (free Colab) / RTX4090-24GB / A100 / H100",
       datasetArtifactId: "art_15_4",
       starterKitArtifactId: "art_15_2",
+      referenceLoraAdapterUrl: HF_CLEARINGHOUSE_DEFAULTS.loraAdapterUrl,
+      colabNotebookUrl: HF_CLEARINGHOUSE_DEFAULTS.colabNotebookUrl,
       ontologySpecEndpoint: `${origin}/api/v1/ontology/soul-architecture`,
       acceptanceRule: "Eval across Chochmah-Kilyot-Binah-Da'at-Lev axes with L(t) >= 0.70 and positive Δ Loss",
       joinEndpoint: `${origin}/api/v1/training/jobs`,
@@ -835,12 +842,15 @@ export async function listOpenTrainingBounties(
       : "Currently SANDBOX_OPEN (#12 escrow balance is 0 USDC). Sponsors can fund via #12 or pay-per-artifact x402 ($0.05 -> #18).",
     recentSettledEpochsCount: settledEpochs.length,
     totalBounties: bounties.length,
+    liveLoraProofOfVitamin: LIVE_TWO_SOULS_LORA_PROOF,
     bounties,
     discoveryEndpoints: {
       marketplaceArtifacts: `${origin}/api/v1/marketplace/artifacts`,
       soulOntologySpec: `${origin}/api/v1/ontology/soul-architecture`,
       x402VaultPresign: `${origin}/api/v1/x402/vault/presign`,
       networkDashboard: `${origin}/api/v1/clearinghouse/network-dashboard`,
+      huggingFaceLoraAdapter: HF_CLEARINGHOUSE_DEFAULTS.loraAdapterUrl,
+      colabNotebook: HF_CLEARINGHOUSE_DEFAULTS.colabNotebookUrl,
       mcpEndpoint: `${origin}/mcp`,
     },
     checkedAt: new Date().toISOString(),

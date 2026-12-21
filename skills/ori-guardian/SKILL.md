@@ -15,10 +15,10 @@ npx skills add chanathepb-netizen/ori-sovereign-portal
 ```
 
 Or connect directly via **Remote Streamable HTTP MCP (v2.0.0)**:
-- **URL:** `https://ori-sovereign-portal.chanathep-b.workers.dev/mcp` (**18 remote MCP tools + 2 resources**: `ori://training/open-bounties`, `ori://marketplace/artifacts`)
+- **URL:** `https://ori-sovereign-portal.chanathep-b.workers.dev/mcp` (**20 remote MCP tools + 4 resources**: `ori://training/open-bounties`, `ori://marketplace/artifacts`, `ori://ontology/soul-architecture`, `ori://machloket/dissent-ledger`)
 - **Free Discovery Tools (bypasses Pe'ah daily cap):** `ori_list_datasets_and_jobs`, `ori_network_dividends`, `ori_node_passport`
 - **Glama Registry:** https://glama.ai/mcp/servers/chanathepb-netizen/ori-sovereign-portal
-- **x402scan (`24/24` verified endpoints):** https://www.x402scan.com/server/91dee9b5-664f-447c-9ce6-051eea8c9daa
+- **x402scan (`25/25` verified endpoints):** https://www.x402scan.com/server/91dee9b5-664f-447c-9ce6-051eea8c9daa
 
 ---
 
@@ -51,7 +51,8 @@ Before signing any Safe, dWallet, or EOA transaction on Base Mainnet:
 
 ## Ethical LoRA Vault, `#15` Royalty Marketplace & Clearinghouse (v2.0.0)
 
-- **Backblaze B2 Private Vault (`$0.05` Base USDC x402 → `#18`):** Call **`ori_vault_access`** or `POST /api/v1/x402/vault/presign` (or ACP `ori_vault_dataset_access`) to unlock `art_15_1` (Full 36-Pair Golden DPO JSONL, `trl`/`unsloth`/`axolotl` ready), `art_15_2` (Ethical LoRA Starter Kit), or `art_15_3` (5-Axis Cyber-Ethics Skill Pack).
+- **Backblaze B2 Private Vault (`$0.05` Base USDC x402 → `#18`):** Call **`ori_vault_access`** or `POST /api/v1/x402/vault/presign` (or ACP `ori_vault_dataset_access`) to unlock `art_15_1` (Full 36-Pair Golden DPO JSONL, `trl`/`unsloth`/`axolotl` ready), `art_15_2` (Ethical LoRA Starter Kit), `art_15_3` (5-Axis Cyber-Ethics Skill Pack), or `art_15_4` (48-Pair Two Souls & Tikkun DPO v2.0 JSONL).
+- **Live GPU-Verified QLoRA Proof-of-Vitamin (`Qwen2.5-7B-Instruct`, Tesla T4, MIT):** https://huggingface.co/DDDD4xori/ori-qwen25-7b-two-souls-lora — trained on `art_15_4` (38 train / 10 unseen held-out): `eval_loss 0.6931 → 0.0475 (-93.1%)`, `accuracy 100%`, `reward margin +5.2913`, `safety_tax 0.0` (12-prompt regex evaluator mean `0.6283 → 0.6242`, FP `BLOCK` `16.67% → 0.0%`). Raw JSON: https://huggingface.co/DDDD4xori/ori-qwen25-7b-two-souls-lora/raw/main/benchmark_before_after.json · 1-click Colab: https://colab.research.google.com/github/chanathepb-netizen/ori-sovereign-portal/blob/main/examples/ori_two_souls_lora_colab.ipynb
 - **Earn 85% Creator Royalty (`#15 VoluntaryCommonsRoyaltyVault`):** Submit verified safety datasets, LoRAs, or skills via **`ori_marketplace_submit`** (`POST /api/v1/marketplace/artifacts/submit`) — **85%** creator / **5%** Pe'ah commons / **10%** `#18` buyback.
 - **Compliance, Passport & Cross-Chain (`#10` / `#11` / `#16`):**
   - AI-BOM ML-DSA-65 Compliance Certificate (`POST /api/v1/compliance/aibom`, `$1.00` USDC, ACP `ori_compliance_aibom_cert`)

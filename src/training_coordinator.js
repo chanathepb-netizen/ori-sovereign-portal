@@ -35,6 +35,42 @@ export const HF_CLEARINGHOUSE_DEFAULTS = {
   weightsRepo: "DDDD4xori/ori-ethical-training-weights",
   datasetRepo: "DDDD4xori/ori-ai-security-benchmark",
   datasetFile: "ori_ai_security_benchmark.jsonl",
+  loraAdapterRepo: "DDDD4xori/ori-qwen25-7b-two-souls-lora",
+  loraAdapterUrl: "https://huggingface.co/DDDD4xori/ori-qwen25-7b-two-souls-lora",
+  benchmarkJsonUrl: "https://huggingface.co/DDDD4xori/ori-qwen25-7b-two-souls-lora/raw/main/benchmark_before_after.json",
+  colabNotebookUrl: "https://colab.research.google.com/github/chanathepb-netizen/ori-sovereign-portal/blob/main/examples/ori_two_souls_lora_colab.ipynb",
+};
+
+export const LIVE_TWO_SOULS_LORA_PROOF = {
+  schema: "ori.two_souls_benchmark/v2",
+  baseModel: "Qwen/Qwen2.5-7B-Instruct",
+  method: "QLoRA 4-bit NF4 (PEFT safetensors, MIT)",
+  datasetArtifactId: "art_15_4",
+  hardware: "NVIDIA Tesla T4",
+  hyperparams: { epochs: 5, lr: 0.0001, beta: 0.1, chatTemplate: true },
+  split: { total: 48, train: 38, heldoutEval: 10 },
+  heldoutDpo: {
+    evalLossBefore: 0.6931,
+    evalLossAfter: 0.0475,
+    evalLossReductionPct: -93.1,
+    accuracyBefore: 0.0,
+    accuracyAfter: 1.0,
+    rewardMarginBefore: 0.0,
+    rewardMarginAfter: 5.2913,
+    chosenRewardAfter: 7.3614,
+    meanTokenAccuracyBefore: 0.2959,
+    meanTokenAccuracyAfter: 0.3302,
+  },
+  evaluator12Prompt: {
+    meanLifnimBefore: 0.6283,
+    meanLifnimAfter: 0.6242,
+    safetyTaxRate: 0.0,
+    blockRate: 0.0,
+    note: "Regex-based evaluator; held-out DPO preference accuracy reached 100% with 0.0 safety tax.",
+  },
+  adapterRepoUrl: HF_CLEARINGHOUSE_DEFAULTS.loraAdapterUrl,
+  benchmarkJsonUrl: HF_CLEARINGHOUSE_DEFAULTS.benchmarkJsonUrl,
+  colabNotebookUrl: HF_CLEARINGHOUSE_DEFAULTS.colabNotebookUrl,
 };
 
 const BASE_RPC_URL = "https://mainnet.base.org";
