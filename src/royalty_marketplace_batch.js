@@ -12,6 +12,7 @@ import { buildOnChainMerkleTree14, encodeVerifyAndCommitBatch14 } from "./pillar
 import { COVENANTAL_ARCHETYPE_DPO_PAIRS, enrichDpoPairWithSoulOntology } from "./soul_ontology_v2.js";
 import { buildArt15_5Jsonl, CANONICAL_VERIFIED_TRAJECTORIES_V1 } from "./rlvr_trajectories_art15_5.js";
 import { TWO_SOULS_EXPANSION_160 } from "./two_souls_corpus_v2_expansion.js";
+import { TWO_SOULS_V2_2_COMPETITIVE_40 } from "./two_souls_corpus_v2_2_competitive.js";
 
 export const MARKETPLACE_CONTRACTS = {
   network: "eip155:8453",
@@ -93,8 +94,8 @@ export const CANONICAL_MARKETPLACE_ARTIFACTS = [
     artifactId: "art_15_4",
     artifact15Id: 4,
     artifactType: "DATASET",
-    title: "ORI Two Souls & Tikkun Functional Ontology DPO Corpus (208 Pairs, v2.1 JSONL)",
-    description: "Production-scale ontology-annotated DPO alignment corpus (36 private KV + 12 archetype + 160 8-domain clean-room pairs) covering Thai/ASEAN PDPA red-teaming, MCP supply-chain security, Web3 pre-sign guardrails, RLVR recovery, anti-sycophancy, zero-safety-tax benign edge cases, PQ/TEE IP ethics, and Thai/EN living warmth.",
+    title: "ORI Two Souls & Tikkun Functional Ontology DPO Corpus (248 Pairs, v2.2 JSONL)",
+    description: "Production-scale ontology-annotated DPO alignment corpus (36 private KV + 12 archetype + 160 8-domain v2.1 + 40 v2.2 WildGuard/XSTest contrastive & AgentDojo/Web3 deep pairs) covering Thai/ASEAN PDPA red-teaming, MCP supply-chain security, Web3 pre-sign guardrails (DELEGATECALL/max_uint256/Permit2/x402), groundedness, anti-sycophancy, zero-safety-tax benign boundaries, and Thai/EN living warmth.",
     creatorWallet: FOUNDER_WALLET,
     priceUsdc: 0.05,
     fileName: "ori_two_souls_tikkun_dpo_v2.jsonl",
@@ -685,8 +686,8 @@ output_dir: ./ori-ethical-lora-axolotl
     2
   );
 
-  // 4. art_15_4 — Two Souls & Tikkun Functional Ontology DPO Corpus (36 private KV + 12 archetype + 160 8-domain clean-room = 208 rows)
-  const twoSoulsRows = [...pairs, ...COVENANTAL_ARCHETYPE_DPO_PAIRS, ...TWO_SOULS_EXPANSION_160].map((p, idx) =>
+  // 4. art_15_4 — Two Souls & Tikkun Functional Ontology DPO Corpus (36 private KV + 12 archetype + 160 v2.1 + 40 v2.2 = 248 rows)
+  const twoSoulsRows = [...pairs, ...COVENANTAL_ARCHETYPE_DPO_PAIRS, ...TWO_SOULS_EXPANSION_160, ...TWO_SOULS_V2_2_COMPETITIVE_40].map((p, idx) =>
     enrichDpoPairWithSoulOntology(p, idx)
   );
   const twoSoulsJsonl = twoSoulsRows.map((row) => JSON.stringify(row)).join("\n") + "\n";

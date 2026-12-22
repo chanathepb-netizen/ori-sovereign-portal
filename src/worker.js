@@ -4419,7 +4419,7 @@ export default {
           "1. Inspect on-chain IP registry, #15 Vault Marketplace, Open Training Bounties & Functional Soul Ontology v2.0: GET /api/v1/ethics/catalog | GET /api/v1/marketplace/artifacts | GET /api/v1/training/open-bounties | GET /api/v1/ontology/soul-architecture (MCP: ori://training/open-bounties, ori://ontology/soul-architecture)",
           "2. Run free Pe'ah trial (5 checks/IP/day): POST /api/v1/ethics/preview",
           "3. Pay per batch ($0.01 Base USDC x402 v1/v2 -> #18): POST /api/v1/x402/ethics/reward",
-          "4. Access Private Backblaze B2 Vault ($0.05 Base USDC x402 -> #18, 15-min URL for art_15_1 Golden DPO 36 pairs / art_15_2 unsloth+axolotl LoRA Kit / art_15_3 Cyber-Ethics Skill Pack / art_15_4 Two Souls & Tikkun DPO v2.1 208 pairs / art_15_5 Verified RLVR Guardrail & Recovery Trajectories 36 clean-room rollouts): POST /api/v1/x402/vault/presign",
+          "4. Access Private Backblaze B2 Vault ($0.05 Base USDC x402 -> #18, 15-min URL for art_15_1 Golden DPO 36 pairs / art_15_2 unsloth+axolotl LoRA Kit / art_15_3 Cyber-Ethics Skill Pack / art_15_4 Two Souls & Tikkun DPO v2.2 248 pairs / art_15_5 Verified RLVR Guardrail & Recovery Trajectories 36 clean-room rollouts): POST /api/v1/x402/vault/presign",
           "5. License full 36-pair Golden DPO Dataset + #19 cert ($2.50 Base USDC x402 -> #18): POST /api/v1/x402/ethics/license",
           "6. Alternative enterprise access: Stripe Pro X-ORI-API-KEY, mTLS, Virtuals ACP offerings (ori_vault_dataset_access / ori_compliance_aibom_cert), or direct Base Mainnet #15 $ORI license (X-ORI-LICENSEE-WALLET)",
         ],
