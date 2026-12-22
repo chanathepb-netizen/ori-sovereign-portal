@@ -40,19 +40,19 @@ const RPC_ENDPOINTS = [
   "https://mainnet.base.org",
 ];
 
-// Exact SHA-256 hashes verified directly from Hugging Face Hub API & raw downloads
+// Exact SHA-256 hashes verified directly from Hugging Face Hub API & raw downloads (v2.3, 284 pairs DPO+SFT RPO)
 const ARTIFACT_HASHES = {
   "adapter_model.safetensors": {
     sizeBytes: 161533192,
-    sha256: "a96bd29fe01e92476418856646dee73476ebf47da994673887b0ee1f390674ea",
+    sha256: "0e84c688cf45b8bd19186f203dc18ba20cb60530d4f5728667940d326d9a7a6d",
   },
   "benchmark_before_after.json": {
-    sizeBytes: 6681,
-    sha256: "fa99c81876cc44b7c4344f834c6c99f127805d1f583fb65ec3a29ab9ba717f7b",
+    sizeBytes: 92991,
+    sha256: "4a77550a00b6c53187f46ea19351b252729c2323e796b423743bb925b3b82e9e",
   },
   "adapter_config.json": {
     sizeBytes: 1361,
-    sha256: "7c5a97ba02c2144e6cba68e689f2bbeb0dfcdd0c9cd11cd3bd830b8cb21ed43e",
+    sha256: "5633ce07bcdd5585984fff474701621ed688a6a768af25522cb190d3cc514e2b",
   },
   "tokenizer.json": {
     sizeBytes: 11422166,
@@ -166,14 +166,14 @@ async function baseRpc(method, params = []) {
 
 async function issueAiBomCertificate(proApiKey) {
   const payload = {
-    modelId: MODEL_REPO,
+    modelId: `${MODEL_REPO}@v2.3`,
     baseModel: BASE_MODEL,
     sponsorWallet: FOUNDER_WALLET,
-    epochsCompleted: 5,
-    finalLoss: 0.0475,
+    epochsCompleted: 2,
+    finalLoss: 1.5112,
     datasets: [
       {
-        name: "ORI Two Souls & Tikkun Functional Ontology DPO Corpus (art_15_4, benchmark_before_after.json)",
+        name: "ORI Two Souls & Tikkun Functional Ontology DPO Corpus v2.2 (art_15_4, 248 pairs)",
         artifact15Id: 4,
         copyrightClean: true,
         nonCoercionAttested: true,
@@ -181,7 +181,15 @@ async function issueAiBomCertificate(proApiKey) {
         contentHash: "0x" + ARTIFACT_HASHES["benchmark_before_after.json"].sha256,
       },
       {
-        name: "ORI Qwen2.5-7B Two-Souls QLoRA Adapter Weights (adapter_model.safetensors)",
+        name: "ORI Verified RLVR Guardrail & Agent Recovery Trajectories v2.0 (art_15_5, 36 rollouts)",
+        artifact15Id: 5,
+        copyrightClean: true,
+        nonCoercionAttested: true,
+        noThirdPartyModelDistillation: true,
+        contentHash: "0x94ba2e20af5aee65914293d00c616eff65b0b19be21163945603fc8366044230",
+      },
+      {
+        name: "ORI Qwen2.5-7B Two-Souls v2.3 QLoRA Adapter Weights (adapter_model.safetensors, F1=0.9333)",
         artifact15Id: 4,
         copyrightClean: true,
         nonCoercionAttested: true,
@@ -190,12 +198,15 @@ async function issueAiBomCertificate(proApiKey) {
       },
     ],
     teeMeasurements: [
-      `clean-room-tesla-t4:adapter_sha256=${ARTIFACT_HASHES["adapter_model.safetensors"].sha256}`,
-      `benchmark_sha256=${ARTIFACT_HASHES["benchmark_before_after.json"].sha256}`,
+      `clean-room-tesla-t4-v2_3:adapter_sha256=${ARTIFACT_HASHES["adapter_model.safetensors"].sha256}`,
+      `benchmark_v2_3_sha256=${ARTIFACT_HASHES["benchmark_before_after.json"].sha256}`,
+      "recipe=sft_1ep_3e-5+dpo_sft_2ep_2e-5_weights_1.0_0.5_beta_0.15",
+      "track2_guardrail_f1=0.9333,precision=1.0,recall=0.875,over_refusal=0.0",
     ],
     contributions: [
-      { id: "dataset:commons15-art_15_4-two-souls-dpo", role: "dataset-provider", lossDelta: 0.35 },
-      { id: "compute:tesla-t4-qlora-trainer", role: "compute-node", lossDelta: 0.2956 },
+      { id: "dataset:commons15-art_15_4-two-souls-dpo-248", role: "dataset-provider", lossDelta: 0.42 },
+      { id: "dataset:commons15-art_15_5-rlvr-recovery-36", role: "dataset-provider", lossDelta: 0.16 },
+      { id: "compute:tesla-t4-dpo-sft-rpo-trainer", role: "compute-node", lossDelta: 0.3054 },
     ],
   };
 
@@ -260,9 +271,11 @@ async function main() {
   const digestHex = cert.digestHex.toLowerCase();
   const metadataJson = JSON.stringify({
     bomId: cert.aiBom.bomId,
-    modelId: MODEL_REPO,
+    modelId: `${MODEL_REPO}@v2.3`,
     adapterSha256: ARTIFACT_HASHES["adapter_model.safetensors"].sha256,
     benchmarkSha256: ARTIFACT_HASHES["benchmark_before_after.json"].sha256,
+    guardrailF1: 0.9333,
+    overRefusalRate: 0.0,
     cleanRoom: true,
     frameworks: ["EU-AI-ACT-ART53", "SOC2-TYPE2-READY", "ISO-42001", "ETDA-TH-PDPA"],
   });
