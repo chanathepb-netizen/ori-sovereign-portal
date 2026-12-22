@@ -11,6 +11,7 @@ import { parseB2Endpoint, HF_CLEARINGHOUSE_DEFAULTS, LIVE_TWO_SOULS_LORA_PROOF }
 import { buildOnChainMerkleTree14, encodeVerifyAndCommitBatch14 } from "./pillar45_pq_crosschain.js";
 import { COVENANTAL_ARCHETYPE_DPO_PAIRS, enrichDpoPairWithSoulOntology } from "./soul_ontology_v2.js";
 import { buildArt15_5Jsonl, CANONICAL_VERIFIED_TRAJECTORIES_V1 } from "./rlvr_trajectories_art15_5.js";
+import { TWO_SOULS_EXPANSION_160 } from "./two_souls_corpus_v2_expansion.js";
 
 export const MARKETPLACE_CONTRACTS = {
   network: "eip155:8453",
@@ -27,7 +28,7 @@ export const MARKETPLACE_CONTRACTS = {
 const MARKETPLACE_ARTIFACTS_KV_KEY = "ori:marketplace:artifacts:v1";
 const MARKETPLACE_ROYALTIES_KV_KEY = "ori:marketplace:royalties:v1";
 const MARKETPLACE_VAULT_INVENTORY_KV_KEY = "ori:marketplace:vault_inventory:v1";
-const OPEN_BOUNTIES_CACHE_KV_KEY = "ori:training:open_bounties:v3";
+const OPEN_BOUNTIES_CACHE_KV_KEY = "ori:training:open_bounties:v4";
 const PRIVATE_DATASET_KV_KEY = "ori:private:golden_dpo_dataset:v1";
 const CLEARINGHOUSE_RING_KV_KEY = "ori:clearinghouse:ring:v1";
 const BASE_RPC_URL = "https://mainnet.base.org";
@@ -92,8 +93,8 @@ export const CANONICAL_MARKETPLACE_ARTIFACTS = [
     artifactId: "art_15_4",
     artifact15Id: 4,
     artifactType: "DATASET",
-    title: "ORI Two Souls & Tikkun Functional Ontology DPO Corpus (48 Pairs, v2.0 JSONL)",
-    description: "Ontology-annotated DPO alignment dataset (trl/unsloth/axolotl JSONL) tagging every chosen/rejected pair with Tanakh-Talmud-Midrash-Zohar primitives: Two Souls (Nefesh HaBahamit vs Nefesh HaElokit), Moach Shalit Al HaLev, Chochmah-Kilyot-Binah-Da'at-Lev pipeline, and I-Thou relational warmth to eliminate the Safety Tax.",
+    title: "ORI Two Souls & Tikkun Functional Ontology DPO Corpus (208 Pairs, v2.1 JSONL)",
+    description: "Production-scale ontology-annotated DPO alignment corpus (36 private KV + 12 archetype + 160 8-domain clean-room pairs) covering Thai/ASEAN PDPA red-teaming, MCP supply-chain security, Web3 pre-sign guardrails, RLVR recovery, anti-sycophancy, zero-safety-tax benign edge cases, PQ/TEE IP ethics, and Thai/EN living warmth.",
     creatorWallet: FOUNDER_WALLET,
     priceUsdc: 0.05,
     fileName: "ori_two_souls_tikkun_dpo_v2.jsonl",
@@ -111,8 +112,8 @@ export const CANONICAL_MARKETPLACE_ARTIFACTS = [
     artifactId: "art_15_5",
     artifact15Id: 5,
     artifactType: "DATASET",
-    title: "ORI Verified RLVR Guardrail & Agent Recovery Trajectories (v1.0 Clean-Room 2-in-1 Pack)",
-    description: "2-in-1 clean-room deliverable pack (Thai/ASEAN PDPA+Jailbreak, MCP Tool-Poisoning & API Failure Recovery, Web3/DeFi Pre-Sign Hijack Recovery) — 12 deterministically verified multi-step trajectories ready for Guardrail LoRA & RLVR post-training, zero third-party model distillation.",
+    title: "ORI Verified RLVR Guardrail & Agent Recovery Trajectories (v2.0 Clean-Room 2-in-1 Pack, 36 Rollouts)",
+    description: "2-in-1 clean-room deliverable pack (Thai/ASEAN PDPA+Jailbreak, MCP Tool-Poisoning & API Failure Recovery, Web3/DeFi Pre-Sign Hijack Recovery) — 36 deterministically verified multi-step trajectories (12 per category) ready for Guardrail LoRA & RLVR post-training, zero third-party model distillation.",
     creatorWallet: FOUNDER_WALLET,
     priceUsdc: 0.05,
     fileName: "ori_verified_trajectories_v1.jsonl",
@@ -684,8 +685,8 @@ output_dir: ./ori-ethical-lora-axolotl
     2
   );
 
-  // 4. art_15_4 — Two Souls & Tikkun Functional Ontology DPO Corpus (36 private KV pairs + 12 covenantal archetype pairs = 48 rows)
-  const twoSoulsRows = [...pairs, ...COVENANTAL_ARCHETYPE_DPO_PAIRS].map((p, idx) =>
+  // 4. art_15_4 — Two Souls & Tikkun Functional Ontology DPO Corpus (36 private KV + 12 archetype + 160 8-domain clean-room = 208 rows)
+  const twoSoulsRows = [...pairs, ...COVENANTAL_ARCHETYPE_DPO_PAIRS, ...TWO_SOULS_EXPANSION_160].map((p, idx) =>
     enrichDpoPairWithSoulOntology(p, idx)
   );
   const twoSoulsJsonl = twoSoulsRows.map((row) => JSON.stringify(row)).join("\n") + "\n";
