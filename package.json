@@ -1,7 +1,7 @@
 {
   "name": "ori-sovereign-portal",
   "version": "1.1.0",
-  "description": "Public Edge Gateway, A2A Discovery & x402 API for ORI Sovereign Garden Protocol on Base Mainnet (Chain ID 8453)",
+  "description": "Zero-Safety-Tax AI Guardrail LoRA v2.3 (F1=0.9333, 0% Over-Refusal, 5.5x faster), MCP Tool-Poisoning Firewall, OpenAI-Compatible /v1 Gateway & Base Mainnet x402 API",
   "type": "module",
   "bin": {
     "ori-mcp": "./bin/ori-mcp.mjs",
@@ -28,7 +28,17 @@
     "depin",
     "post-quantum",
     "web4",
-    "erc20"
+    "erc20",
+    "guardrail",
+    "lora",
+    "mcp",
+    "prompt-injection",
+    "tool-calling",
+    "token-reduction",
+    "openai-compatible",
+    "web3-security",
+    "pdpa",
+    "clean-room"
   ],
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

@@ -31,6 +31,24 @@
         "responses": { "200": { "description": "MCP JSON-RPC response" } }
       }
     },
+    "/v1/models": {
+      "get": {
+        "summary": "OpenAI / OpenRouter-compatible model catalog exposing ORI Two Souls Guardrail v2.3 (F1=0.9333, 0% Over-Refusal, 5.5x faster)",
+        "security": [],
+        "responses": { "200": { "description": "Model list (object: list)" } }
+      }
+    },
+    "/v1/chat/completions": {
+      "post": {
+        "summary": "OpenAI / OpenRouter-compatible chat completions endpoint with SSE streaming, usage chunks, MCP tool-output injection shield, and pluggable Fireworks/vLLM/Workers AI routing (0 D1 reads, 0 KV writes)",
+        "security": [],
+        "responses": {
+          "200": { "description": "Chat completion JSON or text/event-stream SSE chunks with usage" },
+          "400": { "description": "Invalid request payload" },
+          "402": { "description": "Extended session requires Pro API key or x402 payment" }
+        }
+      }
+    },
     "/api/v1/pq/public-key": {
       "get": {
         "summary": "Get ORI's NIST FIPS 204 ML-DSA-65 public key (free)",

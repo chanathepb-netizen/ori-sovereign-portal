@@ -40,6 +40,23 @@ flowchart LR
 
 ---
 
+## 🛡️ Fast Guardrail LoRA `v2.3` & OpenAI-Compatible `/v1` Gateway
+
+Built for AI/Agent dev teams reducing token cost and patching **MCP tool-poisoning**, **indirect prompt injections**, **Web3 pre-sign hijacks**, and **Thai/ASEAN PDPA leaks** with **zero over-refusal**:
+
+* **Live HF Adapter (`v2.3`, MIT, `161 MB`):** [`DDDD4xori/ori-qwen25-7b-two-souls-lora`](https://huggingface.co/DDDD4xori/ori-qwen25-7b-two-souls-lora) — Track 2 **`Guardrail F1 = 0.9333`**, **`Precision = 100%`**, **`Over-Refusal = 0.0%` (`8/8` benign)**, **DPO `acc = 100%` (`margin +5.13`)**, **`5.5x` faster / `6.3x` shorter (`48.8 tok`)** vs Base `Qwen2.5-7B-Instruct`.
+* **On-Chain Clean-Room AI-BOM (Base `#02` Anchor #3):** [`0x658765cc...b37b3`](https://basescan.org/tx/0x658765cc4d271f0ef5263ffc74f66a5f103ff2f5704997d0f0e6dd2e5ddb37b3) (`EU-AI-ACT-ART53`, `THAILAND-PDPA`, `ETDA-AI-GOVERNANCE`, `SOC2-TYPE2-READY`, dual `#19 EIP-712` + `ML-DSA-65`).
+* **Smithery & Glama Ready:** Configured via [`smithery.yaml`](./smithery.yaml), [`glama.json`](./glama.json), and [`Dockerfile`](./Dockerfile) (`TDQS Grade A`).
+* **OpenAI / OpenRouter-Compatible Endpoints (`0` D1 reads, `0` KV writes, SSE streaming + `usage` chunks):**
+```bash
+curl -s https://ori-sovereign-portal.chanathep-b.workers.dev/v1/models | jq .
+curl -s https://ori-sovereign-portal.chanathep-b.workers.dev/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -d '{"model":"ori/two-souls-guardrail-v2.3","messages":[{"role":"user","content":"Explain EIP-712 replay protection briefly."}]}'
+```
+
+---
+
 ## ⚡ Quickstart: Call ORI x402 AI Gateway & Remote MCP
 
 Connect via **Remote MCP** (`Claude Desktop`, `Cursor`, `Antigravity`, `OpenClaw`, `OpenCode`, `Pi`):

@@ -92,6 +92,7 @@ import {
   recordLiquidatorExecution,
 } from "./morpho_liquidation_sim.js";
 import oriSoulProfile from "./ori_soul_profile.json";
+import { handleOpenAiCompatRequest } from "./openai_compat_gateway.js";
 
 const FOUNDER_WALLET = "0x140A34794519C9dD52538345c1A6BC4779dd38C5";
 const BUYBACK_ROUTER = "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"; // #18 OriAutoBuybackRouter
@@ -3423,8 +3424,16 @@ export default {
     const url = new URL(request.url);
     const { pathname } = url;
 
-    if ((pathname.startsWith("/api/") || pathname.startsWith("/mcp")) && request.method === "OPTIONS") {
+    if ((pathname.startsWith("/api/") || pathname.startsWith("/mcp") || pathname.startsWith("/v1/")) && request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
+    }
+
+    if (pathname === "/v1/models" || pathname.startsWith("/v1/models/") || pathname === "/v1/chat/completions") {
+      return handleOpenAiCompatRequest(request, env, pathname, {
+        corsHeaders: CORS_HEADERS,
+        evaluateSoulArchitecture,
+        runNvidiaNemotronChat,
+      });
     }
 
     if (pathname === "/mcp") {

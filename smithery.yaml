@@ -1,0 +1,30 @@
+# Smithery.ai MCP Server Configuration
+# Zero-install Remote Streamable HTTP MCP Endpoint (20 tools / 4 resources):
+#   https://ori-sovereign-portal.chanathep-b.workers.dev/mcp
+# Local Docker / stdio runtime (10 core tools, TDQS Grade A on Glama):
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    required: []
+    properties:
+      oriProApiKey:
+        type: string
+        title: ORI Pro API Key (optional)
+        description: Optional API key for unlocked Pro audit quotas and private Backblaze B2 vault presigns. Leave blank for free Pe'ah commons preview tools.
+      oriOrigin:
+        type: string
+        title: ORI Gateway Origin
+        description: Override the ORI Sovereign Portal edge endpoint URL.
+        default: https://ori-sovereign-portal.chanathep-b.workers.dev
+  commandFunction: |-
+    (config) => ({
+      command: 'node',
+      args: ['bin/ori-mcp.mjs'],
+      env: {
+        ...(config.oriOrigin ? { ORI_ORIGIN: config.oriOrigin } : {}),
+        ...(config.oriProApiKey ? { ORI_PRO_API_KEY: config.oriProApiKey } : {}),
+      },
+    })
+  exampleConfig:
+    oriOrigin: https://ori-sovereign-portal.chanathep-b.workers.dev
