@@ -1,0 +1,92 @@
+services:
+  ori-keeper-suite:
+    image: node:22-alpine
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    command:
+      - sh
+      - -c
+      - |
+        apk add --no-cache git &&
+        git clone --depth 1 https://github.com/chanathepb-netizen/ori-sovereign-portal.git /app &&
+        cd /app &&
+        npm ci --omit=dev &&
+        node bin/ori-akash-keeper-suite.mjs
+    env_file:
+      - .env
+    environment:
+      - DRY_RUN=${ORACLE_KEEPER_DRY_RUN:-true}
+      - RELAYER_DRY_RUN=${ORACLE_KEEPER_DRY_RUN:-true}
+
+  ori-sovereign-node:
+    image: node:22-slim
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    command:
+      - sh
+      - -c
+      - |
+        apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/* &&
+        git clone --depth 1 https://github.com/chanathepb-netizen/ori-sovereign-portal.git /app &&
+        cd /app &&
+        npm ci --omit=dev &&
+        npm install -g @virtuals-protocol/acp-cli &&
+        node bin/ori-akash-acp-boot.mjs
+    env_file:
+      - .env
+
+  ori-l1-sidecar:
+    image: node:22-alpine
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    command:
+      - sh
+      - -c
+      - |
+        apk add --no-cache git &&
+        git clone --depth 1 https://github.com/chanathepb-netizen/ori-sovereign-portal.git /app &&
+        cd /app &&
+        npm ci --omit=dev &&
+        node bin/ori-l1-sidecar.mjs
+    env_file:
+      - .env
+    environment:
+      - ORI_SIDECAR_HOST=0.0.0.0
+      - ORI_SIDECAR_PORT=8080
+      - SIGNER_MODE=readonly
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  ori-clearinghouse-validator:
+    image: node:22-alpine
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    command:
+      - sh
+      - -c
+      - |
+        apk add --no-cache git &&
+        git clone --depth 1 https://github.com/chanathepb-netizen/ori-sovereign-portal.git /app &&
+        cd /app &&
+        npm ci --omit=dev &&
+        node bin/ori-training-spotcheck-validator.mjs --daemon
+    env_file:
+      - .env
+    environment:
+      - NODE_ID=oracle-free-arm-validator-1

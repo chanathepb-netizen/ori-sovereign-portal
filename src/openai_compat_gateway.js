@@ -301,7 +301,7 @@ function buildSseStreamResponse({ id, created, model, reply, promptTokens, compl
   });
 }
 
-async function runExternalOpenAiEndpoint(endpointUrl, apiKey, modelId, messages, { maxTokens, temperature, stop }) {
+async function runExternalOpenAiEndpoint(endpointUrl, apiKey, modelId, messages, { maxTokens, temperature, stop, timeoutMs = 25000 }) {
   const headers = { "content-type": "application/json" };
   if (apiKey) headers.authorization = `Bearer ${apiKey}`;
   const body = {
@@ -317,7 +317,7 @@ async function runExternalOpenAiEndpoint(endpointUrl, apiKey, modelId, messages,
     method: "POST",
     headers,
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(25000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) {
     throw new Error(`UPSTREAM_HTTP_${res.status}`);
@@ -461,21 +461,32 @@ export async function handleOpenAiCompatRequest(
       }
     }
 
-    // Backend 2: Custom OpenAI-compatible vLLM/LoRAX endpoint
-    if (!reply && env?.ORI_CUSTOM_LORA_ENDPOINT) {
+    // Backend 2: Custom OpenAI-compatible vLLM/LoRAX endpoint (e.g. Modal Serverless GPU)
+    // Gated to LoRA models so `ori/two-souls-guardrail-fast` always stays $0 on Cloudflare Workers AI.
+    if (
+      !reply &&
+      (modelId === "ori/two-souls-guardrail-v2.3" || modelId === "ori/guardian-audit-7b") &&
+      env?.ORI_CUSTOM_LORA_ENDPOINT
+    ) {
       try {
         const customUrl = String(env.ORI_CUSTOM_LORA_ENDPOINT).trim().replace(/\/+$/, "");
-        const url = customUrl.endsWith("/chat/completions") ? customUrl : `${customUrl}/chat/completions`;
+        const url = customUrl.endsWith("/chat/completions")
+          ? customUrl
+          : customUrl.endsWith("/v1")
+            ? `${customUrl}/chat/completions`
+            : `${customUrl}/v1/chat/completions`;
+        const upstreamModel = String(env?.ORI_CUSTOM_LORA_MODEL || "ori-two-souls-v23").trim();
+        const timeoutMs = Number(env?.ORI_CUSTOM_LORA_TIMEOUT_MS) || 55000;
         const cu = await runExternalOpenAiEndpoint(
           url,
           String(env?.ORI_CUSTOM_LORA_API_KEY || "").trim(),
-          modelId,
+          upstreamModel,
           finalMessages,
-          { maxTokens, temperature, stop }
+          { maxTokens, temperature, stop, timeoutMs }
         );
         reply = cu.reply;
         upstreamUsage = cu.usage;
-        backend = "custom-lora-endpoint";
+        backend = customUrl.includes(".modal.run") ? "modal-serverless-lora-vllm" : "custom-lora-endpoint";
         liveLoraWeights = true;
       } catch (err) {
         diagnostics.push(`custom:${err?.message || err}`);
