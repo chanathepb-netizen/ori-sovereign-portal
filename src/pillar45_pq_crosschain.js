@@ -8,6 +8,7 @@
 
 import { ml_kem768 } from "@noble/post-quantum/ml-kem.js";
 import { keccak256Bytes, bytesToHex, signEip712Attestation } from "./eip712_attestation.js";
+import { edgeCacheGet, edgeCachePut } from "./edge_cache.js";
 
 export const PILLAR45_CONTRACTS = {
   network: "eip155:8453",
@@ -485,6 +486,12 @@ export async function getCrossChainSettlementHub(
   env,
   origin = "https://ori-sovereign-portal.chanathep-b.workers.dev"
 ) {
+  const edgeHit = await edgeCacheGet(CROSSCHAIN_HUB_CACHE_KV_KEY);
+  if (edgeHit) {
+    try {
+      return { ...JSON.parse(edgeHit), cacheStatus: "EDGE_HIT" };
+    } catch (_) {}
+  }
   const cached = await readJsonKv(env, CROSSCHAIN_HUB_CACHE_KV_KEY, null);
   if (cached) return { ...cached, cacheStatus: "HIT" };
 
@@ -568,9 +575,7 @@ export async function getCrossChainSettlementHub(
     seal: "ORI-𓆃",
   };
 
-  if (env?.ORI_CACHE) {
-    await env.ORI_CACHE.put(CROSSCHAIN_HUB_CACHE_KV_KEY, JSON.stringify(payload), { expirationTtl: 60 }).catch(() => {});
-  }
+  await edgeCachePut(null, CROSSCHAIN_HUB_CACHE_KV_KEY, JSON.stringify(payload), 120);
   return { ...payload, cacheStatus: "MISS" };
 }
 

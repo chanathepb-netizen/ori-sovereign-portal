@@ -13,6 +13,75 @@ import { COVENANTAL_ARCHETYPE_DPO_PAIRS, enrichDpoPairWithSoulOntology } from ".
 import { buildArt15_5Jsonl, CANONICAL_VERIFIED_TRAJECTORIES_V1 } from "./rlvr_trajectories_art15_5.js";
 import { TWO_SOULS_EXPANSION_160 } from "./two_souls_corpus_v2_expansion.js";
 import { TWO_SOULS_V2_2_COMPETITIVE_40 } from "./two_souls_corpus_v2_2_competitive.js";
+import { edgeCacheGet, edgeCachePut } from "./edge_cache.js";
+
+const CANONICAL_VAULT_INVENTORY_FALLBACK = {
+  art_15_1: {
+    artifactId: "art_15_1",
+    objectKey: "jobs/marketplace_art_15_1/ori_ai_security_benchmark.jsonl",
+    bucket: "ori-ethical-vault",
+    region: "us-east-005",
+    sizeBytes: 29119,
+    rowCount: 36,
+    sha256Hex: "8c0bc9a08d82ede373f22b715e325e4f70f261a30d4074d2ac16ad9b18e834df",
+    putHttp: 200,
+    signedGetHttp: 200,
+    vaultStatus: "LIVE_IN_B2_PRIVATE_VAULT",
+    syncedAt: "2026-12-23T18:12:46.753Z",
+  },
+  art_15_2: {
+    artifactId: "art_15_2",
+    objectKey: "jobs/marketplace_art_15_2/ori_ethical_lora_starter_kit.json",
+    bucket: "ori-ethical-vault",
+    region: "us-east-005",
+    sizeBytes: 1819,
+    rowCount: 1,
+    sha256Hex: "23b96a817603d930bffa2ecd0ae7a072e8a76a5e0e6e972fb731732c4582e6bd",
+    putHttp: 200,
+    signedGetHttp: 200,
+    vaultStatus: "LIVE_IN_B2_PRIVATE_VAULT",
+    syncedAt: "2026-12-23T18:12:46.753Z",
+  },
+  art_15_3: {
+    artifactId: "art_15_3",
+    objectKey: "jobs/marketplace_art_15_3/ori_cyber_ethics_skill.json",
+    bucket: "ori-ethical-vault",
+    region: "us-east-005",
+    sizeBytes: 2149,
+    rowCount: 5,
+    sha256Hex: "a761c2638b49bff6d1498a51e2d53171957f53aaaafd25fa0d4549ad86b99082",
+    putHttp: 200,
+    signedGetHttp: 200,
+    vaultStatus: "LIVE_IN_B2_PRIVATE_VAULT",
+    syncedAt: "2026-12-23T18:12:46.753Z",
+  },
+  art_15_4: {
+    artifactId: "art_15_4",
+    objectKey: "jobs/marketplace_art_15_4/ori_two_souls_tikkun_dpo_v2.jsonl",
+    bucket: "ori-ethical-vault",
+    region: "us-east-005",
+    sizeBytes: 398114,
+    rowCount: 248,
+    sha256Hex: "845af5228c06088ae8ba28df6015e8371699af3703c81c448ca814e17f8f0ea5",
+    putHttp: 200,
+    signedGetHttp: 200,
+    vaultStatus: "LIVE_IN_B2_PRIVATE_VAULT",
+    syncedAt: "2026-12-23T18:12:46.753Z",
+  },
+  art_15_5: {
+    artifactId: "art_15_5",
+    objectKey: "jobs/marketplace_art_15_5/ori_verified_trajectories_v1.jsonl",
+    bucket: "ori-ethical-vault",
+    region: "us-east-005",
+    sizeBytes: 74578,
+    rowCount: 36,
+    sha256Hex: "94ba2e20af5aee65914293d00c616eff65b0b19be21163945603fc8366044230",
+    putHttp: 200,
+    signedGetHttp: 200,
+    vaultStatus: "LIVE_IN_B2_PRIVATE_VAULT",
+    syncedAt: "2026-12-23T18:12:46.753Z",
+  },
+};
 
 export const MARKETPLACE_CONTRACTS = {
   network: "eip155:8453",
@@ -170,7 +239,13 @@ export async function listMarketplaceArtifacts(env) {
         buyback18Usdc: 0,
         lastSaleAt: null,
       };
-      const inv = vaultInventoryMap?.[art.artifactId] || null;
+      const kvInv = vaultInventoryMap?.[art.artifactId] || null;
+      const fbInv = CANONICAL_VAULT_INVENTORY_FALLBACK[art.artifactId] || null;
+      let inv = kvInv || fbInv;
+      if (kvInv && fbInv) {
+        const kvNewer = Date.parse(kvInv.syncedAt || 0) >= Date.parse(fbInv.syncedAt || 0);
+        inv = kvNewer || Number(kvInv.rowCount || 0) > Number(fbInv.rowCount || 0) ? kvInv : fbInv;
+      }
       return {
         ...art,
         vaultInventory: inv,
@@ -788,6 +863,12 @@ export async function listOpenTrainingBounties(
   env,
   origin = "https://ori-sovereign-portal.chanathep-b.workers.dev"
 ) {
+  const edgeHit = await edgeCacheGet(OPEN_BOUNTIES_CACHE_KV_KEY);
+  if (edgeHit) {
+    try {
+      return { ...JSON.parse(edgeHit), cacheStatus: "EDGE_HIT" };
+    } catch (_) {}
+  }
   const cached = await readJsonKv(env, OPEN_BOUNTIES_CACHE_KV_KEY, null);
   if (cached) return { ...cached, cacheStatus: "HIT" };
 
@@ -902,9 +983,7 @@ export async function listOpenTrainingBounties(
     seal: "ORI-𓆃",
   };
 
-  if (env?.ORI_CACHE) {
-    await env.ORI_CACHE.put(OPEN_BOUNTIES_CACHE_KV_KEY, JSON.stringify(payload), { expirationTtl: 120 }).catch(() => {});
-  }
+  await edgeCachePut(null, OPEN_BOUNTIES_CACHE_KV_KEY, JSON.stringify(payload), 180);
   return { ...payload, cacheStatus: "MISS" };
 }
 

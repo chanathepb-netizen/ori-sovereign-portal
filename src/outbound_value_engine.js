@@ -178,7 +178,7 @@ export async function runOutboundAdvisoryCycle(env, signAttestationFn) {
       advisories: merged,
     };
 
-    await env.ORI_CACHE.put(ADVISORIES_KV_KEY, JSON.stringify(payload), { expirationTtl: 86400 * 7 });
+    await env.ORI_CACHE.put(ADVISORIES_KV_KEY, JSON.stringify(payload), { expirationTtl: 86400 * 7 }).catch(() => {});
     return { ok: true, scanned: advisories.length, totalStored: merged.length };
   } catch (err) {
     return { ok: false, error: err?.message || String(err) };
@@ -199,12 +199,26 @@ export async function getOutboundAdvisories(env) {
 export async function saveActiveTrackTelemetry(env, track, data) {
   if (!env?.ORI_CACHE) return { ok: false, reason: "ORI_CACHE_NOT_BOUND" };
   const safeTrack = String(track || "unknown").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48);
+  const kvKey = ACTIVE_TELEMETRY_KV_PREFIX + safeTrack;
+  const isUrgent = Number(data?.claimedThisCycle || 0) > 0 || Number(data?.executableArb || 0) > 0;
+  try {
+    if (!isUrgent) {
+      const existingRaw = await env.ORI_CACHE.get(kvKey);
+      if (existingRaw) {
+        const existing = JSON.parse(existingRaw);
+        const ageMs = Date.now() - Date.parse(existing?.receivedAt || 0);
+        if (Number.isFinite(ageMs) && ageMs >= 0 && ageMs < 1800_000) {
+          return { ok: true, track: safeTrack, receivedAt: existing.receivedAt, throttled: true };
+        }
+      }
+    }
+  } catch (_) {}
   const record = {
     track: safeTrack,
     receivedAt: new Date().toISOString(),
     data,
   };
-  await env.ORI_CACHE.put(ACTIVE_TELEMETRY_KV_PREFIX + safeTrack, JSON.stringify(record), { expirationTtl: 86400 });
+  await env.ORI_CACHE.put(kvKey, JSON.stringify(record), { expirationTtl: 86400 }).catch(() => {});
   return { ok: true, track: safeTrack, receivedAt: record.receivedAt };
 }
 

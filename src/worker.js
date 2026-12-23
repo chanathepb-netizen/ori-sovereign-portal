@@ -93,6 +93,7 @@ import {
 } from "./morpho_liquidation_sim.js";
 import oriSoulProfile from "./ori_soul_profile.json";
 import { handleOpenAiCompatRequest } from "./openai_compat_gateway.js";
+import { edgeCacheGet, edgeCachePut } from "./edge_cache.js";
 
 const FOUNDER_WALLET = "0x140A34794519C9dD52538345c1A6BC4779dd38C5";
 const BUYBACK_ROUTER = "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"; // #18 OriAutoBuybackRouter
@@ -845,11 +846,7 @@ async function fetchVerdiktaOpenJobsKv(env, forceRefresh = false) {
       seal: "ORI-𓆃",
     };
 
-    if (env?.ORI_CACHE) {
-      await env.ORI_CACHE.put(VERDIKTA_OPEN_JOBS_KV_KEY, JSON.stringify(payload), { expirationTtl: 180 }).catch(
-        () => {}
-      );
-    }
+    await edgeCachePut(null, VERDIKTA_OPEN_JOBS_KV_KEY, JSON.stringify(payload), 180);
     return { ...payload, cacheStatus: "MISS" };
   } catch (err) {
     return {
@@ -1558,8 +1555,8 @@ async function resolveErc8004AgentUri(agentIdRaw, env = null) {
     const strHex = hex.slice(130, 130 + len * 2);
     const bytes = new Uint8Array(strHex.match(/.{1,2}/g).map((b) => parseInt(b, 16)));
     const uri = new TextDecoder().decode(bytes);
-    if (uri && env?.ORI_CACHE) {
-      await env.ORI_CACHE.put(cacheKey, uri, { expirationTtl: 300 }).catch(() => {});
+    if (uri) {
+      await edgeCachePut(null, cacheKey, uri, 300);
     }
     return uri;
   } catch (_) {
@@ -3519,13 +3516,22 @@ export default {
     if (pathname === "/api/v1/alpha/scan" && request.method === "GET") {
       const cacheKey = "alpha:scan:v1.1";
       const bypassCache = url.searchParams.get("fresh") === "1";
-      if (env.ORI_CACHE && !bypassCache) {
-        const cached = await env.ORI_CACHE.get(cacheKey);
-        if (cached) {
-          return new Response(cached, {
+      if (!bypassCache) {
+        const edgeHit = await edgeCacheGet(cacheKey);
+        if (edgeHit) {
+          return new Response(edgeHit, {
             status: 200,
-            headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "HIT" },
+            headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "EDGE-HIT" },
           });
+        }
+        if (env.ORI_CACHE) {
+          const cached = await env.ORI_CACHE.get(cacheKey);
+          if (cached) {
+            return new Response(cached, {
+              status: 200,
+              headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "HIT" },
+            });
+          }
         }
       }
       const [polymarket, defiScan] = await Promise.all([scanPredictionMarkets(), scanBaseDeFiYields()]);
@@ -3549,9 +3555,7 @@ export default {
         scannedAt: new Date().toISOString(),
       };
       const bodyStr = JSON.stringify(payload);
-      if (env.ORI_CACHE) {
-        ctx.waitUntil(env.ORI_CACHE.put(cacheKey, bodyStr, { expirationTtl: 60 }));
-      }
+      edgeCachePut(ctx, cacheKey, bodyStr, 120);
       ctx.waitUntil(logVisit(env, request, pathname, 200));
       return new Response(bodyStr, {
         status: 200,
@@ -3573,10 +3577,7 @@ export default {
       try {
         const portfolio = await getShadowPortfolio(env);
         const bodyStr = JSON.stringify(portfolio);
-        if (env.ORI_CACHE) {
-          ctx.waitUntil(env.ORI_CACHE.put(ck, bodyStr, { expirationTtl: 300 }));
-          ctx.waitUntil(env.ORI_CACHE.put(ck + ":stale", bodyStr, { expirationTtl: 86400 * 3 }));
-        }
+        edgeCachePut(ctx, ck, bodyStr, 300);
         ctx.waitUntil(logVisit(env, request, pathname, 200));
         return new Response(bodyStr, {
           status: 200,
@@ -3634,10 +3635,7 @@ export default {
       try {
         const data = await getLiquidatorStatus(env);
         const bodyStr = JSON.stringify(data);
-        if (env.ORI_CACHE) {
-          ctx.waitUntil(env.ORI_CACHE.put(ck, bodyStr, { expirationTtl: 300 }));
-          ctx.waitUntil(env.ORI_CACHE.put(ck + ":stale", bodyStr, { expirationTtl: 86400 * 3 }));
-        }
+        edgeCachePut(ctx, ck, bodyStr, 300);
         ctx.waitUntil(logVisit(env, request, pathname, 200));
         return new Response(bodyStr, {
           status: 200,
@@ -3775,9 +3773,7 @@ export default {
       }
 
       const bodyStr = JSON.stringify(payload);
-      if (env?.ORI_CACHE) {
-        ctx.waitUntil(env.ORI_CACHE.put(CLEARINGHOUSE_LEDGER_CACHE_KEY, bodyStr, { expirationTtl: 120 }).catch(() => {}));
-      }
+      edgeCachePut(ctx, CLEARINGHOUSE_LEDGER_CACHE_KEY, bodyStr, 120);
       return new Response(bodyStr, {
         status: 200,
         headers: {
@@ -4378,6 +4374,17 @@ export default {
 
     if (pathname === "/api/v1/clearinghouse/network-dashboard" && request.method === "GET") {
       const dashCacheKey = "ori:clearinghouse:network_dashboard:v1";
+      const dashEdgeHit = await edgeCacheGet(dashCacheKey);
+      if (dashEdgeHit) {
+        return new Response(dashEdgeHit, {
+          status: 200,
+          headers: {
+            ...CORS_HEADERS,
+            "Content-Type": "application/json; charset=utf-8",
+            "x-ori-cache": "EDGE-HIT",
+          },
+        });
+      }
       if (env?.ORI_CACHE) {
         const cached = await env.ORI_CACHE.get(dashCacheKey);
         if (cached) {
@@ -4393,9 +4400,7 @@ export default {
       }
       const dash = await buildNetworkDividendDashboard(env, url.origin);
       const bodyStr = JSON.stringify(dash);
-      if (env?.ORI_CACHE) {
-        ctx.waitUntil(env.ORI_CACHE.put(dashCacheKey, bodyStr, { expirationTtl: 60 }).catch(() => {}));
-      }
+      edgeCachePut(ctx, dashCacheKey, bodyStr, 120);
       return new Response(bodyStr, {
         status: 200,
         headers: {
@@ -5161,10 +5166,7 @@ export default {
           windowSample: "last_500_requests",
           seal: "ORI-𓆃",
         });
-        if (env?.ORI_CACHE) {
-          ctx.waitUntil(env.ORI_CACHE.put("telemetry_summary_v1", payload, { expirationTtl: 1200 }));
-          ctx.waitUntil(env.ORI_CACHE.put("telemetry_summary_v1:stale", payload, { expirationTtl: 86400 * 3 }));
-        }
+        edgeCachePut(ctx, "telemetry_summary_v1", payload, 600);
         return new Response(payload, {
           status: 200,
           headers: { ...CORS_HEADERS, "Content-Type": "application/json; charset=utf-8", "X-ORI-Cache": "MISS" },
@@ -5217,10 +5219,7 @@ export default {
           windowSample: "last_500_scans",
           seal: "ORI-𓆃",
         });
-        if (env?.ORI_CACHE) {
-          ctx.waitUntil(env.ORI_CACHE.put(gck, bodyStr, { expirationTtl: 1200 }));
-          ctx.waitUntil(env.ORI_CACHE.put(gck + ":stale", bodyStr, { expirationTtl: 86400 * 3 }));
-        }
+        edgeCachePut(ctx, gck, bodyStr, 600);
         return new Response(bodyStr, {
           status: 200,
           headers: { ...CORS_HEADERS, "Content-Type": "application/json; charset=utf-8", "x-ori-cache": "MISS" },
@@ -5296,9 +5295,8 @@ export default {
           batches: batchesRes.results || [],
           seal: "ORI-𓆃",
         });
-        if (ck && env.ORI_CACHE) {
-          ctx.waitUntil(env.ORI_CACHE.put(ck, bodyStr, { expirationTtl: 900 }));
-          ctx.waitUntil(env.ORI_CACHE.put(ck + ":stale", bodyStr, { expirationTtl: 86400 * 3 }));
+        if (ck) {
+          edgeCachePut(ctx, ck, bodyStr, 600);
         }
         return new Response(bodyStr, {
           status: 200,
@@ -5581,10 +5579,7 @@ export default {
           recentJobs: jobsRes.results || [],
           seal: "ORI-𓆃",
         });
-        if (env.ORI_CACHE) {
-          ctx.waitUntil(env.ORI_CACHE.put(ck, bodyStr, { expirationTtl: 600 }));
-          ctx.waitUntil(env.ORI_CACHE.put(ck + ":stale", bodyStr, { expirationTtl: 86400 * 3 }));
-        }
+        edgeCachePut(ctx, ck, bodyStr, 600);
         return new Response(bodyStr, {
           status: 200,
           headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8", "x-ori-cache": "MISS" },
@@ -5934,9 +5929,7 @@ export default {
         audits: auditsRes.results || [],
         seal: "ORI-𓆃",
       });
-      if (env?.ORI_CACHE) {
-        ctx.waitUntil(env.ORI_CACHE.put(cacheKey, payload, { expirationTtl: 60 }));
-      }
+      edgeCachePut(ctx, cacheKey, payload, 180);
       return new Response(payload, {
         status: 200,
         headers: { ...CORS_HEADERS, "Content-Type": "application/json; charset=utf-8", "X-ORI-Cache": "MISS" },
@@ -6129,10 +6122,7 @@ export default {
           threatFeed: feed,
           seal: "ORI-𓆃",
         });
-        if (env.ORI_CACHE) {
-          ctx.waitUntil(env.ORI_CACHE.put(ck, bodyStr, { expirationTtl: 900 }));
-          ctx.waitUntil(env.ORI_CACHE.put(ck + ":stale", bodyStr, { expirationTtl: 86400 * 3 }));
-        }
+        edgeCachePut(ctx, ck, bodyStr, 600);
         ctx.waitUntil(logVisit(env, request, pathname, 200));
         return new Response(bodyStr, {
           status: 200,
