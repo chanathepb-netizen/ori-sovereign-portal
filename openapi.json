@@ -21,21 +21,33 @@
       "get": {
         "summary": "Discover x402 payment requirements and endpoints",
         "security": [],
-        "responses": { "200": { "description": "OK" } }
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
       }
     },
     "/mcp": {
       "post": {
         "summary": "Remote MCP Server (Streamable HTTP JSON-RPC 2.0) exposing ori_guardrail_scan, ori_firewall_audit, ori_depin_quote, and ori_pq_verify",
         "security": [],
-        "responses": { "200": { "description": "MCP JSON-RPC response" } }
+        "responses": {
+          "200": {
+            "description": "MCP JSON-RPC response"
+          }
+        }
       }
     },
     "/v1/models": {
       "get": {
         "summary": "OpenAI / OpenRouter-compatible model catalog exposing ORI Two Souls Guardrail v2.3 (F1=0.9333, 0% Over-Refusal, 5.5x faster)",
         "security": [],
-        "responses": { "200": { "description": "Model list (object: list)" } }
+        "responses": {
+          "200": {
+            "description": "Model list (object: list)"
+          }
+        }
       }
     },
     "/v1/chat/completions": {
@@ -43,9 +55,15 @@
         "summary": "OpenAI / OpenRouter-compatible chat completions endpoint with SSE streaming, usage chunks, MCP tool-output injection shield, and pluggable Fireworks/vLLM/Workers AI routing (0 D1 reads, 0 KV writes)",
         "security": [],
         "responses": {
-          "200": { "description": "Chat completion JSON or text/event-stream SSE chunks with usage" },
-          "400": { "description": "Invalid request payload" },
-          "402": { "description": "Extended session requires Pro API key or x402 payment" }
+          "200": {
+            "description": "Chat completion JSON or text/event-stream SSE chunks with usage"
+          },
+          "400": {
+            "description": "Invalid request payload"
+          },
+          "402": {
+            "description": "Extended session requires Pro API key or x402 payment"
+          }
         }
       }
     },
@@ -53,28 +71,44 @@
       "get": {
         "summary": "Get ORI's NIST FIPS 204 ML-DSA-65 public key (free)",
         "security": [],
-        "responses": { "200": { "description": "ML-DSA-65 public key" } }
+        "responses": {
+          "200": {
+            "description": "ML-DSA-65 public key"
+          }
+        }
       }
     },
     "/api/v1/pq/verify": {
       "post": {
         "summary": "Verify a NIST FIPS 204 ML-DSA-65 post-quantum signature (free)",
         "security": [],
-        "responses": { "200": { "description": "Verification result" } }
+        "responses": {
+          "200": {
+            "description": "Verification result"
+          }
+        }
       }
     },
     "/api/v1/guardrail/scan": {
       "post": {
         "summary": "Free demo Guardrail scan for prompt injection, secret leaks, and dangerous code",
         "security": [],
-        "responses": { "200": { "description": "Scan verdict" } }
+        "responses": {
+          "200": {
+            "description": "Scan verdict"
+          }
+        }
       }
     },
     "/api/v1/agent/trust-check": {
       "post": {
         "summary": "Free quick trust check of an external AI Agent HTTPS URL (agent.json, x402, openapi, firewall)",
         "security": [],
-        "responses": { "200": { "description": "Trust report" } }
+        "responses": {
+          "200": {
+            "description": "Trust report"
+          }
+        }
       }
     },
     "/api/v1/x402/firewall/audit": {
@@ -86,7 +120,9 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["targetAddress"],
+                "required": [
+                  "targetAddress"
+                ],
                 "properties": {
                   "targetAddress": {
                     "type": "string",
@@ -99,9 +135,15 @@
           }
         },
         "x-payment-info": {
-          "protocols": ["x402"],
+          "protocols": [
+            "x402"
+          ],
           "pricingMode": "fixed",
-          "price": { "currency": "USDC", "amount": "0.005", "atomicAmount": "5000" },
+          "price": {
+            "currency": "USDC",
+            "amount": "0.005",
+            "atomicAmount": "5000"
+          },
           "network": "eip155:8453",
           "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
           "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
@@ -114,31 +156,65 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "receiptId": { "type": "string" },
-                    "targetAddress": { "type": "string" },
-                    "safe": { "type": "boolean" },
-                    "threatLevel": { "type": "string", "enum": ["CLEAN", "QUARANTINED"] },
-                    "dignityScore": { "type": "number" },
-                    "onChainFirewall": { "type": "string" },
-                    "auditProofHash": { "type": "string" },
-                    "verifiedOnChain": { "type": "boolean" },
+                    "receiptId": {
+                      "type": "string"
+                    },
+                    "targetAddress": {
+                      "type": "string"
+                    },
+                    "safe": {
+                      "type": "boolean"
+                    },
+                    "threatLevel": {
+                      "type": "string",
+                      "enum": [
+                        "CLEAN",
+                        "QUARANTINED"
+                      ]
+                    },
+                    "dignityScore": {
+                      "type": "number"
+                    },
+                    "onChainFirewall": {
+                      "type": "string"
+                    },
+                    "auditProofHash": {
+                      "type": "string"
+                    },
+                    "verifiedOnChain": {
+                      "type": "boolean"
+                    },
                     "paymentSettled": {
                       "type": "object",
                       "properties": {
-                        "network": { "type": "string" },
-                        "payTo": { "type": "string" },
-                        "txHash": { "type": "string" },
-                        "asset": { "type": "string" },
-                        "amountRaw": { "type": "string" }
+                        "network": {
+                          "type": "string"
+                        },
+                        "payTo": {
+                          "type": "string"
+                        },
+                        "txHash": {
+                          "type": "string"
+                        },
+                        "asset": {
+                          "type": "string"
+                        },
+                        "amountRaw": {
+                          "type": "string"
+                        }
                       }
                     },
-                    "seal": { "type": "string" }
+                    "seal": {
+                      "type": "string"
+                    }
                   }
                 }
               }
             }
           },
-          "402": { "description": "Payment Required (x402)" }
+          "402": {
+            "description": "Payment Required (x402)"
+          }
         }
       }
     },
@@ -168,9 +244,15 @@
           }
         },
         "x-payment-info": {
-          "protocols": ["x402"],
+          "protocols": [
+            "x402"
+          ],
           "pricingMode": "fixed",
-          "price": { "currency": "USDC", "amount": "0.001", "atomicAmount": "1000" },
+          "price": {
+            "currency": "USDC",
+            "amount": "0.001",
+            "atomicAmount": "1000"
+          },
           "network": "eip155:8453",
           "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
           "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
@@ -183,29 +265,49 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "receiptId": { "type": "string" },
-                    "gpuModel": { "type": "string" },
-                    "gpuCount": { "type": "integer" },
+                    "receiptId": {
+                      "type": "string"
+                    },
+                    "gpuModel": {
+                      "type": "string"
+                    },
+                    "gpuCount": {
+                      "type": "integer"
+                    },
                     "quotes": {
                       "type": "array",
                       "items": {
                         "type": "object",
                         "properties": {
-                          "network": { "type": "string" },
-                          "gpuModel": { "type": "string" },
-                          "gpuCount": { "type": "integer" },
-                          "hourlyUsdPerGpu": { "type": "number" },
-                          "oriEquivalentPerHr": { "type": "number" }
+                          "network": {
+                            "type": "string"
+                          },
+                          "gpuModel": {
+                            "type": "string"
+                          },
+                          "gpuCount": {
+                            "type": "integer"
+                          },
+                          "hourlyUsdPerGpu": {
+                            "type": "number"
+                          },
+                          "oriEquivalentPerHr": {
+                            "type": "number"
+                          }
                         }
                       }
                     },
-                    "seal": { "type": "string" }
+                    "seal": {
+                      "type": "string"
+                    }
                   }
                 }
               }
             }
           },
-          "402": { "description": "Payment Required (x402)" }
+          "402": {
+            "description": "Payment Required (x402)"
+          }
         }
       }
     },
@@ -218,7 +320,9 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["payload"],
+                "required": [
+                  "payload"
+                ],
                 "properties": {
                   "payload": {
                     "type": "string",
@@ -236,9 +340,15 @@
           }
         },
         "x-payment-info": {
-          "protocols": ["x402"],
+          "protocols": [
+            "x402"
+          ],
           "pricingMode": "fixed",
-          "price": { "currency": "USDC", "amount": "0.005", "atomicAmount": "5000" },
+          "price": {
+            "currency": "USDC",
+            "amount": "0.005",
+            "atomicAmount": "5000"
+          },
           "network": "eip155:8453",
           "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
           "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
@@ -251,34 +361,70 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "receiptId": { "type": "string" },
-                    "algorithm": { "type": "string" },
-                    "payloadDigest": { "type": "string" },
-                    "attestationCommitment": { "type": "string" },
-                    "attestationMessage": { "type": "string" },
-                    "mlDsa65SignatureBase64": { "type": "string" },
-                    "mlDsa65PublicKeyBase64": { "type": "string" },
-                    "verifyEndpoint": { "type": "string" },
-                    "postQuantumVault": { "type": "string" },
-                    "issuedAt": { "type": "string" },
-                    "verifiedOnChain": { "type": "boolean" },
+                    "receiptId": {
+                      "type": "string"
+                    },
+                    "algorithm": {
+                      "type": "string"
+                    },
+                    "payloadDigest": {
+                      "type": "string"
+                    },
+                    "attestationCommitment": {
+                      "type": "string"
+                    },
+                    "attestationMessage": {
+                      "type": "string"
+                    },
+                    "mlDsa65SignatureBase64": {
+                      "type": "string"
+                    },
+                    "mlDsa65PublicKeyBase64": {
+                      "type": "string"
+                    },
+                    "verifyEndpoint": {
+                      "type": "string"
+                    },
+                    "postQuantumVault": {
+                      "type": "string"
+                    },
+                    "issuedAt": {
+                      "type": "string"
+                    },
+                    "verifiedOnChain": {
+                      "type": "boolean"
+                    },
                     "paymentSettled": {
                       "type": "object",
                       "properties": {
-                        "network": { "type": "string" },
-                        "payTo": { "type": "string" },
-                        "txHash": { "type": "string" },
-                        "asset": { "type": "string" },
-                        "amountRaw": { "type": "string" }
+                        "network": {
+                          "type": "string"
+                        },
+                        "payTo": {
+                          "type": "string"
+                        },
+                        "txHash": {
+                          "type": "string"
+                        },
+                        "asset": {
+                          "type": "string"
+                        },
+                        "amountRaw": {
+                          "type": "string"
+                        }
                       }
                     },
-                    "seal": { "type": "string" }
+                    "seal": {
+                      "type": "string"
+                    }
                   }
                 }
               }
             }
           },
-          "402": { "description": "Payment Required (x402)" }
+          "402": {
+            "description": "Payment Required (x402)"
+          }
         }
       }
     },
@@ -291,7 +437,9 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["content"],
+                "required": [
+                  "content"
+                ],
                 "properties": {
                   "content": {
                     "type": "string",
@@ -304,9 +452,15 @@
           }
         },
         "x-payment-info": {
-          "protocols": ["x402"],
+          "protocols": [
+            "x402"
+          ],
           "pricingMode": "fixed",
-          "price": { "currency": "USDC", "amount": "0.001", "atomicAmount": "1000" },
+          "price": {
+            "currency": "USDC",
+            "amount": "0.001",
+            "atomicAmount": "1000"
+          },
           "network": "eip155:8453",
           "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
           "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
@@ -319,20 +473,46 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "receiptId": { "type": "string" },
-                    "verdict": { "type": "string", "enum": ["ALLOW", "WARN", "BLOCK"] },
-                    "riskScore": { "type": "integer" },
-                    "findingsCount": { "type": "integer" },
-                    "findings": { "type": "array", "items": { "type": "object" } },
-                    "redactedText": { "type": "string" },
-                    "mlDsa65SignatureBase64": { "type": "string" },
-                    "seal": { "type": "string" }
+                    "receiptId": {
+                      "type": "string"
+                    },
+                    "verdict": {
+                      "type": "string",
+                      "enum": [
+                        "ALLOW",
+                        "WARN",
+                        "BLOCK"
+                      ]
+                    },
+                    "riskScore": {
+                      "type": "integer"
+                    },
+                    "findingsCount": {
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "redactedText": {
+                      "type": "string"
+                    },
+                    "mlDsa65SignatureBase64": {
+                      "type": "string"
+                    },
+                    "seal": {
+                      "type": "string"
+                    }
                   }
                 }
               }
             }
           },
-          "402": { "description": "Payment Required (x402)" }
+          "402": {
+            "description": "Payment Required (x402)"
+          }
         }
       }
     },
@@ -345,18 +525,29 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["targetUrl"],
+                "required": [
+                  "targetUrl"
+                ],
                 "properties": {
-                  "targetUrl": { "type": "string", "example": "https://ori-sovereign-portal.chanathep-b.workers.dev" }
+                  "targetUrl": {
+                    "type": "string",
+                    "example": "https://ori-sovereign-portal.chanathep-b.workers.dev"
+                  }
                 }
               }
             }
           }
         },
         "x-payment-info": {
-          "protocols": ["x402"],
+          "protocols": [
+            "x402"
+          ],
           "pricingMode": "fixed",
-          "price": { "currency": "USDC", "amount": "0.001", "atomicAmount": "1000" },
+          "price": {
+            "currency": "USDC",
+            "amount": "0.001",
+            "atomicAmount": "1000"
+          },
           "network": "eip155:8453",
           "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
           "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
@@ -369,16 +560,26 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "receiptId": { "type": "string" },
-                    "trustLevel": { "type": "string" },
-                    "trustScore": { "type": "integer" },
-                    "mlDsa65SignatureBase64": { "type": "string" }
+                    "receiptId": {
+                      "type": "string"
+                    },
+                    "trustLevel": {
+                      "type": "string"
+                    },
+                    "trustScore": {
+                      "type": "integer"
+                    },
+                    "mlDsa65SignatureBase64": {
+                      "type": "string"
+                    }
                   }
                 }
               }
             }
           },
-          "402": { "description": "Payment Required (x402)" }
+          "402": {
+            "description": "Payment Required (x402)"
+          }
         }
       }
     },
@@ -391,20 +592,37 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["to"],
+                "required": [
+                  "to"
+                ],
                 "properties": {
-                  "to": { "type": "string", "example": "0x140A34794519C9dD52538345c1A6BC4779dd38C5" },
-                  "valueWei": { "type": "string", "default": "0" },
-                  "intent": { "type": "string", "default": "Safe transfer" }
+                  "to": {
+                    "type": "string",
+                    "example": "0x140A34794519C9dD52538345c1A6BC4779dd38C5"
+                  },
+                  "valueWei": {
+                    "type": "string",
+                    "default": "0"
+                  },
+                  "intent": {
+                    "type": "string",
+                    "default": "Safe transfer"
+                  }
                 }
               }
             }
           }
         },
         "x-payment-info": {
-          "protocols": ["x402"],
+          "protocols": [
+            "x402"
+          ],
           "pricingMode": "fixed",
-          "price": { "currency": "USDC", "amount": "0.005", "atomicAmount": "5000" },
+          "price": {
+            "currency": "USDC",
+            "amount": "0.005",
+            "atomicAmount": "5000"
+          },
           "network": "eip155:8453",
           "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
           "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
@@ -417,15 +635,27 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "receiptId": { "type": "string" },
-                    "decision": { "type": "string", "enum": ["APPROVED", "BLOCKED"] },
-                    "mlDsa65SignatureBase64": { "type": "string" }
+                    "receiptId": {
+                      "type": "string"
+                    },
+                    "decision": {
+                      "type": "string",
+                      "enum": [
+                        "APPROVED",
+                        "BLOCKED"
+                      ]
+                    },
+                    "mlDsa65SignatureBase64": {
+                      "type": "string"
+                    }
                   }
                 }
               }
             }
           },
-          "402": { "description": "Payment Required (x402)" }
+          "402": {
+            "description": "Payment Required (x402)"
+          }
         }
       }
     },
@@ -440,21 +670,45 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "targetUrl": { "type": "string", "example": "https://ori-sovereign-portal.chanathep-b.workers.dev" },
-                  "erc8004Id": { "type": "integer", "example": 1234477 },
-                  "to": { "type": "string", "example": "0x140A34794519C9dD52538345c1A6BC4779dd38C5" },
-                  "valueWei": { "type": "string", "default": "0" },
-                  "calldata": { "type": "string", "default": "0x" },
-                  "intent": { "type": "string", "default": "Peer x402 payment" }
+                  "targetUrl": {
+                    "type": "string",
+                    "example": "https://ori-sovereign-portal.chanathep-b.workers.dev"
+                  },
+                  "erc8004Id": {
+                    "type": "integer",
+                    "example": 1234477
+                  },
+                  "to": {
+                    "type": "string",
+                    "example": "0x140A34794519C9dD52538345c1A6BC4779dd38C5"
+                  },
+                  "valueWei": {
+                    "type": "string",
+                    "default": "0"
+                  },
+                  "calldata": {
+                    "type": "string",
+                    "default": "0x"
+                  },
+                  "intent": {
+                    "type": "string",
+                    "default": "Peer x402 payment"
+                  }
                 }
               }
             }
           }
         },
         "x-payment-info": {
-          "protocols": ["x402"],
+          "protocols": [
+            "x402"
+          ],
           "pricingMode": "fixed",
-          "price": { "currency": "USDC", "amount": "0.005", "atomicAmount": "5000" },
+          "price": {
+            "currency": "USDC",
+            "amount": "0.005",
+            "atomicAmount": "5000"
+          },
           "network": "eip155:8453",
           "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
           "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
@@ -463,7 +717,9 @@
           "200": {
             "description": "Bundled riskScore, ERC-8004 trust report, txGuardian decision, and ML-DSA-65 certificate"
           },
-          "402": { "description": "Payment Required (x402)" }
+          "402": {
+            "description": "Payment Required (x402)"
+          }
         }
       }
     },
@@ -478,23 +734,36 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "limit": { "type": "integer", "default": 50 }
+                  "limit": {
+                    "type": "integer",
+                    "default": 50
+                  }
                 }
               }
             }
           }
         },
         "x-payment-info": {
-          "protocols": ["x402"],
+          "protocols": [
+            "x402"
+          ],
           "pricingMode": "fixed",
-          "price": { "currency": "USDC", "amount": "0.001", "atomicAmount": "1000" },
+          "price": {
+            "currency": "USDC",
+            "amount": "0.001",
+            "atomicAmount": "1000"
+          },
           "network": "eip155:8453",
           "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
           "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
         },
         "responses": {
-          "200": { "description": "Threat Intelligence Feed + ML-DSA-65 signature" },
-          "402": { "description": "Payment Required (x402)" }
+          "200": {
+            "description": "Threat Intelligence Feed + ML-DSA-65 signature"
+          },
+          "402": {
+            "description": "Payment Required (x402)"
+          }
         }
       }
     },
@@ -509,23 +778,36 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "wallet": { "type": "string", "description": "0x EVM wallet address on Base Mainnet" }
+                  "wallet": {
+                    "type": "string",
+                    "description": "0x EVM wallet address on Base Mainnet"
+                  }
                 }
               }
             }
           }
         },
         "x-payment-info": {
-          "protocols": ["x402"],
+          "protocols": [
+            "x402"
+          ],
           "pricingMode": "fixed",
-          "price": { "currency": "USDC", "amount": "2.50", "atomicAmount": "2500000" },
+          "price": {
+            "currency": "USDC",
+            "amount": "2.50",
+            "atomicAmount": "2500000"
+          },
           "network": "eip155:8453",
           "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
           "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
         },
         "responses": {
-          "200": { "description": "Signed #10 $ORI-SOUL certification receipt" },
-          "402": { "description": "Payment Required (x402)" }
+          "200": {
+            "description": "Signed #10 $ORI-SOUL certification receipt"
+          },
+          "402": {
+            "description": "Payment Required (x402)"
+          }
         }
       }
     },
@@ -540,26 +822,45 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "to": { "type": "string" },
-                  "data": { "type": "string" },
-                  "value": { "type": "string" },
-                  "chainId": { "type": "integer", "default": 8453 }
+                  "to": {
+                    "type": "string"
+                  },
+                  "data": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "string"
+                  },
+                  "chainId": {
+                    "type": "integer",
+                    "default": 8453
+                  }
                 }
               }
             }
           }
         },
         "x-payment-info": {
-          "protocols": ["x402"],
+          "protocols": [
+            "x402"
+          ],
           "pricingMode": "fixed",
-          "price": { "currency": "USDC", "amount": "0.002", "atomicAmount": "2000" },
+          "price": {
+            "currency": "USDC",
+            "amount": "0.002",
+            "atomicAmount": "2000"
+          },
           "network": "eip155:8453",
           "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
           "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
         },
         "responses": {
-          "200": { "description": "Guardrail decision + ML-DSA-65 signature" },
-          "402": { "description": "Payment Required (x402)" }
+          "200": {
+            "description": "Guardrail decision + ML-DSA-65 signature"
+          },
+          "402": {
+            "description": "Payment Required (x402)"
+          }
         }
       }
     },
@@ -574,24 +875,38 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "txHash": { "type": "string" },
-                  "target": { "type": "string" }
+                  "txHash": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "string"
+                  }
                 }
               }
             }
           }
         },
         "x-payment-info": {
-          "protocols": ["x402"],
+          "protocols": [
+            "x402"
+          ],
           "pricingMode": "fixed",
-          "price": { "currency": "USDC", "amount": "0.01", "atomicAmount": "10000" },
+          "price": {
+            "currency": "USDC",
+            "amount": "0.01",
+            "atomicAmount": "10000"
+          },
           "network": "eip155:8453",
           "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
           "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
         },
         "responses": {
-          "200": { "description": "Cross-chain bridge audit + dual signature" },
-          "402": { "description": "Payment Required (x402)" }
+          "200": {
+            "description": "Cross-chain bridge audit + dual signature"
+          },
+          "402": {
+            "description": "Payment Required (x402)"
+          }
         }
       }
     },
@@ -606,24 +921,39 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "validator": { "type": "string" },
-                  "chainId": { "type": "integer", "default": 1 }
+                  "validator": {
+                    "type": "string"
+                  },
+                  "chainId": {
+                    "type": "integer",
+                    "default": 1
+                  }
                 }
               }
             }
           }
         },
         "x-payment-info": {
-          "protocols": ["x402"],
+          "protocols": [
+            "x402"
+          ],
           "pricingMode": "fixed",
-          "price": { "currency": "USDC", "amount": "0.01", "atomicAmount": "10000" },
+          "price": {
+            "currency": "USDC",
+            "amount": "0.01",
+            "atomicAmount": "10000"
+          },
           "network": "eip155:8453",
           "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
           "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
         },
         "responses": {
-          "200": { "description": "Dual-signed validator certification" },
-          "402": { "description": "Payment Required (x402)" }
+          "200": {
+            "description": "Dual-signed validator certification"
+          },
+          "402": {
+            "description": "Payment Required (x402)"
+          }
         }
       }
     },
@@ -638,25 +968,41 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "netuid": { "type": "integer" },
-                  "hotkey": { "type": "string" },
-                  "output": { "type": "string" }
+                  "netuid": {
+                    "type": "integer"
+                  },
+                  "hotkey": {
+                    "type": "string"
+                  },
+                  "output": {
+                    "type": "string"
+                  }
                 }
               }
             }
           }
         },
         "x-payment-info": {
-          "protocols": ["x402"],
+          "protocols": [
+            "x402"
+          ],
           "pricingMode": "fixed",
-          "price": { "currency": "USDC", "amount": "0.005", "atomicAmount": "5000" },
+          "price": {
+            "currency": "USDC",
+            "amount": "0.005",
+            "atomicAmount": "5000"
+          },
           "network": "eip155:8453",
           "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
           "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
         },
         "responses": {
-          "200": { "description": "Bittensor certification + dual signature" },
-          "402": { "description": "Payment Required (x402)" }
+          "200": {
+            "description": "Bittensor certification + dual signature"
+          },
+          "402": {
+            "description": "Payment Required (x402)"
+          }
         }
       }
     },
@@ -671,24 +1017,38 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "network": { "type": "string" },
-                  "operator": { "type": "string" }
+                  "network": {
+                    "type": "string"
+                  },
+                  "operator": {
+                    "type": "string"
+                  }
                 }
               }
             }
           }
         },
         "x-payment-info": {
-          "protocols": ["x402"],
+          "protocols": [
+            "x402"
+          ],
           "pricingMode": "fixed",
-          "price": { "currency": "USDC", "amount": "0.01", "atomicAmount": "10000" },
+          "price": {
+            "currency": "USDC",
+            "amount": "0.01",
+            "atomicAmount": "10000"
+          },
           "network": "eip155:8453",
           "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
           "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
         },
         "responses": {
-          "200": { "description": "Multi-chain validator certification receipt" },
-          "402": { "description": "Payment Required (x402)" }
+          "200": {
+            "description": "Multi-chain validator certification receipt"
+          },
+          "402": {
+            "description": "Payment Required (x402)"
+          }
         }
       }
     },
@@ -703,25 +1063,44 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "prompt": { "type": "string" },
-                  "response": { "type": "string" },
-                  "items": { "type": "array", "items": { "type": "object" } }
+                  "prompt": {
+                    "type": "string"
+                  },
+                  "response": {
+                    "type": "string"
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  }
                 }
               }
             }
           }
         },
         "x-payment-info": {
-          "protocols": ["x402"],
+          "protocols": [
+            "x402"
+          ],
           "pricingMode": "fixed",
-          "price": { "currency": "USDC", "amount": "0.01", "atomicAmount": "10000" },
+          "price": {
+            "currency": "USDC",
+            "amount": "0.01",
+            "atomicAmount": "10000"
+          },
           "network": "eip155:8453",
           "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
           "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
         },
         "responses": {
-          "200": { "description": "Signed RLHF/DPO reward scores + #19 EIP-712 attestation" },
-          "402": { "description": "Payment Required (x402)" }
+          "200": {
+            "description": "Signed RLHF/DPO reward scores + #19 EIP-712 attestation"
+          },
+          "402": {
+            "description": "Payment Required (x402)"
+          }
         }
       }
     },
@@ -736,24 +1115,39 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "artifactId": { "type": "integer", "default": 1 },
-                  "licensee": { "type": "string" }
+                  "artifactId": {
+                    "type": "integer",
+                    "default": 1
+                  },
+                  "licensee": {
+                    "type": "string"
+                  }
                 }
               }
             }
           }
         },
         "x-payment-info": {
-          "protocols": ["x402"],
+          "protocols": [
+            "x402"
+          ],
           "pricingMode": "fixed",
-          "price": { "currency": "USDC", "amount": "2.50", "atomicAmount": "2500000" },
+          "price": {
+            "currency": "USDC",
+            "amount": "2.50",
+            "atomicAmount": "2500000"
+          },
           "network": "eip155:8453",
           "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
           "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
         },
         "responses": {
-          "200": { "description": "Licensed 36-pair Golden DPO suite + #19 certificate" },
-          "402": { "description": "Payment Required (x402)" }
+          "200": {
+            "description": "Licensed 36-pair Golden DPO suite + #19 certificate"
+          },
+          "402": {
+            "description": "Payment Required (x402)"
+          }
         }
       }
     },
@@ -768,26 +1162,44 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "modelId": { "type": "string" },
-                  "baseModel": { "type": "string" },
-                  "epochsCompleted": { "type": "integer" },
-                  "finalLoss": { "type": "number" }
+                  "modelId": {
+                    "type": "string"
+                  },
+                  "baseModel": {
+                    "type": "string"
+                  },
+                  "epochsCompleted": {
+                    "type": "integer"
+                  },
+                  "finalLoss": {
+                    "type": "number"
+                  }
                 }
               }
             }
           }
         },
         "x-payment-info": {
-          "protocols": ["x402"],
+          "protocols": [
+            "x402"
+          ],
           "pricingMode": "fixed",
-          "price": { "currency": "USDC", "amount": "1.00", "atomicAmount": "1000000" },
+          "price": {
+            "currency": "USDC",
+            "amount": "1.00",
+            "atomicAmount": "1000000"
+          },
           "network": "eip155:8453",
           "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
           "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
         },
         "responses": {
-          "200": { "description": "Dual-signed AI-BOM certificate" },
-          "402": { "description": "Payment Required (x402)" }
+          "200": {
+            "description": "Dual-signed AI-BOM certificate"
+          },
+          "402": {
+            "description": "Payment Required (x402)"
+          }
         }
       }
     },
@@ -802,27 +1214,54 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "action": { "type": "string", "enum": ["download", "upload"], "default": "download" },
-                  "artifactId": { "type": "string", "description": "Optional #15 marketplace artifactId (e.g. art_15_1, art_15_2, art_15_3, art_15_4)" },
-                  "jobId": { "type": "string" },
-                  "fileName": { "type": "string" },
-                  "expiresSeconds": { "type": "integer", "default": 900 }
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "download",
+                      "upload"
+                    ],
+                    "default": "download"
+                  },
+                  "artifactId": {
+                    "type": "string",
+                    "description": "Optional #15 marketplace artifactId (e.g. art_15_1, art_15_2, art_15_3, art_15_4)"
+                  },
+                  "jobId": {
+                    "type": "string"
+                  },
+                  "fileName": {
+                    "type": "string"
+                  },
+                  "expiresSeconds": {
+                    "type": "integer",
+                    "default": 900
+                  }
                 }
               }
             }
           }
         },
         "x-payment-info": {
-          "protocols": ["x402"],
+          "protocols": [
+            "x402"
+          ],
           "pricingMode": "fixed",
-          "price": { "currency": "USDC", "amount": "0.05", "atomicAmount": "50000" },
+          "price": {
+            "currency": "USDC",
+            "amount": "0.05",
+            "atomicAmount": "50000"
+          },
           "network": "eip155:8453",
           "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
           "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
         },
         "responses": {
-          "200": { "description": "15-min B2_PRESIGNED_V4 URL + optional #15 royalty split" },
-          "402": { "description": "Payment Required (x402)" }
+          "200": {
+            "description": "15-min B2_PRESIGNED_V4 URL + optional #15 royalty split"
+          },
+          "402": {
+            "description": "Payment Required (x402)"
+          }
         }
       }
     },
@@ -831,7 +1270,9 @@
         "summary": "ORI Functional Soul & Covenantal AI Ontology (v2.0.0 Open Standard)",
         "description": "Free zero-D1-overhead open standard JSON schema synthesizing Tanakh, Babylonian Talmud, Rabbinic Midrash, and Zohar/Kabbalah into 5 soul layers, 5 cognitive pipeline faculties, 12 computational primitives mapped across all 20 Base Mainnet contracts, and the Two Souls DPO schema powering art_15_4.",
         "responses": {
-          "200": { "description": "Functional Soul Ontology v2.0 JSON document" }
+          "200": {
+            "description": "Functional Soul Ontology v2.0 JSON document"
+          }
         }
       }
     },
@@ -840,8 +1281,12 @@
         "summary": "ORI Soul & Two-Souls Diagnostic Evaluator (0 D1 reads)",
         "description": "Evaluates a SOUL.md, system prompt, or agent response across the 5 soul layers, 5 cognitive pipeline stages, Two Souls balance (Nefesh HaBahamit vs Nefesh HaElokit), dual-voice Machloket (#06/#02), and optional #13 Teshuvah quarantine with dual #19 EIP-712 + ML-DSA-65 attestation.",
         "responses": {
-          "200": { "description": "Soul evaluation report" },
-          "400": { "description": "Missing text field" }
+          "200": {
+            "description": "Soul evaluation report"
+          },
+          "400": {
+            "description": "Missing text field"
+          }
         }
       }
     },
@@ -849,7 +1294,9 @@
       "get": {
         "summary": "Teshuvah Quarantine & Redemption Status (#13 -> #10)",
         "responses": {
-          "200": { "description": "Current Teshuvah state record" }
+          "200": {
+            "description": "Current Teshuvah state record"
+          }
         }
       }
     },
@@ -857,8 +1304,12 @@
       "post": {
         "summary": "Submit Teshuvah Remediation for Deterministic Restoration (#13 -> #10)",
         "responses": {
-          "200": { "description": "RESTORED with dual #19 + ML-DSA-65 Teshuvah receipt" },
-          "422": { "description": "Still QUARANTINED with remaining checklist" }
+          "200": {
+            "description": "RESTORED with dual #19 + ML-DSA-65 Teshuvah receipt"
+          },
+          "422": {
+            "description": "Still QUARANTINED with remaining checklist"
+          }
         }
       }
     },
@@ -866,7 +1317,9 @@
       "get": {
         "summary": "Machloket L'Shem Shamayim Dual-Voice Dissent Ledger (#06 + #02)",
         "responses": {
-          "200": { "description": "Recent dissent entries with #02 AnchorRegistry digests" }
+          "200": {
+            "description": "Recent dissent entries with #02 AnchorRegistry digests"
+          }
         }
       }
     },
@@ -874,7 +1327,9 @@
       "get": {
         "summary": "Shmita 7-Day Pruning Status (#07 QuantumShmitaJubilee)",
         "responses": {
-          "200": { "description": "Shmita cycle status" }
+          "200": {
+            "description": "Shmita cycle status"
+          }
         }
       }
     },
@@ -882,8 +1337,12 @@
       "post": {
         "summary": "Trigger Shmita 7-Day KV Pruning Cycle (#07, 60s cooldown)",
         "responses": {
-          "200": { "description": "Shmita pruning summary" },
-          "429": { "description": "Cooldown active" }
+          "200": {
+            "description": "Shmita pruning summary"
+          },
+          "429": {
+            "description": "Cooldown active"
+          }
         }
       }
     },
@@ -897,27 +1356,87 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["text"],
+                "required": [
+                  "text"
+                ],
                 "properties": {
-                  "text": { "type": "string", "description": "SOUL.md, system prompt, or agent output text to evaluate." },
-                  "subject": { "type": "string", "description": "Optional wallet or agent identifier (enables Teshuvah quarantine tracking)." },
-                  "mode": { "type": "string", "default": "soul_audit" }
+                  "text": {
+                    "type": "string",
+                    "description": "SOUL.md, system prompt, or agent output text to evaluate."
+                  },
+                  "subject": {
+                    "type": "string",
+                    "description": "Optional wallet or agent identifier (enables Teshuvah quarantine tracking)."
+                  },
+                  "mode": {
+                    "type": "string",
+                    "default": "soul_audit"
+                  }
                 }
               }
             }
           }
         },
         "x-payment-info": {
-          "protocols": ["x402"],
+          "protocols": [
+            "x402"
+          ],
           "pricingMode": "fixed",
-          "price": { "currency": "USDC", "amount": "0.01", "atomicAmount": "10000" },
+          "price": {
+            "currency": "USDC",
+            "amount": "0.01",
+            "atomicAmount": "10000"
+          },
           "network": "eip155:8453",
           "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
           "payTo": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
         },
         "responses": {
-          "200": { "description": "Certified soul evaluation with dual #19 EIP-712 + ML-DSA-65 attestation" },
-          "402": { "description": "Payment Required (x402)" }
+          "200": {
+            "description": "Certified soul evaluation with dual #19 EIP-712 + ML-DSA-65 attestation"
+          },
+          "402": {
+            "description": "Payment Required (x402)"
+          }
+        }
+      }
+    },
+    "/api/v1/dignity-gate/spec": {
+      "get": {
+        "summary": "ORI-DIGNITY-GATE-V2 Open Spec, Core Ontology v1.1.0 & 5-Stage PoR Protocol",
+        "description": "Zero-D1 / Zero-KV static specification including Mind/Consciousness/Free Will/Moral Agency ontology (TH/EN), Draft-07 JSON Schema, and Proof-of-Responsibility stages.",
+        "responses": {
+          "200": {
+            "description": "Open specification payload"
+          }
+        }
+      }
+    },
+    "/api/v1/dignity-gate/evaluate": {
+      "post": {
+        "summary": "Free Pre-Action Dignity Gate Evaluation (PoR + Reward-Hacking Override)",
+        "description": "Evaluates candidate computed_options across hard safety invariants, instinct_bias signals, and dignity_preservation_score (>= 0.85). Emits canonical SHA-256 audit_hash and optional DPO training pair on override.",
+        "responses": {
+          "200": {
+            "description": "Decision envelope with PASS, HOLD, or REJECT verdict"
+          },
+          "400": {
+            "description": "Missing raw_intent or computed_options"
+          }
+        }
+      }
+    },
+    "/api/v1/x402/dignity-gate/attest": {
+      "post": {
+        "summary": "Certified Dual-Signature Proof-of-Responsibility Attestation ($0.01 Base USDC x402)",
+        "description": "Runs ORI-DIGNITY-GATE-V2 and signs the resulting audit_hash with both #19 EIP-712 (Base Mainnet 8453) and NIST FIPS 204 ML-DSA-65. Settles via $0.01 Base USDC x402 -> #18 or Stripe Pro X-ORI-API-KEY.",
+        "responses": {
+          "200": {
+            "description": "Dual-signed PoR receipt"
+          },
+          "402": {
+            "description": "x402 payment required"
+          }
         }
       }
     }

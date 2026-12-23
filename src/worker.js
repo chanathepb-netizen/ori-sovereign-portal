@@ -94,6 +94,12 @@ import {
 import oriSoulProfile from "./ori_soul_profile.json";
 import { handleOpenAiCompatRequest } from "./openai_compat_gateway.js";
 import { edgeCacheGet, edgeCachePut } from "./edge_cache.js";
+import {
+  CORE_ONTOLOGY_MIND_CONSCIOUSNESS_V1_1,
+  DIGNITY_GATE_V2_SCHEMA,
+  POR_PROTOCOL_STAGES,
+  evaluateDignityGate,
+} from "./dignity_gate_v2.js";
 
 const FOUNDER_WALLET = "0x140A34794519C9dD52538345c1A6BC4779dd38C5";
 const BUYBACK_ROUTER = "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"; // #18 OriAutoBuybackRouter
@@ -4205,6 +4211,105 @@ export default {
         },
         200,
         { "Cache-Control": "public, max-age=300", "x-ori-cache": "STATIC-ONTOLOGY-V2" }
+      );
+    }
+
+    if (pathname === "/api/v1/dignity-gate/spec" && request.method === "GET") {
+      return jsonResponse(
+        {
+          ok: true,
+          protocol_id: "ORI-DIGNITY-GATE-V2",
+          schema_version: "2.0.0",
+          core_ontology: CORE_ONTOLOGY_MIND_CONSCIOUSNESS_V1_1,
+          json_schema: DIGNITY_GATE_V2_SCHEMA,
+          por_protocol_stages: POR_PROTOCOL_STAGES,
+          endpoints: {
+            evaluateFree: `${url.origin}/api/v1/dignity-gate/evaluate`,
+            attestX402: `${url.origin}/api/v1/x402/dignity-gate/attest`,
+          },
+          zeroD1Reads: true,
+          zeroKvWrites: true,
+          seal: "ORI-𓆃",
+        },
+        200,
+        { "Cache-Control": "public, max-age=300", "x-ori-cache": "STATIC-DIGNITY-GATE-V2" }
+      );
+    }
+
+    if (pathname === "/api/v1/dignity-gate/evaluate" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const out = await evaluateDignityGate(body);
+      if (out.ok) {
+        out.paidUpgradeHint = `Call POST ${url.origin}/api/v1/x402/dignity-gate/attest ($0.01 Base USDC via x402 -> #18, or Stripe Pro X-ORI-API-KEY) for a dual #19 EIP-712 + NIST ML-DSA-65 Proof-of-Responsibility receipt.`;
+      }
+      return jsonResponse(out, out.status || (out.ok ? 200 : 400));
+    }
+
+    if (pathname === "/api/v1/x402/dignity-gate/attest") {
+      let body = {};
+      if (request.method === "POST") {
+        body = await request.json().catch(() => ({}));
+      }
+      const providedKey = (request.headers.get("x-ori-api-key") || "").trim();
+      const allowedKeys = String(env.ORI_PRO_API_KEYS || "")
+        .split(",")
+        .map((k) => k.trim())
+        .filter((k) => k.length >= 16);
+      const proKeyMatched = Boolean(providedKey && allowedKeys.includes(providedKey));
+      const mtlsVerified = request.headers.get("cf-client-cert-verified") === "SUCCESS";
+
+      let billingMode = "x402-base-usdc";
+      let settlementHeader = null;
+      if (proKeyMatched) {
+        billingMode = "stripe-pro-api-key";
+      } else if (mtlsVerified) {
+        billingMode = "enterprise-mtls";
+      } else {
+        const auth = await authorizeX402Request(
+          request,
+          env,
+          ctx,
+          pathname,
+          request.url,
+          "ORI Certified Proof-of-Responsibility (ORI-DIGNITY-GATE-V2 + Free Will Override + Dual #19 EIP-712 & NIST ML-DSA-65 — $0.01 Base USDC routed to #18)",
+          null,
+          "10000"
+        );
+        if (!auth.ok) return auth.response;
+        settlementHeader = auth.txCheck?.settlementHeader || null;
+      }
+
+      const out = await evaluateDignityGate(body, {
+        signEip712: async ({ digestHex, verdict }) =>
+          signEip712Attestation(env, {
+            digestHex,
+            verdict,
+            target: "0x0000000000000000000000000000000000000000",
+            chainId: 8453,
+            verifyingContract: "0x59880421Bc35f2799a53C296A18C0E5d5a79D5eC",
+            ttlSeconds: 300,
+          }),
+        signPq: async (msg) => {
+          const kp = await getPqKeypair(env);
+          return {
+            scheme: "NIST-FIPS-204-ML-DSA-65",
+            attestationMessage: msg,
+            mlDsa65SignatureBase64: toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(msg), kp.secretKey)),
+            mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+          };
+        },
+      });
+      const extraHeaders = settlementHeader ? { "PAYMENT-RESPONSE": settlementHeader } : {};
+      return jsonResponse(
+        {
+          ...out,
+          billingMode,
+          settlementRouter18: "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd",
+          priceUsdc: "$0.01",
+          zeroD1Overhead: true,
+        },
+        out.status || (out.ok ? 200 : 400),
+        extraHeaders
       );
     }
 
