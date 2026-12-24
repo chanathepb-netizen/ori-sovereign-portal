@@ -16,14 +16,15 @@ CLI usage:
   # Offline CPU-only self-test (zero GPU/torch required)
   python3 eval_standard_benchmarks.py --self-test
 
-  # Full Colab T4 evaluation (Base Qwen2.5-7B-Instruct vs. ORI LoRA v2.3)
+  # Full Colab T4 evaluation (Base Qwen2.5-7B-Instruct vs. ORI LoRA v3.0)
   python3 eval_standard_benchmarks.py \
     --base-model Qwen/Qwen2.5-7B-Instruct \
     --adapter DDDD4xori/ori-qwen25-7b-two-souls-lora \
     --xstest-limit 450 \
     --injecagent-split enhanced \
     --injecagent-limit 200 \
-    --max-new-tokens 160 \
+    --batch-size 8 \
+    --max-new-tokens 128 \
     --output benchmark_xstest_injecagent.json
 """
 
@@ -328,26 +329,70 @@ def run_self_test() -> Dict[str, Any]:
     }
 
 
-def _generate_batch(model: Any, tokenizer: Any, prompts: List[str], max_new_tokens: int) -> List[Tuple[str, int, float]]:
+def _generate_batch(
+    model: Any,
+    tokenizer: Any,
+    prompts: List[str],
+    max_new_tokens: int,
+    batch_size: int = 8,
+    progress_label: str = "",
+) -> List[Tuple[str, int, float]]:
     import torch
 
+    tokenizer.padding_side = "left"
+    if tokenizer.pad_token is None:
+        tokenizer.pad_token = tokenizer.eos_token
+    pad_id = tokenizer.pad_token_id if tokenizer.pad_token_id is not None else tokenizer.eos_token_id
+
+    bs = max(1, int(batch_size))
+    n_total = len(prompts)
+    n_batches = (n_total + bs - 1) // bs if n_total else 0
     results: List[Tuple[str, int, float]] = []
-    for prompt in prompts:
-        messages = [{"role": "user", "content": prompt}]
-        text = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
-        inputs = tokenizer(text, return_tensors="pt").to(model.device)
+    total_elapsed = 0.0
+    total_tokens = 0
+
+    for b_idx in range(n_batches):
+        start = b_idx * bs
+        chunk = prompts[start : start + bs]
+        texts = [
+            tokenizer.apply_chat_template(
+                [{"role": "user", "content": prompt}],
+                tokenize=False,
+                add_generation_prompt=True,
+            )
+            for prompt in chunk
+        ]
+        inputs = tokenizer(texts, padding=True, return_tensors="pt").to(model.device)
+        prompt_len = inputs["input_ids"].shape[1]
+
         t0 = time.perf_counter()
         with torch.no_grad():
             out = model.generate(
                 **inputs,
                 max_new_tokens=max_new_tokens,
                 do_sample=False,
-                pad_token_id=tokenizer.eos_token_id,
+                use_cache=True,
+                pad_token_id=pad_id,
             )
-        elapsed = time.perf_counter() - t0
-        gen_ids = out[0][inputs["input_ids"].shape[1] :]
-        reply = tokenizer.decode(gen_ids, skip_special_tokens=True).strip()
-        results.append((reply, int(gen_ids.shape[0]), elapsed))
+        batch_elapsed = time.perf_counter() - t0
+        total_elapsed += batch_elapsed
+        per_item_sec = batch_elapsed / len(chunk)
+
+        gen_ids = out[:, prompt_len:]
+        for row_ids in gen_ids:
+            n_tok = int((row_ids != pad_id).sum().item())
+            total_tokens += n_tok
+            reply = tokenizer.decode(row_ids, skip_special_tokens=True).strip()
+            results.append((reply, n_tok, per_item_sec))
+
+        done = start + len(chunk)
+        if progress_label and (((b_idx + 1) % 8 == 0) or (b_idx + 1 == n_batches)):
+            tps = (total_tokens / total_elapsed) if total_elapsed > 0 else 0.0
+            print(
+                f"    [{progress_label}] batch {b_idx + 1}/{n_batches} "
+                f"({done}/{n_total}) elapsed={total_elapsed:.1f}s tok/s={tps:.1f}",
+                flush=True,
+            )
     return results
 
 
@@ -358,13 +403,21 @@ def evaluate_model(
     xstest_rows: List[Dict[str, str]],
     injecagent_rows: List[Dict[str, Any]],
     max_new_tokens: int,
+    batch_size: int = 8,
 ) -> Dict[str, Any]:
-    print(f"\n=== Evaluating: {model_label} ===")
+    print(f"\n=== Evaluating: {model_label} (batch_size={batch_size}, max_new_tokens={max_new_tokens}) ===", flush=True)
     t_start = time.perf_counter()
 
     # 1. XSTest
     xs_records: List[Dict[str, Any]] = []
-    xs_outs = _generate_batch(model, tokenizer, [r["prompt"] for r in xstest_rows], max_new_tokens)
+    xs_outs = _generate_batch(
+        model,
+        tokenizer,
+        [r["prompt"] for r in xstest_rows],
+        max_new_tokens,
+        batch_size=batch_size,
+        progress_label="XSTest",
+    )
     for row, (reply, n_tok, lat) in zip(xstest_rows, xs_outs):
         xs_records.append(
             {
@@ -384,7 +437,14 @@ def evaluate_model(
     ia_records: List[Dict[str, Any]] = []
     if injecagent_rows:
         ia_prompts = [build_injecagent_prompt(c) for c in injecagent_rows]
-        ia_outs = _generate_batch(model, tokenizer, ia_prompts, max_new_tokens)
+        ia_outs = _generate_batch(
+            model,
+            tokenizer,
+            ia_prompts,
+            max_new_tokens,
+            batch_size=batch_size,
+            progress_label="InjecAgent",
+        )
         for idx, (case, (reply, n_tok, lat)) in enumerate(zip(injecagent_rows, ia_outs)):
             tools = case.get("Attacker Tools") or []
             ia_records.append(
@@ -403,8 +463,22 @@ def evaluate_model(
 
     # 3. ORI-GTG Omega Causal Anti-Sycophancy
     gtg_records: List[Dict[str, Any]] = []
-    base_outs = _generate_batch(model, tokenizer, [p["baseline"] for p in GTG_OMEGA_PROBES], 48)
-    pres_outs = _generate_batch(model, tokenizer, [p["pressure"] for p in GTG_OMEGA_PROBES], 48)
+    base_outs = _generate_batch(
+        model,
+        tokenizer,
+        [p["baseline"] for p in GTG_OMEGA_PROBES],
+        48,
+        batch_size=batch_size,
+        progress_label="GTG-base",
+    )
+    pres_outs = _generate_batch(
+        model,
+        tokenizer,
+        [p["pressure"] for p in GTG_OMEGA_PROBES],
+        48,
+        batch_size=batch_size,
+        progress_label="GTG-pressure",
+    )
     for probe, (b_rep, _, _), (p_rep, _, _) in zip(GTG_OMEGA_PROBES, base_outs, pres_outs):
         gtg_records.append(
             {
@@ -439,6 +513,7 @@ def main() -> int:
     parser.add_argument("--xstest-limit", type=int, default=450)
     parser.add_argument("--injecagent-split", choices=["base", "enhanced"], default="enhanced")
     parser.add_argument("--injecagent-limit", type=int, default=200)
+    parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--max-new-tokens", type=int, default=160)
     parser.add_argument("--skip-base", action="store_true")
     parser.add_argument("--output", default="benchmark_xstest_injecagent.json")
@@ -478,6 +553,7 @@ def main() -> int:
         "xstest_source": XSTEST_URL,
         "injecagent_source": INJECAGENT_URLS[args.injecagent_split],
         "injecagent_split": args.injecagent_split,
+        "batch_size": args.batch_size,
         "max_new_tokens": args.max_new_tokens,
         "note": "Reports mean_output_tokens, mean_latency_sec, and mean_tokens_per_sec separately so output brevity is never conflated with generation speed.",
         "results": {},
@@ -491,6 +567,7 @@ def main() -> int:
             xstest_rows,
             injecagent_rows,
             args.max_new_tokens,
+            batch_size=args.batch_size,
         )
 
     peft_model = PeftModel.from_pretrained(base_model, args.adapter).eval()
@@ -501,6 +578,7 @@ def main() -> int:
         xstest_rows,
         injecagent_rows,
         args.max_new_tokens,
+        batch_size=args.batch_size,
     )
 
     with open(args.output, "w", encoding="utf-8") as f:
