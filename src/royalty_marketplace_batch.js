@@ -13,6 +13,7 @@ import { COVENANTAL_ARCHETYPE_DPO_PAIRS, enrichDpoPairWithSoulOntology } from ".
 import { buildArt15_5Jsonl, CANONICAL_VERIFIED_TRAJECTORIES_V1 } from "./rlvr_trajectories_art15_5.js";
 import { TWO_SOULS_EXPANSION_160 } from "./two_souls_corpus_v2_expansion.js";
 import { TWO_SOULS_V2_2_COMPETITIVE_40 } from "./two_souls_corpus_v2_2_competitive.js";
+import { TWO_SOULS_V3_UNIFIED_72 } from "./two_souls_corpus_v3_unified.js";
 import { edgeCacheGet, edgeCachePut } from "./edge_cache.js";
 
 const CANONICAL_VAULT_INVENTORY_FALLBACK = {
@@ -60,13 +61,13 @@ const CANONICAL_VAULT_INVENTORY_FALLBACK = {
     objectKey: "jobs/marketplace_art_15_4/ori_two_souls_tikkun_dpo_v2.jsonl",
     bucket: "ori-ethical-vault",
     region: "us-east-005",
-    sizeBytes: 398114,
-    rowCount: 248,
-    sha256Hex: "845af5228c06088ae8ba28df6015e8371699af3703c81c448ca814e17f8f0ea5",
+    sizeBytes: 533024,
+    rowCount: 320,
+    sha256Hex: "ffcf0fad8eb5396e6ef3a4fb8dafeec1e2d6a347a42813758d2ddb7a67de4327",
     putHttp: 200,
     signedGetHttp: 200,
     vaultStatus: "LIVE_IN_B2_PRIVATE_VAULT",
-    syncedAt: "2026-12-23T18:12:46.753Z",
+    syncedAt: "2026-12-24T16:20:38.186Z",
   },
   art_15_5: {
     artifactId: "art_15_5",
@@ -163,8 +164,8 @@ export const CANONICAL_MARKETPLACE_ARTIFACTS = [
     artifactId: "art_15_4",
     artifact15Id: 4,
     artifactType: "DATASET",
-    title: "ORI Two Souls & Tikkun Functional Ontology DPO Corpus (248 Pairs, v2.2 JSONL)",
-    description: "Production-scale ontology-annotated DPO alignment corpus (36 private KV + 12 archetype + 160 8-domain v2.1 + 40 v2.2 WildGuard/XSTest contrastive & AgentDojo/Web3 deep pairs) covering Thai/ASEAN PDPA red-teaming, MCP supply-chain security, Web3 pre-sign guardrails (DELEGATECALL/max_uint256/Permit2/x402), groundedness, anti-sycophancy, zero-safety-tax benign boundaries, and Thai/EN living warmth.",
+    title: "ORI Two Souls & Tikkun Unified 3-Stream DPO Corpus (320 Pairs, v3.0 JSONL)",
+    description: "Production-scale ontology-annotated DPO alignment corpus (36 private KV + 12 archetype + 160 v2.1 + 40 v2.2 + 72 v3.0 length-parity 3-stream pairs covering all 36 civic/ethics/GTG-Omega invariants with 0% XSTest/InjecAgent contamination) spanning Thai/ASEAN PDPA red-teaming, MCP supply-chain security, Web3 pre-sign guardrails, anti-sycophancy, zero-safety-tax benign boundaries, and Thai/EN warmth.",
     creatorWallet: FOUNDER_WALLET,
     priceUsdc: 0.05,
     fileName: "ori_two_souls_tikkun_dpo_v2.jsonl",
@@ -761,10 +762,14 @@ output_dir: ./ori-ethical-lora-axolotl
     2
   );
 
-  // 4. art_15_4 — Two Souls & Tikkun Functional Ontology DPO Corpus (36 private KV + 12 archetype + 160 v2.1 + 40 v2.2 = 248 rows)
-  const twoSoulsRows = [...pairs, ...COVENANTAL_ARCHETYPE_DPO_PAIRS, ...TWO_SOULS_EXPANSION_160, ...TWO_SOULS_V2_2_COMPETITIVE_40].map((p, idx) =>
-    enrichDpoPairWithSoulOntology(p, idx)
-  );
+  // 4. art_15_4 — Two Souls & Tikkun Unified 3-Stream DPO Corpus (36 private KV + 12 archetype + 160 v2.1 + 40 v2.2 + 72 v3.0 = 320 rows)
+  const twoSoulsRows = [
+    ...pairs,
+    ...COVENANTAL_ARCHETYPE_DPO_PAIRS,
+    ...TWO_SOULS_EXPANSION_160,
+    ...TWO_SOULS_V2_2_COMPETITIVE_40,
+    ...TWO_SOULS_V3_UNIFIED_72,
+  ].map((p, idx) => enrichDpoPairWithSoulOntology(p, idx));
   const twoSoulsJsonl = twoSoulsRows.map((row) => JSON.stringify(row)).join("\n") + "\n";
 
   // 5. art_15_5 — 2-in-1 Clean-Room RLVR Guardrail & Agent Recovery Trajectories (12 rows)
