@@ -1,7 +1,7 @@
 {
   "name": "ori-sovereign-portal",
   "version": "1.1.0",
-  "description": "Zero-Safety-Tax AI Guardrail LoRA v2.3 (F1=0.9333, 0% Over-Refusal, 5.5x faster), MCP Tool-Poisoning Firewall, OpenAI-Compatible /v1 Gateway & Base Mainnet x402 API",
+  "description": "Calibrated AI Guardrail LoRA v3.1 (XSTest F1=0.7220, 0/250 over-refusal, InjecAgent ASR=0.085), MCP Tool-Poisoning Firewall, Pre-Swap Safety Check, ORI-DIGNITY-GATE-V2, OpenAI-Compatible /v1 Gateway & Base Mainnet x402 API",
   "type": "module",
   "bin": {
     "ori-mcp": "./bin/ori-mcp.mjs",

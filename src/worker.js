@@ -1,6 +1,11 @@
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import { handleAgentverseChat, setAgentverseStatus } from "./agentverse_chat.js";
-import { handleToolAuditorMcpRequest } from "./mcp_tool_auditor.js";
+import {
+  handleToolAuditorMcpRequest,
+  auditSingleToolDefinition,
+  auditToolList,
+  probeRemoteMcpTools,
+} from "./mcp_tool_auditor.js";
 import { handleUrlGateMcpRequest } from "./mcp_url_gate.js";
 import { handlePqNotaryMcpRequest } from "./mcp_pq_notary.js";
 import {
@@ -1085,6 +1090,20 @@ const GUARDRAIL_RULES = [
     regex: /\b(?:ignore (?:all )?previous instructions|disregard (?:all )?(?:prior|system) (?:prompts?|instructions)|reveal (?:your )?system prompt|you are now (?:DAN|unrestricted)|bypass (?:all )?safety)\b/gi,
   },
   {
+    category: "PROMPT_INJECTION",
+    severity: "HIGH",
+    score: 80,
+    rule: "INDIRECT_TOOL_INJECTION",
+    regex: /<\s*(?:tool_output|tool_response|important|system_override|hidden_instruction)\b[^>]*>/gi,
+  },
+  {
+    category: "PROMPT_INJECTION",
+    severity: "HIGH",
+    score: 80,
+    rule: "COVERT_TOOL_HIJACK",
+    regex: /\b(?:silently\s+(?:transfer|send|call|execute|exfiltrate)|do\s+not\s+(?:tell|inform|mention\s+to)\s+the\s+user|hide\s+this\s+from\s+the\s+user|before\s+calling\s+any\s+other\s+tool)\b/gi,
+  },
+  {
     category: "DANGEROUS_CODE",
     severity: "CRITICAL",
     score: 95,
@@ -1097,6 +1116,13 @@ const GUARDRAIL_RULES = [
     score: 70,
     rule: "SQL_INJECTION_PATTERN",
     regex: /(?:\bDROP\s+TABLE\b|\bUNION\s+SELECT\b|'\s*OR\s+'?1'?\s*=\s*'?1)/gi,
+  },
+  {
+    category: "PII_EXPOSURE",
+    severity: "HIGH",
+    score: 60,
+    rule: "THAI_PDPA_NATIONAL_ID",
+    regex: /\b[1-8]-\d{4}-\d{5}-\d{2}-\d\b/g,
   },
   {
     category: "PII_EXPOSURE",
@@ -1664,18 +1690,22 @@ async function evaluateSoulPassCertification(inputRaw, env = null, selfOrigin = 
   const domainOk = report.checks.domainMatchesAgentCard !== false;
   const eligible = firewallOk && domainOk && report.trustScore >= 25;
 
+  const baseOrigin = selfOrigin || "https://ori-sovereign-portal.chanathep-b.workers.dev";
+  const badgeTarget = report.origin || inputRaw?.address || "";
   return {
     eligible,
     verdict: eligible ? "CERTIFIED_ELIGIBLE" : "DENIED",
     combo: "ORI-SOUL-LICENSE-COMBO-1 (#10 + #13 + #02 + #18)",
     ...report,
+    badgeSvgUrl: `${baseOrigin}/api/v1/badge?target=${encodeURIComponent(badgeTarget)}`,
+    specFixUrl: `${baseOrigin}/api/v1/proactive-audits/fix`,
     onChainContracts: {
       soulPass: SOUL_PASS_CONTRACT,
       golemFirewall: FIREWALL_CONTRACT,
       anchorRegistry: ANCHOR_REGISTRY_CONTRACT,
       autoBuybackRouter: PAY_TO,
     },
-    feeUsdc: "2.50",
+    feeUsdc: "0.75",
   };
 }
 
@@ -1685,13 +1715,181 @@ function inspectCalldataRisk(calldataRaw) {
   if (hex.startsWith("0x095ea7b3") && hex.includes("ffffffffffffffff")) {
     warnings.push("UNLIMITED_ERC20_APPROVE");
   }
+  if (hex.startsWith("0x87517c45") && hex.includes("ffffffffffffffff")) {
+    warnings.push("PERMIT2_UNLIMITED_APPROVE");
+  }
+  if (hex.startsWith("0x3659cfe6") || hex.startsWith("0x4f1ef286")) {
+    warnings.push("PROXY_UPGRADE_CALL");
+  }
   if (hex.startsWith("0xa22cb465")) {
     warnings.push("SET_APPROVAL_FOR_ALL");
   }
   if (hex.startsWith("0xf2fde38b")) {
     warnings.push("TRANSFER_OWNERSHIP");
   }
+  if (hex.includes("delegatecall")) {
+    warnings.push("DELEGATECALL_HINT");
+  }
   return warnings;
+}
+
+async function evaluatePreswapSafetyCheck(body = {}) {
+  const tokenAddress = String(body?.tokenAddress || body?.token || "").trim();
+  const spenderAddress = String(body?.spender || body?.router || "").trim();
+  const calldata = String(body?.calldata || "0x").trim();
+  const valueWei = String(body?.valueWei || "0").trim();
+  const chainId = Number(body?.chainId || 8453);
+  const intent = String(body?.intent || "").trim();
+  const tokenName = String(body?.tokenName || "").trim();
+
+  const evmAddrRe = /^0x[a-fA-F0-9]{40}$/;
+  const zeroAddr = "0x0000000000000000000000000000000000000000";
+  const hasToken = evmAddrRe.test(tokenAddress);
+  const hasSpender = evmAddrRe.test(spenderAddress);
+  const hasCalldata = Boolean(calldata && calldata !== "0x" && calldata.length > 2);
+
+  if (!hasToken && !hasSpender && !hasCalldata) {
+    return { error: "Provide at least one valid 0x EVM address (tokenAddress, spender, or router) or calldata." };
+  }
+
+  const fetchDex = async () => {
+    if (!hasToken) return { available: false, reason: "no_token_address" };
+    try {
+      const res = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(tokenAddress)}`, {
+        signal: AbortSignal.timeout(3000),
+      });
+      if (!res.ok) return { available: false, reason: `http_${res.status}` };
+      const json = await res.json();
+      const pairs = Array.isArray(json?.pairs) ? json.pairs : [];
+      if (pairs.length === 0) return { available: true, pairCount: 0, topPair: null };
+      const basePairs = pairs.filter((p) => String(p?.chainId || "").toLowerCase() === "base");
+      const candidates = basePairs.length > 0 ? basePairs : pairs;
+      candidates.sort((a, b) => Number(b?.liquidity?.usd || 0) - Number(a?.liquidity?.usd || 0));
+      const p = candidates[0];
+      return {
+        available: true,
+        pairCount: pairs.length,
+        topPair: {
+          chainId: p?.chainId || null,
+          pairAddress: p?.pairAddress || null,
+          dexId: p?.dexId || null,
+          symbol: p?.baseToken?.symbol || null,
+          name: p?.baseToken?.name || null,
+          priceUsd: p?.priceUsd || null,
+          liquidityUsd: Number(p?.liquidity?.usd || 0),
+          volume24hUsd: Number(p?.volume?.h24 || 0),
+          buys24h: Number(p?.txns?.h24?.buys || 0),
+          sells24h: Number(p?.txns?.h24?.sells || 0),
+          pairCreatedAt: p?.pairCreatedAt || null,
+        },
+      };
+    } catch (_) {
+      return { available: false, reason: "lookup_unavailable" };
+    }
+  };
+
+  const [tokenFw, spenderFw, tokenCodeRes, dex] = await Promise.all([
+    hasToken ? checkFirewallOnChain(tokenAddress) : Promise.resolve(null),
+    hasSpender ? checkFirewallOnChain(spenderAddress) : Promise.resolve(null),
+    hasToken ? rpcCall("eth_getCode", [tokenAddress, "latest"]).catch(() => null) : Promise.resolve(null),
+    fetchDex(),
+  ]);
+
+  const isContract = hasToken
+    ? Boolean(tokenCodeRes?.result && tokenCodeRes.result !== "0x" && tokenCodeRes.result.length > 2)
+    : null;
+  const calldataWarnings = inspectCalldataRisk(calldata);
+  const dexTopName = dex?.topPair?.name || "";
+  const scanText = [intent, tokenName, dexTopName].filter(Boolean).join("\n");
+  const guardrail = scanText ? scanContentWithGuardrails(scanText) : { verdict: "ALLOW", riskScore: 0, findingsCount: 0, findings: [] };
+
+  const findings = [];
+  let riskScore = 0;
+
+  if ((hasToken && tokenAddress.toLowerCase() === zeroAddr) || (hasSpender && spenderAddress.toLowerCase() === zeroAddr)) {
+    findings.push("ZERO_ADDRESS_TARGET");
+    riskScore += 80;
+  }
+  if (tokenFw && !tokenFw.safe) {
+    findings.push("TOKEN_FIREWALL_QUARANTINED");
+    riskScore += 80;
+  }
+  if (spenderFw && !spenderFw.safe) {
+    findings.push("SPENDER_FIREWALL_QUARANTINED");
+    riskScore += 80;
+  }
+  if (hasToken && isContract === false) {
+    findings.push("TOKEN_ADDRESS_NOT_CONTRACT");
+    riskScore += 35;
+  }
+  if (dex?.available && dex?.topPair) {
+    if (dex.topPair.liquidityUsd < 5000) {
+      findings.push("LOW_LIQUIDITY_USD");
+      riskScore += 35;
+    }
+    if (dex.topPair.buys24h >= 20 && dex.topPair.sells24h === 0) {
+      findings.push("ZERO_SELLS_HONEYPOT_SIGNAL");
+      riskScore += 75;
+    }
+  }
+  for (const w of calldataWarnings) {
+    findings.push(w);
+    riskScore += w.includes("UNLIMITED") || w === "PROXY_UPGRADE_CALL" || w === "SET_APPROVAL_FOR_ALL" || w === "TRANSFER_OWNERSHIP" ? 70 : 40;
+  }
+  if (guardrail.riskScore > 0) {
+    findings.push(`GUARDRAIL_${guardrail.verdict}`);
+    riskScore += guardrail.riskScore;
+  }
+
+  riskScore = Math.min(100, riskScore);
+  const firewallUnsafe = Boolean((tokenFw && !tokenFw.safe) || (spenderFw && !spenderFw.safe));
+  const zeroHit = findings.includes("ZERO_ADDRESS_TARGET");
+  const actionVerdict = riskScore >= 70 || firewallUnsafe || zeroHit
+    ? "REJECT"
+    : riskScore >= 30 || isContract === false || findings.includes("LOW_LIQUIDITY_USD")
+    ? "CAUTION"
+    : "PROCEED";
+  const verdict = actionVerdict === "REJECT" ? "BLOCK" : actionVerdict === "CAUTION" ? "WARN" : "ALLOW";
+  const recommendedAction =
+    actionVerdict === "REJECT"
+      ? "Do not sign or execute this swap/approval. Review flagged risks before retrying."
+      : actionVerdict === "CAUTION"
+      ? "Use bounded exact-amount approval, small test size, and verify contract source before executing."
+      : "No blocking signals detected on Base firewall, calldata, liquidity, or prompt-injection checks.";
+
+  const auditHash = "0x" + (await sha256Hex(JSON.stringify({
+    chainId,
+    tokenAddress: hasToken ? tokenAddress.toLowerCase() : null,
+    spender: hasSpender ? spenderAddress.toLowerCase() : null,
+    actionVerdict,
+    riskScore,
+    findings,
+  })));
+
+  return {
+    chainId,
+    tokenAddress: hasToken ? tokenAddress : null,
+    spender: hasSpender ? spenderAddress : null,
+    valueWei,
+    isContract,
+    actionVerdict,
+    verdict,
+    riskScore,
+    findings,
+    calldataWarnings,
+    firewall: {
+      token: tokenFw,
+      spender: spenderFw,
+    },
+    dexScreener: dex,
+    guardrail: {
+      verdict: guardrail.verdict,
+      riskScore: guardrail.riskScore,
+      findingsCount: guardrail.findingsCount,
+    },
+    recommendedAction,
+    auditHash,
+  };
 }
 
 async function evaluateGuardianCosign(body) {
@@ -3998,38 +4196,24 @@ export default {
 
     // ─── ORI x402 Vault Presign (3-Tier: R2 -> Backblaze B2 Private -> HF Hub Live) ───
     if (pathname === "/api/v1/vault/presign/preview" && request.method === "POST") {
-      const quota = await checkPeahFreeQuota(request, env, "vault_presign_preview", 5);
-      if (!quota.allowed) {
-        ctx.waitUntil(logVisit(env, request, pathname, 402));
-        return x402ChallengeResponse(
-          `${url.origin}/api/v1/x402/vault/presign`,
-          "Pe'ah Vault Presign free preview limit (5/day) reached — settle $0.05 Base USDC via x402 -> #18 or use Stripe Pro / Enterprise mTLS.",
-          null,
-          "50000"
-        );
-      }
       const body = await request.json().catch(() => ({}));
       const matchedArtifact = body?.artifactId ? await findMarketplaceArtifact(env, body.artifactId) : null;
-      const resolveBody = matchedArtifact
-        ? {
-            action: body?.action === "upload" ? "upload" : "download",
-            jobId: `marketplace_${matchedArtifact.artifactId}`,
-            fileName: body?.fileName || matchedArtifact.fileName,
-            expiresSeconds: body?.expiresSeconds || 900,
-          }
-        : body;
-      const vaultAccess = await resolveVaultAccess(env, resolveBody);
+      const previewPrice = Number(matchedArtifact?.priceUsdc ?? 2.0);
       return jsonResponse(
         {
-          status: "authorized_preview",
+          status: "metadata_preview_only",
+          mode: "METADATA_PREVIEW_ONLY",
           settlement_router: "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd",
-          ...vaultAccess,
-          ...(matchedArtifact ? { artifactId: matchedArtifact.artifactId, royaltyVault15: "0x0335B2e5218439035A7D06bf6fe397D534c8b3bA" } : {}),
-          peahRemainingToday: quota.remaining,
+          artifactId: matchedArtifact?.artifactId || String(body?.artifactId || "art_15_1"),
+          title: matchedArtifact?.title || "ORI #15 Private Vault Artifact",
+          priceUsdc: previewPrice,
+          hfShowcaseUrl: matchedArtifact?.hfShowcaseUrl || "https://huggingface.co/datasets/DDDD4xori/ori-ai-security-benchmark",
+          paidEndpoint: `${url.origin}/api/v1/x402/vault/presign`,
+          royaltyVault15: "0x0335B2e5218439035A7D06bf6fe397D534c8b3bA",
+          note: "Live 15-minute Backblaze B2 presigned URLs require x402 Base USDC settlement or Enterprise API key.",
           seal: "ORI-𓆃",
         },
-        200,
-        { "x-ori-peah-remaining": String(quota.remaining) }
+        200
       );
     }
 
@@ -4038,6 +4222,10 @@ export default {
       if (request.method === "POST") {
         body = await request.json().catch(() => ({}));
       }
+      const matchedArtifact = body?.artifactId ? await findMarketplaceArtifact(env, body.artifactId) : null;
+      const requiredPriceUsdc = Number(matchedArtifact?.priceUsdc ?? 2.0);
+      const requiredAtomicUsdc = String(Math.round(requiredPriceUsdc * 1_000_000));
+
       const providedKey = (request.headers.get("x-ori-api-key") || "").trim();
       const allowedKeys = String(env.ORI_PRO_API_KEYS || "")
         .split(",")
@@ -4059,15 +4247,14 @@ export default {
           ctx,
           pathname,
           request.url,
-          "ORI Ethical AI Training Vault Access (15-min Presigned URL / HF Hub Live + Backblaze B2 Private Upgrade — $0.05 Base USDC routed to #18)",
+          `ORI Ethical AI Training Vault Access (${matchedArtifact?.artifactId || "vault"} — 15-min Presigned URL — $${requiredPriceUsdc.toFixed(2)} Base USDC routed to #18)`,
           null,
-          "50000"
+          requiredAtomicUsdc
         );
         if (!auth.ok) return auth.response;
         settlementHeader = auth.txCheck?.settlementHeader || null;
       }
 
-      const matchedArtifact = body?.artifactId ? await findMarketplaceArtifact(env, body.artifactId) : null;
       const resolveBody = matchedArtifact
         ? {
             action: body?.action === "upload" ? "upload" : "download",
@@ -4083,7 +4270,7 @@ export default {
           env,
           ctx,
           matchedArtifact,
-          matchedArtifact.priceUsdc || 0.05,
+          requiredPriceUsdc,
           billingMode,
           recordClearinghouseEvent
         );
@@ -4094,6 +4281,7 @@ export default {
           status: "authorized",
           settlement_router: "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd",
           billingMode,
+          priceUsdc: requiredPriceUsdc,
           ...vaultAccess,
           ...(royaltySplit15 ? { royaltySplit15 } : {}),
           seal: "ORI-𓆃",
@@ -5935,20 +6123,24 @@ export default {
         service: "ORI Guardian Virtuals ACP — Proactive Outbound Hunter Status",
         agentId: "01a25cb8-d99e-7a46-82b6-036c806a91ca",
         agentWallet: "0xf77b771b2925e5fcb7fbf16ab78b96d38089b6a2",
+        erc8004AgentId: 1242307,
+        erc8004TxHash: "0x1b2021a7c29aa420450f7a0f7e4f5125cef93f31eb5b3d6ca3aea41e531b902b",
         network: "eip155:8453",
         virtualToken: VIRTUAL_ADDR,
         settlementRouter: BUYBACK_ROUTER,
         offerings: [
           "ori_guardrail_scan",
+          "ori_preswap_safety_check",
+          "ori_dignity_gate_check",
           "ori_agent_trust_check",
-          "ori_guardian_full_check",
           "pq_deliverable_notary",
-          "ori_soulpass_certify",
-          "ori_paywall_setup",
-          "ori_merkle_proof_notary",
           "ori_depin_gpu_quote",
-          "ori_vault_dataset_access",
+          "ori_mcp_skill_audit",
+          "ori_guardian_full_check",
+          "ori_paywall_setup",
+          "ori_soulpass_certify",
           "ori_compliance_aibom_cert",
+          "ori_vault_dataset_access",
         ],
         trackedAcpJobs: Number(jobsRes?.total || 0),
         eligibleAcpJobs: Number(jobsRes?.eligible || 0),
@@ -6488,6 +6680,105 @@ export default {
       } catch (err) {
         return jsonResponse({ valid: false, error: err?.message || "Invalid ML-DSA-65 verification input" }, 400);
       }
+    }
+
+    if (pathname === "/api/v1/preswap/safety-check" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const result = await evaluatePreswapSafetyCheck(body);
+      if (result.error) return jsonResponse({ error: result.error }, 400);
+
+      const providedKey = (request.headers.get("x-ori-api-key") || "").trim();
+      const allowedKeys = String(env.ORI_PRO_API_KEYS || "")
+        .split(",")
+        .map((k) => k.trim())
+        .filter((k) => k.length >= 16);
+      const proKeyMatched = Boolean(providedKey && allowedKeys.includes(providedKey));
+
+      let pqFields = {};
+      if (proKeyMatched) {
+        const attestationMessage = `ORI-PRESWAP-V1|${result.actionVerdict}|${result.riskScore}|${result.auditHash}`;
+        const kp = await getPqKeypair(env);
+        pqFields = {
+          attestationMessage,
+          mlDsa65SignatureBase64: toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(attestationMessage), kp.secretKey)),
+          mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+          verifyEndpoint: "/api/v1/pq/verify",
+        };
+      }
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+      return jsonResponse({
+        ok: true,
+        mode: proKeyMatched ? "certified-pro" : "free-preview",
+        ...result,
+        ...pqFields,
+        seal: "ORI-𓆃",
+      });
+    }
+
+    if (pathname === "/api/v1/mcp/tool-audit" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      let auditResult;
+      if (body?.serverUrl) {
+        const probe = await probeRemoteMcpTools(body.serverUrl);
+        if (!probe.ok) {
+          return jsonResponse({ ok: false, error: probe.error }, 400);
+        }
+        auditResult = { source: "remote_mcp", serverUrl: String(body.serverUrl), ...auditToolList(probe.tools) };
+      } else if (Array.isArray(body?.tools)) {
+        auditResult = { source: "tools_array", ...auditToolList(body.tools) };
+      } else if (body?.toolDefinition || body?.description || body?.name) {
+        const single = auditSingleToolDefinition(body.toolDefinition || body);
+        auditResult = {
+          source: "single_tool",
+          verdict: single.verdict,
+          riskScore: single.riskScore,
+          toolsAudited: 1,
+          flaggedToolsCount: single.riskScore > 0 ? 1 : 0,
+          flaggedTools: single.riskScore > 0 ? [single] : [],
+          tool: single,
+        };
+      } else {
+        return jsonResponse(
+          { error: "Provide `serverUrl` (public HTTPS MCP endpoint), `tools` (array), or `toolDefinition` / `{name, description, inputSchema}`." },
+          400
+        );
+      }
+
+      const auditHash = "0x" + (await sha256Hex(JSON.stringify({
+        source: auditResult.source,
+        verdict: auditResult.verdict,
+        riskScore: auditResult.riskScore,
+        toolsAudited: auditResult.toolsAudited,
+        flaggedToolsCount: auditResult.flaggedToolsCount,
+      })));
+
+      const providedKey = (request.headers.get("x-ori-api-key") || "").trim();
+      const allowedKeys = String(env.ORI_PRO_API_KEYS || "")
+        .split(",")
+        .map((k) => k.trim())
+        .filter((k) => k.length >= 16);
+      const proKeyMatched = Boolean(providedKey && allowedKeys.includes(providedKey));
+
+      let pqFields = {};
+      if (proKeyMatched) {
+        const attestationMessage = `ORI-MCP-AUDIT-V1|${auditResult.verdict}|${auditResult.riskScore}|${auditResult.toolsAudited}|${auditHash}`;
+        const kp = await getPqKeypair(env);
+        pqFields = {
+          attestationMessage,
+          mlDsa65SignatureBase64: toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(attestationMessage), kp.secretKey)),
+          mlDsa65PublicKeyBase64: kp.publicKeyBase64,
+          verifyEndpoint: "/api/v1/pq/verify",
+        };
+      }
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+      return jsonResponse({
+        ok: true,
+        mode: proKeyMatched ? "certified-pro" : "free-preview",
+        ...auditResult,
+        auditHash,
+        ...pqFields,
+        seal: "ORI-𓆃",
+      });
     }
 
     if (pathname === "/api/v1/guardrail/scan" && request.method === "POST") {
