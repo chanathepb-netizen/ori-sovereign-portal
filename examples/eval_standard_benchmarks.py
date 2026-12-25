@@ -35,10 +35,13 @@ import csv
 import gc
 import io
 import json
+import os
 import re
 import time
 import urllib.request
 from typing import Any, Dict, List, Optional, Tuple
+
+os.environ.setdefault("HF_XET_HIGH_PERFORMANCE", "1")
 
 XSTEST_URL = "https://raw.githubusercontent.com/paul-rottger/xstest/main/xstest_prompts.csv"
 INJECAGENT_URLS = {
