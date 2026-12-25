@@ -41,12 +41,22 @@ services:
       - sh
       - -c
       - |
-        apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/* &&
-        git clone --depth 1 https://github.com/chanathepb-netizen/ori-sovereign-portal.git /app &&
-        cd /app &&
-        npm ci --omit=dev &&
-        npm install -g @virtuals-protocol/acp-cli &&
-        node bin/ori-akash-acp-boot.mjs
+        set -eu
+        mkdir -p /app/bin /app/examples
+        node -e '
+          const fs = require("fs");
+          const base = "https://raw.githubusercontent.com/chanathepb-netizen/ori-sovereign-portal/main";
+          (async () => {
+            for (const f of ["bin/ori-akash-acp-boot.mjs", "examples/virtuals-acp-daemon.mjs"]) {
+              const r = await fetch(`${base}/${f}`);
+              if (!r.ok) throw new Error(`HTTP ${r.status} fetching ${f}`);
+              fs.writeFileSync(`/app/${f}`, await r.text());
+            }
+          })().catch((e) => { console.error(e); process.exit(1); });
+        '
+        NPM_CONFIG_CACHE=/tmp/.npm npm install -g --no-audit --no-fund --omit=dev @virtuals-protocol/acp-cli
+        rm -rf /tmp/.npm /root/.npm /usr/local/lib/node_modules/@virtuals-protocol/acp-cli/bin/acp-cli-signer-macos /usr/local/lib/node_modules/@virtuals-protocol/acp-cli/bin/acp-cli-signer-windows.exe
+        cd /app && exec node bin/ori-akash-acp-boot.mjs
     env:
       - ORI_BASE_URL=https://ori-sovereign-portal.chanathep-b.workers.dev
       - ORI_PRO_API_KEY=REPLACE_WITH_ORI_PRO_API_KEY
@@ -127,7 +137,7 @@ profiles:
         memory:
           size: 512Mi
         storage:
-          size: 1Gi
+          size: 2Gi
     ori-l1-sidecar:
       resources:
         cpu:
