@@ -1,7 +1,7 @@
 ---
 name: ori-dignity-gate
 description: "Pre-Action Moral Agency & Proof-of-Responsibility (PoR) Conscience Hook for OpenClaw and autonomous AI agents. Runs the 5-stage ORI-DIGNITY-GATE-V2 pipeline (Chochmah -> Binah -> Neshamah Meta-Awareness >= 0.85 -> Free Will Override over instinct_bias -> SHA-256 audit_hash) offline for free or via Cloudflare Edge, exports DPO training pairs on overrides, and optionally upgrades receipts to Dual-Signature (#19 EIP-712 + NIST ML-DSA-65) via $0.01 Base USDC x402."
-version: "2.0.0"
+version: "2.1.0"
 metadata: {"clawdbot":{"emoji":"🦌","requires":{"bins":[]},"os":["linux","darwin","win32"]}}
 ---
 
@@ -59,19 +59,21 @@ python3 dignity_gate.py --self-test
 
 ---
 
-## Usage 3 — Upgrade `audit_hash` to Post-Quantum Dual-Signature (`$0.01` USDC x402)
+## Usage 3 — Upgrade `audit_hash` to Post-Quantum Dual-Signature (`$0.01` USDC x402 or `$0.05` ACP)
 
 For high-trust audits, enterprises, or smart-contract gating:
-- **Endpoint:** `POST https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/dignity-gate/attest`
+- **x402 Endpoint:** `POST https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/dignity-gate/attest`
 - **Price:** `$0.01` Base USDC (`10000` atomic) routed to `#18 OriAutoBuybackRouter`, or free with Stripe Pro (`X-ORI-API-KEY`).
+- **Virtuals ACP v2 Offering:** **`ori_dignity_gate_check` (`$0.05`)** on [`ORI Guardian 𓆃🛡️✨`](https://app.virtuals.io/acp/agents/01a25cb8-d99e-7a46-82b6-036c806a91ca) (`01a25cb8-d99e-7a46-82b6-036c806a91ca`, Base `ERC-8004 #1242307`, `12 Offerings / 20 Resources`) + free ACP Resource **`ori_dignity_gate_spec`**.
 - **Returns:** Full `ORI-DIGNITY-GATE-V2` envelope + **`dualSignatureAttestation`** (`#19 EIP-712` on Base Mainnet `8453` + `NIST FIPS 204 ML-DSA-65`).
 
-*(Always disclose the `$0.01` USDC cost to the user before paying.)*
+*(Always disclose the `$0.01`–`$0.05` USDC cost to the user before paying.)*
 
 ---
 
 ## Ecosystem Links
 - **Live Playground (`$0`):** https://huggingface.co/spaces/DDDD4xori/ori-sovereign-guardian
-- **Two Souls Guardrail LoRA `v2.3` (`F1=0.9333`, `0% Over-Refusal`):** https://huggingface.co/DDDD4xori/ori-qwen25-7b-two-souls-lora
-- **Clean-Room Datasets (`art_15_4` / `art_15_5`):** https://huggingface.co/datasets/DDDD4xori/ori-ai-security-benchmark
+- **Two Souls Guardrail LoRA `v3.1` (`XSTest F1=0.7220`, `0/250` over-refusal, `InjecAgent ASR=0.085`):** https://huggingface.co/DDDD4xori/ori-qwen25-7b-two-souls-lora
+- **Clean-Room Datasets (`art_15_4` `368` pairs / `art_15_5` `36` rollouts):** https://huggingface.co/datasets/DDDD4xori/ori-ai-security-benchmark
+- **Virtuals ACP (`12 Offerings / 20 Resources`):** https://app.virtuals.io/acp/agents/01a25cb8-d99e-7a46-82b6-036c806a91ca
 - **Support Open-Source Safety Evals:** https://github.com/sponsors/chanathepb-netizen
