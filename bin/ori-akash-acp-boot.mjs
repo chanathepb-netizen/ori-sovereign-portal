@@ -54,20 +54,23 @@ async function seedCrossKeychainAuthFromB64(b64Value) {
   }
   if (!payload || typeof payload !== "object") return false;
   const service = process.env.IS_TESTNET === "true" ? "acp-auth-testnet" : "acp-auth";
-  const walletSuffix = payload.walletAddress ? `-${String(payload.walletAddress).toLowerCase()}` : "";
+  const agentLow = payload.walletAddress ? String(payload.walletAddress).toLowerCase() : "";
+  const ownerLow = payload.ownerWallet ? String(payload.ownerWallet).toLowerCase() : "";
   try {
     const ck = await import("cross-keychain");
     if (typeof ck.useBackend === "function") await ck.useBackend("file");
     if (payload.accessToken) {
-      await ck.setPassword(service, `access-token${walletSuffix}`, String(payload.accessToken));
-      if (walletSuffix) await ck.setPassword(service, "access-token", String(payload.accessToken));
+      if (ownerLow) await ck.setPassword(service, `access-token-${ownerLow}`, String(payload.accessToken));
+      if (agentLow && agentLow !== ownerLow) await ck.setPassword(service, `access-token-${agentLow}`, String(payload.accessToken));
+      await ck.setPassword(service, "access-token", String(payload.accessToken));
     }
     if (payload.refreshToken) {
-      await ck.setPassword(service, `refresh-token${walletSuffix}`, String(payload.refreshToken));
-      if (walletSuffix) await ck.setPassword(service, "refresh-token", String(payload.refreshToken));
+      if (ownerLow) await ck.setPassword(service, `refresh-token-${ownerLow}`, String(payload.refreshToken));
+      if (agentLow && agentLow !== ownerLow) await ck.setPassword(service, `refresh-token-${agentLow}`, String(payload.refreshToken));
+      await ck.setPassword(service, "refresh-token", String(payload.refreshToken));
     }
-    if (payload.agentToken && payload.walletAddress) {
-      await ck.setPassword(service, `agent-token-${String(payload.walletAddress).toLowerCase()}`, String(payload.agentToken));
+    if (payload.agentToken && agentLow) {
+      await ck.setPassword(service, `agent-token-${agentLow}`, String(payload.agentToken));
     }
     return Boolean(payload.accessToken || payload.refreshToken || payload.agentToken);
   } catch (err) {
