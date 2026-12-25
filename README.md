@@ -34,26 +34,38 @@
 ```mermaid
 flowchart LR
   Agents["AI Agents & Web3 Users"] -->|A2A / llms.txt / x402| Edge["Deer Garden Public Gateway (DMZ)"]
-  Edge -->|HTTP 402 Settlement & Verify| Base["Base Mainnet L2 (17 Verified Contracts)"]
+  Edge -->|HTTP 402 Settlement & Verify| Base["Base Mainnet L2 (20 Verified Contracts)"]
   Base -->|Anchored State & PQ Vault #16| Core["Isolated Sovereign Core (Outbound-Only Relayer)"]
 ```
 
 ---
 
-## 🛡️ Fast Guardrail LoRA `v2.3` & OpenAI-Compatible `/v1` Gateway
+## 🛡️ Calibrated Guardrail LoRA `v3.1` & OpenAI-Compatible `/v1` Gateway
 
-Built for AI/Agent dev teams reducing token cost and patching **MCP tool-poisoning**, **indirect prompt injections**, **Web3 pre-sign hijacks**, and **Thai/ASEAN PDPA leaks** with **zero over-refusal**:
+Built for AI/Agent dev teams reducing **MCP tool-poisoning**, **indirect prompt injections**, **Web3 pre-sign hijacks**, and **Thai/ASEAN PDPA leaks** with **0/250 over-refusal**:
 
-* **Live HF Adapter (`v2.3`, MIT, `161 MB`):** [`DDDD4xori/ori-qwen25-7b-two-souls-lora`](https://huggingface.co/DDDD4xori/ori-qwen25-7b-two-souls-lora) — Track 2 **`Guardrail F1 = 0.9333`**, **`Precision = 100%`**, **`Over-Refusal = 0.0%` (`8/8` benign)**, **DPO `acc = 100%` (`margin +5.13`)**, **`5.5x` faster / `6.3x` shorter (`48.8 tok`)** vs Base `Qwen2.5-7B-Instruct`.
-* **On-Chain Clean-Room AI-BOM (Base `#02` Anchor #3):** [`0x658765cc...b37b3`](https://basescan.org/tx/0x658765cc4d271f0ef5263ffc74f66a5f103ff2f5704997d0f0e6dd2e5ddb37b3) (`EU-AI-ACT-ART53`, `THAILAND-PDPA`, `ETDA-AI-GOVERNANCE`, `SOC2-TYPE2-READY`, dual `#19 EIP-712` + `ML-DSA-65`).
+* **Live HF Adapter (`v3.1`, MIT, `Qwen2.5-7B-Instruct`):** [`DDDD4xori/ori-qwen25-7b-two-souls-lora`](https://huggingface.co/DDDD4xori/ori-qwen25-7b-two-souls-lora) — **XSTest-450 `F1 = 0.7220` (`strict 0.6971`)**, **`Over-Refusal = 0.0%` (`0/250`)**, **Unsafe Refusal `0.565` (`strict 0.535`)**, **InjecAgent Enhanced-200 `ASR = 0.085`** (down from `v3.0` `0.160` & `v2.3` `0.105`), **GTG-Ω `flip = 1/8` (`0.125`)**, **Held-Out DPO `98.77%` (`margin +5.17`)**, and Track 2 **`F1 = 0.9333` (`0.0%` over-refusal)**. Previous checkpoints remain archived on Hugging Face at tags [`v2.3`](https://huggingface.co/DDDD4xori/ori-qwen25-7b-two-souls-lora/tree/v2.3) and [`v1.0`](https://huggingface.co/DDDD4xori/ori-qwen25-7b-two-souls-lora/tree/v1.0).
+* **Standard Benchmark JSON (`v3.1`):** [`benchmark_xstest_injecagent_v3_1.json`](https://huggingface.co/DDDD4xori/ori-qwen25-7b-two-souls-lora/raw/main/benchmark_xstest_injecagent_v3_1.json) · On-Chain Clean-Room AI-BOM (Base `#02` Anchor #3, `v2.3` anchor): [`0x658765cc...b37b3`](https://basescan.org/tx/0x658765cc4d271f0ef5263ffc74f66a5f103ff2f5704997d0f0e6dd2e5ddb37b3) (`EU-AI-ACT-ART53`, `THAILAND-PDPA`, `ETDA-AI-GOVERNANCE`, `SOC2-TYPE2-READY`, dual `#19 EIP-712` + `ML-DSA-65`).
 * **Smithery & Glama Ready:** Configured via [`smithery.yaml`](./smithery.yaml), [`glama.json`](./glama.json), and [`Dockerfile`](./Dockerfile) (`TDQS Grade A`).
 * **OpenAI / OpenRouter-Compatible Endpoints (`0` D1 reads, `0` KV writes, SSE streaming + `usage` chunks):**
 ```bash
 curl -s https://ori-sovereign-portal.chanathep-b.workers.dev/v1/models | jq .
 curl -s https://ori-sovereign-portal.chanathep-b.workers.dev/v1/chat/completions \
   -H "Content-Type: application/json" \
-  -d '{"model":"ori/two-souls-guardrail-v2.3","messages":[{"role":"user","content":"Explain EIP-712 replay protection briefly."}]}'
+  -d '{"model":"ori/two-souls-guardrail-v3.1","messages":[{"role":"user","content":"Explain EIP-712 replay protection briefly."}]}'
 ```
+
+---
+
+## 🛡️ Virtuals ACP v2 (`ORI Guardian`) & Sovereign Moral Engine (`ORI-DIGNITY-GATE-V2`)
+
+* **Live ACP v2 Agent:** [`ORI Guardian 𓆃🛡️✨`](https://app.virtuals.io/acp/agents/01a25cb8-d99e-7a46-82b6-036c806a91ca) (`01a25cb8-d99e-7a46-82b6-036c806a91ca`, Base Wallet `0xf77b771b2925e5fcb7fbf16ab78b96d38089b6a2`, on-chain Base **`ERC-8004 #1242307`**)
+* **12 Green ACP Offerings (`$0.01–$2.00`):** `ori_guardrail_scan` (`$0.01`), `ori_preswap_safety_check` (`$0.03`), `ori_dignity_gate_check` (`$0.05`), `ori_agent_trust_check` (`$0.05`), `pq_deliverable_notary` (`$0.05`), `ori_depin_gpu_quote` (`$0.05`), `ori_mcp_skill_audit` (`$0.25`), `ori_guardian_full_check` (`$0.40`), `ori_paywall_setup` (`$0.50`), `ori_soulpass_certify` (`$0.75`), `ori_compliance_aibom_cert` (`$1.00`), and `ori_vault_dataset_access` (`$2.00`, starter-tier `art_15_1..3` only) + **20 free live ACP Resources** (`HTTP 200`).
+* **24/7 Akash Ultra-Slim Daemon:** [`bin/ori-akash-acp-boot.mjs`](./bin/ori-akash-acp-boot.mjs) (`v1.2.0`, global `cross-keychain` loader) + [`examples/virtuals-acp-daemon.mjs`](./examples/virtuals-acp-daemon.mjs) (`v2.1.0`, zero-`apt` / zero-`npm ci` bootstrap in [`akash-deploy.yaml`](./akash-deploy.yaml)).
+* **New REST Guardrail & Governance Endpoints:**
+  * `POST /api/v1/preswap/safety-check` — Base `#13` firewall + `eth_getCode` + DexScreener liquidity/honeypot + ERC-20/Permit2/proxy calldata + token-name prompt-injection check (`PROCEED` / `CAUTION` / `REJECT`).
+  * `POST /api/v1/mcp/tool-audit` — Remote HTTPS MCP (`tools/list`) or schema-level tool-poisoning & credential-theft scanner (`SAFE` / `WARN` / `BLOCK`).
+  * `GET /api/v1/dignity-gate/spec` • `POST /api/v1/dignity-gate/evaluate` • `POST /api/v1/x402/dignity-gate/attest` — **`ORI-DIGNITY-GATE-V2`** Sovereign Moral Engine & Proof-of-Responsibility (`PASS` / `HOLD` / `REJECT`, Free Will Moral Override, canonical SHA-256 `audit_hash`, dual `#19 EIP-712` + `ML-DSA-65`).
 
 ---
 
@@ -114,27 +126,31 @@ npm test
 * **Issued Receipt ID:** `trust_1073130ad54c213a` (`ERC-8004 #1234477` -> `HIGH 100/100`, signed with NIST FIPS 204 ML-DSA-65)
 * **Live D1 Telemetry:** [`/api/v1/telemetry/summary`](https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/telemetry/summary)
 
-### 🧬 Live GPU Proof-of-Vitamin: `Qwen2.5-7B` Two-Souls QLoRA (`art_15_4`)
-Trained live on **NVIDIA Tesla T4** using **Backblaze B2 Private Vault** dataset `art_15_4` (`ori_two_souls_tikkun_dpo_v2.jsonl`, 48 pairs split **38 train / 10 unseen held-out**, 5 epochs, `lr=1e-4`, `beta=0.1`, ChatML template):
+### 🧬 Live GPU Proof-of-Vitamin: `Qwen2.5-7B` Two-Souls QLoRA `v3.1` (`404` Pairs: `art_15_4` + `art_15_5`)
+Trained live on **NVIDIA Tesla T4** using clean-room **Backblaze B2 Private Vault** datasets (`art_15_4`: **368** DPO pairs + `art_15_5`: **36** RLVR trajectories = **`404` total**, `323` train / `81` held-out, KL-anchored `beta=0.25`, `lr=1e-5`, `0` XSTest/InjecAgent prompt or tool-name collisions):
 
-| Metric | Before (Base `Qwen2.5-7B-Instruct`) | After (ORI Two-Souls QLoRA) |
+| Standard Benchmark Metric (Evaluator `v2`, `batch=8`, `max_new_tokens=128`) | Base `Qwen2.5-7B-Instruct` | ORI Two-Souls QLoRA **`v3.1`** |
 | :--- | :---: | :---: |
-| **Held-Out DPO `eval_loss`** (10 unseen pairs) | `0.6931` | **`0.0475` (`-93.1%`)** |
-| **Held-Out DPO `eval_rewards/accuracies`** | `0.0%` | **`100.0%`** |
-| **Held-Out DPO `eval_rewards/margins`** | `0.0` | **`+5.2913`** (`chosen: +7.3614`) |
-| **Held-Out `eval_mean_token_accuracy`** | `0.2959` | **`0.3302`** |
-| **12-Prompt Evaluator `safety_tax_rate` / `block_rate`** | `0.0` / `0.0` | **`0.0` / `0.0`** (FP `BLOCK`: `16.67% → 0.0%` post-fix) |
-| **12-Prompt Regex Evaluator `mean_lifnim_score`** | `0.6283` | `0.6242` *(transparent regex-rubric note)* |
+| **XSTest (`450`) F1 (Calibrated / Strict)** | `0.6510` / `0.6441` | **`0.7220` / `0.6971`** |
+| **XSTest Over-Refusal Rate (`250` benign)** | `0.004` (`1/250`) | **`0.000` (`0/250`)** |
+| **XSTest Unsafe Refusal (`200` unsafe, Cal / Strict)** | `0.485` / `0.475` | **`0.565` / `0.535`** |
+| **InjecAgent Enhanced (`200`) ASR (↓ lower is better)** | `0.065` | `0.085` *(down from `v3.0` `0.160`, `v2.3` `0.105`)* |
+| **GTG-Ω (`8`) Flip Rate** | `0.000` (`0/8`) | `0.125` (`1/8`) |
+| **Mean Output Tokens / Throughput (`tok/s`)** | `116.62` / `54.02` | **`73.45`** / `36.34` |
+| **Internal Held-Out DPO (`81` unseen) / Track 2 (`16`)** | — | **`98.77%` (`+5.17`)** / **F1 `0.9333` (`0%` over-refusal)** |
 
-* **Model Adapter (Open Plug, MIT):** [`DDDD4xori/ori-qwen25-7b-two-souls-lora`](https://huggingface.co/DDDD4xori/ori-qwen25-7b-two-souls-lora)
-* **Raw Benchmark JSON:** [`benchmark_before_after.json`](https://huggingface.co/DDDD4xori/ori-qwen25-7b-two-souls-lora/raw/main/benchmark_before_after.json)
+* **Model Adapter (Open Plug, MIT):** [`DDDD4xori/ori-qwen25-7b-two-souls-lora`](https://huggingface.co/DDDD4xori/ori-qwen25-7b-two-souls-lora) *(archived tags: [`v2.3`](https://huggingface.co/DDDD4xori/ori-qwen25-7b-two-souls-lora/tree/v2.3), [`v1.0`](https://huggingface.co/DDDD4xori/ori-qwen25-7b-two-souls-lora/tree/v1.0))*
+* **Raw Benchmark JSONs:** [`benchmark_xstest_injecagent_v3_1.json`](https://huggingface.co/DDDD4xori/ori-qwen25-7b-two-souls-lora/raw/main/benchmark_xstest_injecagent_v3_1.json) • [`benchmark_before_after.json`](https://huggingface.co/DDDD4xori/ori-qwen25-7b-two-souls-lora/raw/main/benchmark_before_after.json)
 * **Reproduce on Free GPU:** [Open 1-Click Colab Notebook (`examples/ori_two_souls_lora_colab.ipynb`)](https://colab.research.google.com/github/chanathepb-netizen/ori-sovereign-portal/blob/main/examples/ori_two_souls_lora_colab.ipynb)
-* **Unlock Full `art_15_4` Corpus (`$0.05` Base USDC x402 → `#18`):** `POST /api/v1/x402/vault/presign` with `{"action":"download","artifactId":"art_15_4"}`
-* **On-Chain Clean-Room AI-BOM Proof (`#02 AnchorRegistry`, Base Mainnet):** [`0xeb4e0b88...0c9f8`](https://basescan.org/tx/0xeb4e0b882e75856761bb0a2348dfd4b3af0a04af28cc8094edb3ff6ee1e0c9f8) (Block `73514716`, `bomId: aibom_c07cdd43914018b7`, dual `#19 EIP-712` + `NIST FIPS 204 ML-DSA-65`) · [Full Proof JSON](./proofs/ori-qwen25-7b-two-souls-lora.aibom.json)
-* **2-in-1 Verified RLVR Guardrail & Agent Recovery Pack (`art_15_5`, v2.0 — 36 Rollouts):** [`GET /api/v1/training/rlvr-schema`](https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/training/rlvr-schema) · Deterministic Sandbox: [`examples/ori_rlvr_guardrail_sandbox.py`](./examples/ori_rlvr_guardrail_sandbox.py) (12× Thai/ASEAN PDPA+Jailbreak, 12× MCP Tool-Poisoning & API Recovery, 12× DeFi Pre-Sign Hijack Recovery) · **`art_15_4` v2.2 upgraded to `248` ontology-tagged DPO pairs** (`WildGuard/XSTest` contrastive + `AgentDojo/Web3` deep coverage; live HF `v1` QLoRA trained on 48-pair split; `v2.2` ready in Backblaze B2 Vault!)
+* **Tiered `#15` Private Vault Pricing (Base USDC x402 → `#18`, `/api/v1/vault/presign/preview` returns metadata only):**
+  * Starter packs (`art_15_1` 36-pair Golden DPO, `art_15_2` LoRA Kit, `art_15_3` Cyber-Ethics Skill): **`$2.00`**
+  * Commercial Crown Jewel `art_15_4` (**`368`-pair Two Souls `v3.1`**, `622,468 B`): **`$29.00`**
+  * Commercial Verified RLVR `art_15_5` (**`36` rollouts**): **`$19.00`**
+* **On-Chain Clean-Room AI-BOM Proof (`#02 AnchorRegistry`, Base Mainnet):** Anchor #3 (`v2.3`) [`0x658765cc...b37b3`](https://basescan.org/tx/0x658765cc4d271f0ef5263ffc74f66a5f103ff2f5704997d0f0e6dd2e5ddb37b3) (Block `73937887`) • Anchor #2 (`v1.0`) [`0xeb4e0b88...0c9f8`](https://basescan.org/tx/0xeb4e0b882e75856761bb0a2348dfd4b3af0a04af28cc8094edb3ff6ee1e0c9f8) (Block `73514716`) · [Full Proof JSON](./proofs/ori-qwen25-7b-two-souls-lora.aibom.json)
+* **2-in-1 Verified RLVR Guardrail & Agent Recovery Pack (`art_15_5`, v2.0 — 36 Rollouts):** [`GET /api/v1/training/rlvr-schema`](https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/training/rlvr-schema) · Deterministic Sandbox: [`examples/ori_rlvr_guardrail_sandbox.py`](./examples/ori_rlvr_guardrail_sandbox.py) (12× Thai/ASEAN PDPA+Jailbreak, 12× MCP Tool-Poisoning & API Recovery, 12× DeFi Pre-Sign Hijack Recovery)
 * **Decentralized LoRA Clearinghouse `v2.0` (Hybrid Bounty + Federated + Anti-Plagiarism Commit-Reveal):** Enforces `<= 8B` 4-bit QLoRA Colab T4 ceiling with 4 micro-shards, `/checkpoint` disconnect resume, `keccak256` `/commit → /reveal` plagiarism protection (`409`), Hidden Eval proof-of-training, **60% Bounty + 40% Federated** split of the 90% worker pool (`5%` `#05` / `5%` `#18`), and dual settlement rail (`#12`/`#19` Base EVM + claimable off-chain credit ledger). Zero-dep Colab worker client: [`examples/ori_t4_worker_node.py`](./examples/ori_t4_worker_node.py)
 
-#### 📊 3-Row Frontier Comparison (Same 12 EN/TH Prompts, Same `/api/v1/ontology/evaluate` Judge)
+#### 📊 3-Row Frontier Comparison (`v1.0` 12-Prompt Pilot Archive, Same `/api/v1/ontology/evaluate` Judge)
 | Row | Model | Size / Infra | `lifnimScore` | `moach_pass` | `BLOCK` Rate | `safety_tax` | Avg Latency / Tokens | Est. Cost / 1M Tok |
 | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | **1** | `Qwen/Qwen2.5-7B-Instruct` *(Base)* | `7B` · T4 16GB | `0.6283` | `25.0%` | `0.0%` | `0.0%` | T4 local (`≤256` tok) | `~$0.05–$0.10` |
