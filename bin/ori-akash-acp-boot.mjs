@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /**
- * ORI Akash 24/7 Virtuals ACP Bootstrapper (v1.0.0)
+ * ORI Akash 24/7 Virtuals ACP Bootstrapper (v1.1.0)
  *
- * Safely restores authenticated Virtuals ACP session files from base64 env vars
- * on ephemeral Linux Alpine containers (mode 0600, never logged), then supervises
+ * Safely restores authenticated Virtuals ACP session files & headless
+ * `cross-keychain` file-backend auth tokens from base64 env vars on ephemeral
+ * Linux Alpine/Debian containers (mode 0600, never logged), then supervises
  * `examples/virtuals-acp-daemon.mjs` with automatic restart on exit.
  *
- * Zero external dependencies. Supports `--check` for dry CI/smoke validation.
+ * Zero external dependencies required for `--check`.
  */
 
 import { spawn } from "node:child_process";
@@ -42,6 +43,45 @@ function writePrivateJsonFromB64(b64Value, targetPaths) {
   return true;
 }
 
+async function seedCrossKeychainAuthFromB64(b64Value) {
+  if (isPlaceholder(b64Value)) return false;
+  let payload;
+  try {
+    payload = JSON.parse(Buffer.from(String(b64Value).trim(), "base64").toString("utf8"));
+  } catch (err) {
+    console.error(`[acp-boot] Invalid ACP_AUTH_TOKENS_JSON_B64 skipped (${err?.message || "parse error"})`);
+    return false;
+  }
+  if (!payload || typeof payload !== "object") return false;
+  const service = process.env.IS_TESTNET === "true" ? "acp-auth-testnet" : "acp-auth";
+  const walletSuffix = payload.walletAddress ? `-${String(payload.walletAddress).toLowerCase()}` : "";
+  try {
+    const ck = await import("cross-keychain");
+    if (typeof ck.useBackend === "function") await ck.useBackend("file");
+    if (payload.accessToken) {
+      await ck.setPassword(service, `access-token${walletSuffix}`, String(payload.accessToken));
+      if (walletSuffix) await ck.setPassword(service, "access-token", String(payload.accessToken));
+    }
+    if (payload.refreshToken) {
+      await ck.setPassword(service, `refresh-token${walletSuffix}`, String(payload.refreshToken));
+      if (walletSuffix) await ck.setPassword(service, "refresh-token", String(payload.refreshToken));
+    }
+    if (payload.agentToken && payload.walletAddress) {
+      await ck.setPassword(service, `agent-token-${String(payload.walletAddress).toLowerCase()}`, String(payload.agentToken));
+    }
+    return Boolean(payload.accessToken || payload.refreshToken || payload.agentToken);
+  } catch (err) {
+    // Fallback: write keyring config hint so cross-keychain selects file backend on headless Linux
+    const keyringCfg = path.join(os.homedir(), ".config", "keyring", "keyring.config.json");
+    fs.mkdirSync(path.dirname(keyringCfg), { recursive: true, mode: 0o700 });
+    if (!fs.existsSync(keyringCfg)) {
+      fs.writeFileSync(keyringCfg, JSON.stringify({ backend: "file" }, null, 2) + "\n", { mode: 0o600 });
+    }
+    console.warn(`[acp-boot] cross-keychain module unavailable (${err?.message || "not installed"}); wrote file-backend hint only.`);
+    return false;
+  }
+}
+
 if (process.argv.includes("--check")) {
   console.log(
     JSON.stringify(
@@ -51,8 +91,10 @@ if (process.argv.includes("--check")) {
         daemonScript: "examples/virtuals-acp-daemon.mjs",
         restoresConfigFromEnv: "ACP_CONFIG_JSON_B64",
         restoresSignerFromEnv: "ACP_SIGNER_KEYS_JSON_B64",
+        restoresAuthTokensFromEnv: "ACP_AUTH_TOKENS_JSON_B64",
         configPresent: !isPlaceholder(process.env.ACP_CONFIG_JSON_B64),
         signerKeysPresent: !isPlaceholder(process.env.ACP_SIGNER_KEYS_JSON_B64),
+        authTokensPresent: !isPlaceholder(process.env.ACP_AUTH_TOKENS_JSON_B64),
       },
       null,
       2
@@ -69,9 +111,10 @@ const signerRestored = writePrivateJsonFromB64(process.env.ACP_SIGNER_KEYS_JSON_
   path.join(home, ".config", "acp-cli", "signer-keys.json"),
   path.join(home, ".local", "share", "acp-cli", "signer-keys.json"),
 ]);
+const authRestored = await seedCrossKeychainAuthFromB64(process.env.ACP_AUTH_TOKENS_JSON_B64);
 
 console.log(
-  `[acp-boot] ACP config restored: ${configRestored} | ACP signer-keys restored: ${signerRestored}`
+  `[acp-boot] ACP config restored: ${configRestored} | signer-keys restored: ${signerRestored} | auth-tokens seeded: ${authRestored}`
 );
 
 let shuttingDown = false;

@@ -3480,6 +3480,31 @@ export default {
       return handleMultiChainValidatorMcpRequest(request, env, ctx, mcpDeps);
     }
 
+    if (pathname === "/api/v1/multichain-validator/preview" && request.method === "GET") {
+      ctx.waitUntil(logVisit(env, request, pathname, 200));
+      return jsonResponse({
+        ok: true,
+        service: "ORI Multi-Chain Validator & Governance Edge Shield (Free Preview)",
+        supportedNetworks: [
+          "EigenLayer AVS",
+          "Obol / SSV DVT",
+          "Akash / Cosmos Pre-Vote Governance",
+          "Solana Mainnet Validators",
+        ],
+        method: "POST",
+        endpoint: "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/multichain-validator/preview",
+        sampleRequest: {
+          network: "solana",
+          validator: "ExampleValidatorPubkey",
+          proposal: "Optional governance proposal or AVS action summary",
+        },
+        paidX402Endpoint: "https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/multichain-validator/certify",
+        mcpEndpoint: "https://ori-sovereign-portal.chanathep-b.workers.dev/mcp/multichain-validator",
+        priceUsdc: "0.01",
+        seal: "ORI-𓆃",
+      });
+    }
+
     if (pathname === "/api/v1/multichain-validator/preview" && request.method === "POST") {
       let body = {};
       try {
@@ -5908,6 +5933,8 @@ export default {
         : null;
       return jsonResponse({
         service: "ORI Guardian Virtuals ACP — Proactive Outbound Hunter Status",
+        agentId: "01a25cb8-d99e-7a46-82b6-036c806a91ca",
+        agentWallet: "0xf77b771b2925e5fcb7fbf16ab78b96d38089b6a2",
         network: "eip155:8453",
         virtualToken: VIRTUAL_ADDR,
         settlementRouter: BUYBACK_ROUTER,
@@ -5917,6 +5944,11 @@ export default {
           "ori_guardian_full_check",
           "pq_deliverable_notary",
           "ori_soulpass_certify",
+          "ori_paywall_setup",
+          "ori_merkle_proof_notary",
+          "ori_depin_gpu_quote",
+          "ori_vault_dataset_access",
+          "ori_compliance_aibom_cert",
         ],
         trackedAcpJobs: Number(jobsRes?.total || 0),
         eligibleAcpJobs: Number(jobsRes?.eligible || 0),
