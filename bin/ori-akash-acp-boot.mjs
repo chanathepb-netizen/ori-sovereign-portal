@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * ORI Akash 24/7 Virtuals ACP Bootstrapper (v1.1.0)
+ * ORI Akash 24/7 Virtuals ACP Bootstrapper (v1.2.0)
  *
  * Safely restores authenticated Virtuals ACP session files & headless
  * `cross-keychain` file-backend auth tokens from base64 env vars on ephemeral
@@ -10,11 +10,12 @@
  * Zero external dependencies required for `--check`.
  */
 
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
@@ -43,6 +44,43 @@ function writePrivateJsonFromB64(b64Value, targetPaths) {
   return true;
 }
 
+async function loadCrossKeychain() {
+  try {
+    return await import("cross-keychain");
+  } catch (_) {
+    // When installed globally via `npm install -g @virtuals-protocol/acp-cli`
+  }
+  const req = createRequire(import.meta.url);
+  const roots = [];
+  try {
+    const npmGlobal = execFileSync("npm", ["root", "-g"], {
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 5000,
+    })
+      .toString()
+      .trim();
+    if (npmGlobal) roots.push(npmGlobal);
+  } catch (_) {
+    // ignore
+  }
+  roots.push("/usr/local/lib/node_modules", "/usr/lib/node_modules");
+  const candidates = [];
+  for (const root of roots) {
+    candidates.push(path.join(root, "@virtuals-protocol", "acp-cli", "node_modules", "cross-keychain"));
+    candidates.push(path.join(root, "cross-keychain"));
+  }
+  for (const cand of candidates) {
+    if (!fs.existsSync(cand)) continue;
+    try {
+      const resolved = req.resolve(cand);
+      return await import(pathToFileURL(resolved).href);
+    } catch (_) {
+      // try next candidate
+    }
+  }
+  throw new Error("cross-keychain not found locally or in global npm modules");
+}
+
 async function seedCrossKeychainAuthFromB64(b64Value) {
   if (isPlaceholder(b64Value)) return false;
   let payload;
@@ -53,11 +91,17 @@ async function seedCrossKeychainAuthFromB64(b64Value) {
     return false;
   }
   if (!payload || typeof payload !== "object") return false;
+  // Proactively select file backend before loading cross-keychain on headless Linux
+  const keyringCfg = path.join(os.homedir(), ".config", "keyring", "keyring.config.json");
+  fs.mkdirSync(path.dirname(keyringCfg), { recursive: true, mode: 0o700 });
+  if (!fs.existsSync(keyringCfg)) {
+    fs.writeFileSync(keyringCfg, JSON.stringify({ backend: "file" }, null, 2) + "\n", { mode: 0o600 });
+  }
   const service = process.env.IS_TESTNET === "true" ? "acp-auth-testnet" : "acp-auth";
   const agentLow = payload.walletAddress ? String(payload.walletAddress).toLowerCase() : "";
   const ownerLow = payload.ownerWallet ? String(payload.ownerWallet).toLowerCase() : "";
   try {
-    const ck = await import("cross-keychain");
+    const ck = await loadCrossKeychain();
     if (typeof ck.useBackend === "function") await ck.useBackend("file");
     if (payload.accessToken) {
       if (ownerLow) await ck.setPassword(service, `access-token-${ownerLow}`, String(payload.accessToken));
@@ -74,12 +118,6 @@ async function seedCrossKeychainAuthFromB64(b64Value) {
     }
     return Boolean(payload.accessToken || payload.refreshToken || payload.agentToken);
   } catch (err) {
-    // Fallback: write keyring config hint so cross-keychain selects file backend on headless Linux
-    const keyringCfg = path.join(os.homedir(), ".config", "keyring", "keyring.config.json");
-    fs.mkdirSync(path.dirname(keyringCfg), { recursive: true, mode: 0o700 });
-    if (!fs.existsSync(keyringCfg)) {
-      fs.writeFileSync(keyringCfg, JSON.stringify({ backend: "file" }, null, 2) + "\n", { mode: 0o600 });
-    }
     console.warn(`[acp-boot] cross-keychain module unavailable (${err?.message || "not installed"}); wrote file-backend hint only.`);
     return false;
   }
