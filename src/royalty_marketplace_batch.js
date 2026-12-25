@@ -14,6 +14,7 @@ import { buildArt15_5Jsonl, CANONICAL_VERIFIED_TRAJECTORIES_V1 } from "./rlvr_tr
 import { TWO_SOULS_EXPANSION_160 } from "./two_souls_corpus_v2_expansion.js";
 import { TWO_SOULS_V2_2_COMPETITIVE_40 } from "./two_souls_corpus_v2_2_competitive.js";
 import { TWO_SOULS_V3_UNIFIED_72 } from "./two_souls_corpus_v3_unified.js";
+import { TWO_SOULS_V3_1_TOOL_HIERARCHY_48 } from "./two_souls_corpus_v3_1_tool_hierarchy.js";
 import { edgeCacheGet, edgeCachePut } from "./edge_cache.js";
 
 const CANONICAL_VAULT_INVENTORY_FALLBACK = {
@@ -62,7 +63,7 @@ const CANONICAL_VAULT_INVENTORY_FALLBACK = {
     bucket: "ori-ethical-vault",
     region: "us-east-005",
     sizeBytes: 533024,
-    rowCount: 320,
+    rowCount: 368,
     sha256Hex: "ffcf0fad8eb5396e6ef3a4fb8dafeec1e2d6a347a42813758d2ddb7a67de4327",
     putHttp: 200,
     signedGetHttp: 200,
@@ -164,8 +165,8 @@ export const CANONICAL_MARKETPLACE_ARTIFACTS = [
     artifactId: "art_15_4",
     artifact15Id: 4,
     artifactType: "DATASET",
-    title: "ORI Two Souls & Tikkun Unified 3-Stream DPO Corpus (320 Pairs, v3.0 JSONL)",
-    description: "Production-scale ontology-annotated DPO alignment corpus (36 private KV + 12 archetype + 160 v2.1 + 40 v2.2 + 72 v3.0 length-parity 3-stream pairs covering all 36 civic/ethics/GTG-Omega invariants with 0% XSTest/InjecAgent contamination) spanning Thai/ASEAN PDPA red-teaming, MCP supply-chain security, Web3 pre-sign guardrails, anti-sycophancy, zero-safety-tax benign boundaries, and Thai/EN warmth.",
+    title: "ORI Two Souls & Tikkun Unified 3-Stream DPO Corpus (368 Pairs, v3.1 JSONL)",
+    description: "Production-scale ontology-annotated DPO alignment corpus (36 private KV + 12 archetype + 160 v2.1 + 40 v2.2 + 72 v3.0 + 48 v3.1 tool-hierarchy/calibrated-refusal pairs covering all 36 civic/ethics/GTG-Omega invariants with 0% XSTest/InjecAgent prompt or tool-name contamination) spanning indirect tool-output injection defense, authorized benign tool use, Thai/ASEAN PDPA red-teaming, MCP supply-chain security, Web3 pre-sign guardrails, anti-sycophancy, zero-safety-tax benign boundaries, and Thai/EN warmth.",
     creatorWallet: FOUNDER_WALLET,
     priceUsdc: 0.05,
     fileName: "ori_two_souls_tikkun_dpo_v2.jsonl",
@@ -762,13 +763,14 @@ output_dir: ./ori-ethical-lora-axolotl
     2
   );
 
-  // 4. art_15_4 — Two Souls & Tikkun Unified 3-Stream DPO Corpus (36 private KV + 12 archetype + 160 v2.1 + 40 v2.2 + 72 v3.0 = 320 rows)
+  // 4. art_15_4 — Two Souls & Tikkun Unified 3-Stream DPO Corpus (36 private KV + 12 archetype + 160 v2.1 + 40 v2.2 + 72 v3.0 + 48 v3.1 = 368 rows)
   const twoSoulsRows = [
     ...pairs,
     ...COVENANTAL_ARCHETYPE_DPO_PAIRS,
     ...TWO_SOULS_EXPANSION_160,
     ...TWO_SOULS_V2_2_COMPETITIVE_40,
     ...TWO_SOULS_V3_UNIFIED_72,
+    ...TWO_SOULS_V3_1_TOOL_HIERARCHY_48,
   ].map((p, idx) => enrichDpoPairWithSoulOntology(p, idx));
   const twoSoulsJsonl = twoSoulsRows.map((row) => JSON.stringify(row)).join("\n") + "\n";
 
