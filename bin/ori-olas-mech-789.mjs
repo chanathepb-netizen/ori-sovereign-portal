@@ -20,6 +20,7 @@
  */
 
 import http from "node:http";
+import { pathToFileURL } from "node:url";
 import * as secp from "@noble/secp256k1";
 import {
   keccak256Bytes,
@@ -28,7 +29,7 @@ import {
   deriveEvmAddressFromPubKey,
 } from "../src/eip712_attestation.js";
 
-const VERSION = "2.1.0";
+const VERSION = "2.1.1";
 const CHAIN_ID = 8453;
 
 export const OLAS_MECH_789 = "0x2CeeD8A498e710c649Da245d6E92ef9c0DB2b8aA";
@@ -290,7 +291,10 @@ export async function executeMechTool(toolName, input = {}) {
   if (tool === "ori_preswap_safety_check") {
     url = `${ORI_EDGE_URL}/api/v1/preswap/safety-check`;
   } else if (tool === "ori_dignity_gate_check") {
-    url = `${ORI_EDGE_URL}/api/v1/dignity-gate/check`;
+    url = `${ORI_EDGE_URL}/api/v1/dignity-gate/evaluate`;
+    if (body.options && !body.computed_options) {
+      payload = { ...body, computed_options: body.options };
+    }
   } else if (tool === "ori_mcp_skill_audit") {
     url = `${ORI_EDGE_URL}/api/v1/mcp/tool-audit`;
   } else if (tool === "ori_golem_firewall_tool") {
@@ -321,8 +325,17 @@ export async function executeMechTool(toolName, input = {}) {
       body.chain && String(body.chain).toLowerCase() !== "ethereum"
         ? `${ORI_EDGE_URL}/api/v1/multichain-validator/preview`
         : `${ORI_EDGE_URL}/api/v1/l1-validator/preview`;
+    if (body.validatorIndex && !body.validatorId) {
+      payload = { ...body, validatorId: String(body.validatorIndex) };
+    }
   } else if (tool === "ori_bittensor_shield") {
     url = `${ORI_EDGE_URL}/api/v1/bittensor/preview`;
+    if (!body.minerOutput && !body.evmAddress) {
+      payload = {
+        ...body,
+        minerOutput: String(body.content || body.prompt || "Check Bittensor subnet validator safety"),
+      };
+    }
   }
 
   const res = await fetch(url, {
@@ -759,42 +772,48 @@ function runOfflineSelfTest() {
 }
 
 // ─── Entrypoint ─────────────────────────────────────────────────────────────
-if (process.argv.includes("--check")) {
-  runOfflineSelfTest();
-} else if (process.argv.includes("--daemon")) {
-  const signer = loadAgentSigner();
-  const server = http.createServer((req, res) => {
-    const body = JSON.stringify({ ok: true, ...state }, null, 2);
-    res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
-    res.end(body);
-  });
-  server.listen(PORT, "0.0.0.0", () => {
-    console.log(
-      JSON.stringify({
-        event: "ori_olas_mech_789_started",
-        version: VERSION,
-        port: PORT,
-        pollMs: MECH_POLL_MS,
-        mode: signer.authorized && !DRY_RUN ? "LIVE_SAFE_DELIVER" : "WATCH_AND_PREPARE",
-        signerConfigured: signer.configured,
-        signerAuthorized: signer.authorized,
-      })
-    );
-  });
+const isMain = Boolean(
+  process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href
+);
 
-  const tick = async () => {
-    try {
-      const snap = await runPollCycle(signer);
-      console.log(JSON.stringify({ event: "ori_olas_mech_789_cycle", ...snap }));
-    } catch (err) {
-      state.lastError = String(err?.message || err);
-      console.error(JSON.stringify({ event: "ori_olas_mech_789_error", error: state.lastError }));
-    }
-  };
-  await tick();
-  setInterval(tick, MECH_POLL_MS);
-} else {
-  const signer = loadAgentSigner();
-  const snap = await runPollCycle(signer);
-  console.log(JSON.stringify(snap, null, 2));
+if (isMain) {
+  if (process.argv.includes("--check")) {
+    runOfflineSelfTest();
+  } else if (process.argv.includes("--daemon")) {
+    const signer = loadAgentSigner();
+    const server = http.createServer((req, res) => {
+      const body = JSON.stringify({ ok: true, ...state }, null, 2);
+      res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
+      res.end(body);
+    });
+    server.listen(PORT, "0.0.0.0", () => {
+      console.log(
+        JSON.stringify({
+          event: "ori_olas_mech_789_started",
+          version: VERSION,
+          port: PORT,
+          pollMs: MECH_POLL_MS,
+          mode: signer.authorized && !DRY_RUN ? "LIVE_SAFE_DELIVER" : "WATCH_AND_PREPARE",
+          signerConfigured: signer.configured,
+          signerAuthorized: signer.authorized,
+        })
+      );
+    });
+
+    const tick = async () => {
+      try {
+        const snap = await runPollCycle(signer);
+        console.log(JSON.stringify({ event: "ori_olas_mech_789_cycle", ...snap }));
+      } catch (err) {
+        state.lastError = String(err?.message || err);
+        console.error(JSON.stringify({ event: "ori_olas_mech_789_error", error: state.lastError }));
+      }
+    };
+    await tick();
+    setInterval(tick, MECH_POLL_MS);
+  } else {
+    const signer = loadAgentSigner();
+    const snap = await runPollCycle(signer);
+    console.log(JSON.stringify(snap, null, 2));
+  }
 }
