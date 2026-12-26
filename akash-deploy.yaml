@@ -44,22 +44,33 @@ services:
       - sh
       - -c
       - |
-        set -eu
+        set -u
         mkdir -p /app/bin /app/examples
-        node -e '
-          const fs = require("fs");
-          const base = "https://raw.githubusercontent.com/chanathepb-netizen/ori-sovereign-portal/main";
-          (async () => {
-            for (const f of ["bin/ori-akash-acp-boot.mjs", "examples/virtuals-acp-daemon.mjs"]) {
-              const r = await fetch(`${base}/${f}`);
-              if (!r.ok) throw new Error(`HTTP ${r.status} fetching ${f}`);
-              fs.writeFileSync(`/app/${f}`, await r.text());
-            }
-          })().catch((e) => { console.error(e); process.exit(1); });
-        '
-        NPM_CONFIG_CACHE=/tmp/.npm npm install -g --no-audit --no-fund --omit=dev @virtuals-protocol/acp-cli
-        rm -rf /tmp/.npm /root/.npm /usr/local/lib/node_modules/@virtuals-protocol/acp-cli/bin/acp-cli-signer-macos /usr/local/lib/node_modules/@virtuals-protocol/acp-cli/bin/acp-cli-signer-windows.exe
-        cd /app && exec node bin/ori-akash-acp-boot.mjs
+        LOG=/tmp/boot.log
+        (
+          echo "[boot] Fetching ori-akash-acp-boot.mjs & virtuals-acp-daemon.mjs..."
+          node -e '
+            const fs = require("fs");
+            const base = "https://raw.githubusercontent.com/chanathepb-netizen/ori-sovereign-portal/main";
+            (async () => {
+              for (const f of ["bin/ori-akash-acp-boot.mjs", "examples/virtuals-acp-daemon.mjs"]) {
+                const r = await fetch(`${base}/${f}`);
+                if (!r.ok) throw new Error(`HTTP ${r.status} fetching ${f}`);
+                fs.writeFileSync(`/app/${f}`, await r.text());
+              }
+            })().catch((e) => { console.error(e); process.exit(1); });
+          ' &&
+          echo "[boot] Installing @virtuals-protocol/acp-cli (low-memory mode)..." &&
+          NODE_OPTIONS="--max-old-space-size=256" NPM_CONFIG_CACHE=/tmp/.npm npm install -g --no-audit --no-fund --omit=dev --maxsockets=2 --fetch-retries=3 @virtuals-protocol/acp-cli &&
+          rm -rf /tmp/.npm /root/.npm /usr/local/lib/node_modules/@virtuals-protocol/acp-cli/bin/acp-cli-signer-macos /usr/local/lib/node_modules/@virtuals-protocol/acp-cli/bin/acp-cli-signer-windows.exe
+        ) 2>&1 | tee "$LOG"
+        if command -v acp >/dev/null 2>&1 && [ -f /app/bin/ori-akash-acp-boot.mjs ]; then
+          echo "[boot] Launching ori-akash-acp-boot.mjs..."
+          cd /app && exec node --max-old-space-size=256 bin/ori-akash-acp-boot.mjs
+        else
+          echo "[boot] Boot failed; serving diagnostic /health on :8080"
+          exec node -e 'const http=require("http"),fs=require("fs");http.createServer((_,r)=>{r.writeHead(500,{"content-type":"application/json"});r.end(JSON.stringify({ok:false,stage:"boot_failed",logTail:fs.readFileSync("/tmp/boot.log","utf8").slice(-2000)}));}).listen(8080,"0.0.0.0");'
+        fi
     env:
       - ORI_BASE_URL=https://ori-sovereign-portal.chanathep-b.workers.dev
       - ORI_PRO_API_KEY=REPLACE_WITH_ORI_PRO_API_KEY
