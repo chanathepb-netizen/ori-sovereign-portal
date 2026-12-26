@@ -122,12 +122,19 @@ const OLAS_MARKETPLACE_PROXY = "0xf24eE42edA0fc9b33B7D41B06Ee8ccD2Ef7C5020"; // 
 const ERC20_TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 const CDP_FACILITATOR_HOST = "api.cdp.coinbase.com";
 const CDP_FACILITATOR_BASE = `https://${CDP_FACILITATOR_HOST}/platform/v2/x402`;
+const PAYAI_FACILITATOR_BASE = "https://facilitator.payai.network";
+
+function paymentResponseHeaders(settlementHeader) {
+  return settlementHeader
+    ? { "PAYMENT-RESPONSE": settlementHeader, "X-PAYMENT-RESPONSE": settlementHeader }
+    : {};
+}
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, HEAD, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, PAYMENT-SIGNATURE, X-PAYMENT, X-ORI-TX-HASH",
-  "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-PAYMENT-REQUIRED",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, PAYMENT-SIGNATURE, X-PAYMENT, X-ORI-TX-HASH, X-ORI-API-KEY",
+  "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-PAYMENT-REQUIRED, X-PAYMENT-RESPONSE",
 };
 
 let dbInitialized = false;
@@ -873,6 +880,213 @@ async function fetchVerdiktaOpenJobsKv(env, forceRefresh = false) {
   }
 }
 
+const BOUNTY_RADAR_KV_KEY = "ori:bounties:radar:v1";
+const X402_FUNNEL_KV_KEY = "ori:x402:funnel:v1";
+const BOUNTY_AMOUNT_RE = /(?:\$\s*\d[\d,]*(?:\.\d+)?k?|\b\d[\d,]*(?:\.\d+)?\s*(?:usdc|usdt|eth|usd|dai|op|arb)\b)/i;
+const BOUNTY_PLATFORMS = ["algora", "polar.sh", "issuehunt", "gitcoin", "opire", "boss.dev", "bountyhub"];
+const BOUNTY_TRACKS = [
+  ["mcp", 30, ["mcp", "model context protocol", "tool poisoning", "tools/list"]],
+  ["x402_payments", 25, ["x402", "http 402", "micropayment", "escrow"]],
+  ["ai_guardrail", 25, ["guardrail", "prompt injection", "jailbreak", "ai safety", "ai security", "llm security", "dpo", "lora"]],
+  ["base_web3", 20, ["base", "solidity", "evm", "smart contract", "erc-8004", "defi", "wallet", "calldata"]],
+  ["post_quantum", 15, ["post-quantum", "ml-dsa", "ml-kem", "dilithium", "fips 204"]],
+];
+
+function scoreBountyIssueItem(item) {
+  if (!item || item.pull_request) return null;
+  const title = String(item.title || "");
+  const body = String(item.body || "").slice(0, 1500);
+  const labels = (Array.isArray(item.labels) ? item.labels : [])
+    .map((lb) => (typeof lb === "string" ? lb : String(lb?.name || "")))
+    .filter(Boolean);
+  const blob = `${title}\n${body}\n${labels.join(" ")}`.toLowerCase();
+
+  const amountMatch = `${title}\n${body}`.match(BOUNTY_AMOUNT_RE);
+  const rewardText = amountMatch ? amountMatch[0].trim() : null;
+  const hasPlatform = BOUNTY_PLATFORMS.some((p) => blob.includes(p));
+  const hasFundingSignal = Boolean(rewardText || hasPlatform);
+
+  let fitScore = 0;
+  const matchedTracks = [];
+  for (const [track, weight, kws] of BOUNTY_TRACKS) {
+    if (kws.some((kw) => blob.includes(kw))) {
+      fitScore += weight;
+      matchedTracks.push(track);
+    }
+  }
+  if (!hasFundingSignal && fitScore === 0) return null;
+
+  const repoUrl = String(item.repository_url || "");
+  const repoParts = repoUrl.split("/").filter(Boolean);
+  return {
+    title,
+    repo: repoParts.length >= 2 ? `${repoParts[repoParts.length - 2]}/${repoParts[repoParts.length - 1]}` : repoUrl,
+    url: item.html_url || null,
+    updatedAt: item.updated_at || null,
+    rewardText,
+    hasFundingSignal,
+    fitScore,
+    matchedTracks,
+    labels,
+  };
+}
+
+async function fetchBountyRadarKv(env, forceRefresh = false) {
+  if (!forceRefresh && env?.ORI_CACHE) {
+    try {
+      const cached = await env.ORI_CACHE.get(BOUNTY_RADAR_KV_KEY);
+      if (cached) {
+        return { ...JSON.parse(cached), cached: true };
+      }
+    } catch (_) {}
+  }
+
+  const ghUrl =
+    "https://api.github.com/search/issues?q=label:bounty+state:open+(mcp+OR+x402+OR+guardrail+OR+solidity+OR+base+OR+ai-agent)&sort=updated&order=desc&per_page=25";
+  let githubScanned = 0;
+  let githubBounties = [];
+  let githubError = null;
+
+  const [ghSettled, verdiktaSettled] = await Promise.allSettled([
+    fetch(ghUrl, {
+      headers: {
+        "User-Agent": "ORI-Sovereign-Portal/3.1",
+        Accept: "application/vnd.github+json",
+      },
+      signal: AbortSignal.timeout(8000),
+    }).then(async (r) => {
+      if (!r.ok) throw new Error(`GitHub HTTP ${r.status}`);
+      return r.json();
+    }),
+    fetchVerdiktaOpenJobsKv(env, false),
+  ]);
+
+  if (ghSettled.status === "fulfilled") {
+    const items = Array.isArray(ghSettled.value?.items) ? ghSettled.value.items : [];
+    githubScanned = items.length;
+    githubBounties = items
+      .map(scoreBountyIssueItem)
+      .filter(Boolean)
+      .sort((a, b) => {
+        if (a.hasFundingSignal !== b.hasFundingSignal) return a.hasFundingSignal ? -1 : 1;
+        if (b.fitScore !== a.fitScore) return b.fitScore - a.fitScore;
+        return String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
+      })
+      .slice(0, 10);
+  } else {
+    githubError = String(ghSettled.reason?.message || ghSettled.reason || "GITHUB_FETCH_FAILED");
+  }
+
+  const verdiktaFeed =
+    verdiktaSettled.status === "fulfilled" && verdiktaSettled.value
+      ? verdiktaSettled.value
+      : { ok: false, totalOpen: 0, eligibleCount: 0, jobs: [] };
+  const verdiktaBounties = Array.isArray(verdiktaFeed.jobs) ? verdiktaFeed.jobs.slice(0, 5) : [];
+
+  const payload = {
+    ok: true,
+    updatedAt: new Date().toISOString(),
+    summary: {
+      githubScanned,
+      githubHighSignal: githubBounties.filter((b) => b.hasFundingSignal && b.fitScore > 0).length,
+      verdiktaOpen: verdiktaFeed.totalOpen ?? verdiktaBounties.length,
+      verdiktaEligible: verdiktaFeed.eligibleCount ?? 0,
+    },
+    githubError,
+    githubBounties,
+    verdiktaBounties,
+    seal: "ORI-𓆃",
+  };
+
+  if (env?.ORI_CACHE && !githubError) {
+    try {
+      await env.ORI_CACHE.put(BOUNTY_RADAR_KV_KEY, JSON.stringify(payload), { expirationTtl: 900 });
+    } catch (_) {}
+  }
+  return { ...payload, cached: false };
+}
+
+async function fetchX402FunnelKv(env, forceRefresh = false) {
+  if (!forceRefresh && env?.ORI_CACHE) {
+    try {
+      const cached = await env.ORI_CACHE.get(X402_FUNNEL_KV_KEY);
+      if (cached) {
+        return { ...JSON.parse(cached), cached: true };
+      }
+    } catch (_) {}
+  }
+
+  if (!env?.DB) {
+    return {
+      ok: false,
+      error: "D1 database not bound.",
+      facilitators: ["coinbase-cdp-v2", "payai-v1-v2-fallback"],
+      supportedVersions: [1, 2],
+      seal: "ORI-𓆃",
+    };
+  }
+
+  await ensureDb(env.DB);
+  const [byRes, byCountryRes, recentRes] = await Promise.all([
+    env.DB.prepare(
+      "SELECT event_type, resource, COUNT(*) as cnt, COALESCE(SUM(amount_usdc), 0) as total_usdc FROM x402_conversion_events GROUP BY event_type, resource ORDER BY cnt DESC LIMIT 100"
+    ).all(),
+    env.DB.prepare(
+      "SELECT COALESCE(country, 'UNKNOWN') as country, COUNT(*) as cnt FROM x402_conversion_events GROUP BY country ORDER BY cnt DESC LIMIT 10"
+    ).all(),
+    env.DB.prepare(
+      "SELECT event_type, resource, tx_hash, amount_usdc, country, ts FROM x402_conversion_events ORDER BY id DESC LIMIT 10"
+    ).all(),
+  ]);
+
+  const rows = byRes?.results || [];
+  let totalChallenges = 0;
+  let totalSettled = 0;
+  let totalSettledUsdc = 0;
+  for (const r of rows) {
+    const cnt = Number(r.cnt || 0);
+    if (r.event_type === "402_CHALLENGE") totalChallenges += cnt;
+    else if (r.event_type === "402_SETTLED") {
+      totalSettled += cnt;
+      totalSettledUsdc += Number(r.total_usdc || 0);
+    }
+  }
+  const conversionRatePct =
+    totalChallenges > 0 ? Number(((totalSettled / totalChallenges) * 100).toFixed(2)) : 0;
+
+  const payload = {
+    ok: true,
+    updatedAt: new Date().toISOString(),
+    facilitators: ["coinbase-cdp-v2", "payai-v1-v2-fallback"],
+    supportedVersions: [1, 2],
+    totals: {
+      totalChallenges,
+      totalSettled,
+      conversionRatePct,
+      totalSettledUsdc: Number(totalSettledUsdc.toFixed(6)),
+    },
+    breakdown: rows.map((r) => ({
+      eventType: r.event_type,
+      resource: r.resource,
+      count: Number(r.cnt || 0),
+      totalUsdc: Number(Number(r.total_usdc || 0).toFixed(6)),
+    })),
+    topCountries: (byCountryRes?.results || []).map((c) => ({
+      country: c.country,
+      count: Number(c.cnt || 0),
+    })),
+    recentEvents: recentRes?.results || [],
+    seal: "ORI-𓆃",
+  };
+
+  if (env?.ORI_CACHE) {
+    try {
+      await env.ORI_CACHE.put(X402_FUNNEL_KV_KEY, JSON.stringify(payload), { expirationTtl: 300 });
+    } catch (_) {}
+  }
+  return { ...payload, cached: false };
+}
+
 async function discoverVerdiktaIntoDb(env) {
   const feed = await fetchVerdiktaOpenJobsKv(env, true);
   if (!feed?.ok || !Array.isArray(feed.jobs) || !env?.DB) return [];
@@ -1337,7 +1551,7 @@ const MCP_TOOLS = [
   },
   {
     name: "ori_soulpass_certify",
-    description: "Evaluates an AI agent for $ORI-SOUL Verified License eligibility (#10 ZKIdentitySoulPass + #13 Golem Firewall + #02 AnchorRegistry + #18 BuybackRouter). Provide at least one of targetUrl, address, or erc8004Id. Returns eligibility verdict, current on-chain $ORI-SOUL balance, and fast-track status; pass txHash or pay $2.50 USDC via POST /api/v1/x402/soulpass/certify for an ML-DSA-65 SoulPass Verification Certificate.",
+    description: "Evaluates an AI agent for $ORI-SOUL Verified License eligibility (#10 ZKIdentitySoulPass + #13 Golem Firewall + #02 AnchorRegistry + #18 BuybackRouter). Provide at least one of targetUrl, address, or erc8004Id. Returns eligibility verdict, current on-chain $ORI-SOUL balance, and fast-track status; pass txHash or pay $0.75 USDC via POST /api/v1/x402/soulpass/certify for an ML-DSA-65 SoulPass Verification Certificate.",
     annotations: { title: "Certify AI Agent for ORI-SOUL Verified License", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     inputSchema: {
       type: "object",
@@ -1345,7 +1559,7 @@ const MCP_TOOLS = [
         targetUrl: { type: "string", description: "Public https:// base URL of the agent to certify (e.g. https://ori-sovereign-portal.chanathep-b.workers.dev)." },
         address: { type: "string", description: "0x-prefixed 40-hexadecimal EVM wallet address of the agent on Base." },
         erc8004Id: { type: "integer", description: "Base Mainnet ERC-8004 Agent ID integer (e.g. 1234477)." },
-        txHash: { type: "string", description: "Optional 0x-prefixed 64-hex Base payment txHash (>=2.50 USDC or 25 ORI) for an ML-DSA-65 SoulPass Certificate." },
+        txHash: { type: "string", description: "Optional 0x-prefixed 64-hex Base payment txHash (>=0.75 USDC or 7.5 ORI) for an ML-DSA-65 SoulPass Certificate." },
       },
     },
   },
@@ -2279,12 +2493,12 @@ async function handleMcpRequest(request, env, ctx) {
       payload = {
         mode: "mcp-free",
         ...certEval,
-        paidUpgradeHint: "Pass txHash or call POST /api/v1/x402/soulpass/certify ($2.50 USDC on Base via x402 PAYMENT-SIGNATURE) for a NIST ML-DSA-65 SoulPass Verification Certificate.",
+        paidUpgradeHint: "Pass txHash or call POST /api/v1/x402/soulpass/certify ($0.75 USDC on Base via x402 PAYMENT-SIGNATURE) for a NIST ML-DSA-65 SoulPass Verification Certificate.",
         x402InfoUrl: "/api/v1/x402/info",
         seal: "ORI-𓆃",
       };
       if (args?.txHash) {
-        const txCheck = await verifyAndConsumeBaseTx(env, args.txHash, "/mcp:ori_soulpass_certify", "2500000", "25000000000000000000");
+        const txCheck = await verifyAndConsumeBaseTx(env, args.txHash, "/mcp:ori_soulpass_certify", "750000", "7500000000000000000");
         if (!txCheck.ok) return jsonResponse({ jsonrpc: "2.0", id, error: { code: 402, message: txCheck.reason } });
         const issuedAt = new Date().toISOString();
         const msg = `ORI-SOULPASS-V1|${certEval.origin}|${certEval.verdict}|${certEval.trustScore}|${txCheck.txHash}|${issuedAt}`;
@@ -2893,18 +3107,24 @@ async function callCdpFacilitator(env, action, bodyObj) {
   return { ok: res.ok, status: res.status, data };
 }
 
+async function callPayAiFacilitator(action, bodyObj) {
+  const res = await fetch(`${PAYAI_FACILITATOR_BASE}/${action}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(bodyObj),
+    signal: AbortSignal.timeout(12000),
+  });
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok, status: res.status, data };
+}
+
 /**
- * Verifies and settles an x402 v2 PAYMENT-SIGNATURE payload via Coinbase CDP Facilitator.
+ * Verifies and settles an x402 v1/v2 PAYMENT-SIGNATURE / X-PAYMENT payload.
+ * Uses Coinbase CDP Facilitator for v2 when configured, with safe fallback to
+ * PayAI Facilitator for v1 (`network: "base"`), missing CDP config, or CDP
+ * transport/5xx/auth errors. Never bypasses a clean signature rejection.
  */
 async function verifyAndSettleViaCdp(env, rawHeader, paymentRequirements) {
-  if (!env?.CDP_API_KEY_ID || !env?.CDP_API_KEY_SECRET) {
-    return {
-      ok: false,
-      status: 402,
-      reason: "CDP_API_KEY_ID / CDP_API_KEY_SECRET not configured on Worker; set Wrangler secrets or use X-ORI-TX-HASH.",
-    };
-  }
-
   let paymentPayload;
   try {
     const trimmed = String(rawHeader || "").trim();
@@ -2914,41 +3134,102 @@ async function verifyAndSettleViaCdp(env, rawHeader, paymentRequirements) {
     return { ok: false, status: 402, reason: "Invalid PAYMENT-SIGNATURE / X-PAYMENT base64 JSON payload." };
   }
 
-  const reqBody = {
-    x402Version: paymentPayload?.x402Version || 2,
-    paymentPayload,
-    paymentRequirements,
+  const payloadVersion = Number(paymentPayload?.x402Version || 2);
+  const payloadNetwork = String(paymentPayload?.network || paymentRequirements?.network || "eip155:8453");
+  const normalizedAmount = String(paymentRequirements?.amount ?? paymentRequirements?.maxAmountRequired ?? "0");
+  const normalizedReq = {
+    scheme: paymentRequirements?.scheme || "exact",
+    network: payloadVersion === 1 && payloadNetwork === "base" ? "base" : (paymentRequirements?.network || "eip155:8453"),
+    amount: normalizedAmount,
+    maxAmountRequired: String(paymentRequirements?.maxAmountRequired ?? normalizedAmount),
+    asset: paymentRequirements?.asset || USDC_ADDR,
+    payTo: paymentRequirements?.payTo || PAY_TO,
+    maxTimeoutSeconds: paymentRequirements?.maxTimeoutSeconds || 60,
+    ...(paymentRequirements?.resource ? { resource: paymentRequirements.resource } : {}),
+    ...(paymentRequirements?.description ? { description: paymentRequirements.description } : {}),
+    mimeType: paymentRequirements?.mimeType || "application/json",
+    extra: paymentRequirements?.extra || { name: "USD Coin", version: "2" },
   };
 
-  try {
-    const verifyRes = await callCdpFacilitator(env, "verify", reqBody);
-    if (!verifyRes.ok || verifyRes.data?.isValid === false) {
+  const reqBody = {
+    x402Version: payloadVersion,
+    paymentPayload,
+    paymentRequirements: normalizedReq,
+  };
+
+  const runFacilitatorPair = async (name, callFn) => {
+    const verifyRes = await callFn("verify", reqBody);
+    if (verifyRes.ok && verifyRes.data?.isValid === false) {
       return {
-        ok: false,
-        status: 402,
-        reason: verifyRes.data?.invalidReason || verifyRes.data?.error || "CDP x402 verification failed.",
+        terminal: true,
+        result: {
+          ok: false,
+          status: 402,
+          reason: verifyRes.data?.invalidReason || verifyRes.data?.error || `${name} x402 verification failed.`,
+        },
+      };
+    }
+    if (!verifyRes.ok) {
+      const retryable = verifyRes.status >= 500 || verifyRes.status === 401 || verifyRes.status === 403 || verifyRes.status === 0;
+      return {
+        terminal: !retryable,
+        result: {
+          ok: false,
+          status: 402,
+          reason: verifyRes.data?.invalidReason || verifyRes.data?.error || `${name} verify HTTP ${verifyRes.status}.`,
+        },
       };
     }
 
-    const settleRes = await callCdpFacilitator(env, "settle", reqBody);
+    const settleRes = await callFn("settle", reqBody);
     if (!settleRes.ok || settleRes.data?.success === false) {
+      const retryable = !settleRes.ok && (settleRes.status >= 500 || settleRes.status === 401 || settleRes.status === 403);
       return {
-        ok: false,
-        status: 402,
-        reason: settleRes.data?.errorReason || settleRes.data?.error || "CDP x402 settlement failed.",
+        terminal: !retryable,
+        result: {
+          ok: false,
+          status: 402,
+          reason: settleRes.data?.errorReason || settleRes.data?.error || `${name} x402 settlement failed.`,
+        },
       };
     }
 
-    const txHash = settleRes.data?.transaction || settleRes.data?.txHash || `cdp_${randomHex(8)}`;
+    const txHash = settleRes.data?.transaction || settleRes.data?.txHash || `${name}_${randomHex(8)}`;
     return {
-      ok: true,
-      txHash,
-      paidAsset: "USDC",
-      paidAmount: paymentRequirements.amount,
-      settlementHeader: toBase64Utf8(JSON.stringify(settleRes.data)),
+      terminal: true,
+      result: {
+        ok: true,
+        txHash,
+        paidAsset: "USDC",
+        paidAmount: normalizedReq.amount,
+        facilitator: name,
+        settlementHeader: toBase64Utf8(JSON.stringify(settleRes.data)),
+      },
     };
+  };
+
+  const hasCdpCreds = Boolean(env?.CDP_API_KEY_ID && env?.CDP_API_KEY_SECRET);
+  let lastReason = "x402 verification failed.";
+
+  if (payloadVersion === 2 && hasCdpCreds) {
+    try {
+      const cdpOutcome = await runFacilitatorPair("cdp", (action, body) => callCdpFacilitator(env, action, body));
+      if (cdpOutcome.terminal) return cdpOutcome.result;
+      lastReason = cdpOutcome.result.reason;
+    } catch (err) {
+      lastReason = `CDP Facilitator error: ${err?.message || "network error"}`;
+    }
+  }
+
+  try {
+    const payaiOutcome = await runFacilitatorPair("payai", (action, body) => callPayAiFacilitator(action, body));
+    return payaiOutcome.result;
   } catch (err) {
-    return { ok: false, status: 503, reason: `CDP Facilitator unreachable: ${err?.message || "network error"}` };
+    return {
+      ok: false,
+      status: 402,
+      reason: `${lastReason}; PayAI fallback unreachable: ${err?.message || "network error"}`,
+    };
   }
 }
 
@@ -3002,6 +3283,10 @@ async function authorizeX402Request(request, env, ctx, pathname, fullResourceUrl
         scheme: "exact",
         network: "eip155:8453",
         amount: usdcAmount,
+        maxAmountRequired: usdcAmount,
+        resource: fullResourceUrl,
+        description,
+        mimeType: "application/json",
         asset: USDC_ADDR,
         payTo: PAY_TO,
         maxTimeoutSeconds: 60,
@@ -3328,7 +3613,7 @@ async function handleGuardrailMcpRequest(request, env, ctx) {
       ctx.waitUntil(
         recordX402FunnelEvent(env, request, "402_SETTLED", "/mcp/guardrail:certified_guardrail_scan", payCheck.txHash, 0.002)
       );
-      const extraHeaders = payCheck.settlementHeader ? { "PAYMENT-RESPONSE": payCheck.settlementHeader } : {};
+      const extraHeaders = paymentResponseHeaders(payCheck.settlementHeader);
       return jsonResponse(
         {
           jsonrpc: "2.0",
@@ -4190,7 +4475,7 @@ export default {
             )
             .run()
       );
-      const extraHeaders = settlementHeader ? { "PAYMENT-RESPONSE": settlementHeader } : {};
+      const extraHeaders = paymentResponseHeaders(settlementHeader);
       return jsonResponse({ ...out, billingMode }, 200, extraHeaders);
     }
 
@@ -4275,7 +4560,7 @@ export default {
           recordClearinghouseEvent
         );
       }
-      const extraHeaders = settlementHeader ? { "PAYMENT-RESPONSE": settlementHeader } : {};
+      const extraHeaders = paymentResponseHeaders(settlementHeader);
       return jsonResponse(
         {
           status: "authorized",
@@ -4313,6 +4598,18 @@ export default {
       const forceRefresh = url.searchParams.get("refresh") === "1";
       const verdiktaJobs = await fetchVerdiktaOpenJobsKv(env, forceRefresh);
       return jsonResponse(verdiktaJobs, 200);
+    }
+
+    if (pathname === "/api/v1/bounties/radar" && request.method === "GET") {
+      const forceRefresh = url.searchParams.get("refresh") === "1";
+      const radar = await fetchBountyRadarKv(env, forceRefresh);
+      return jsonResponse(radar, 200);
+    }
+
+    if (pathname === "/api/v1/x402/funnel" && request.method === "GET") {
+      const forceRefresh = url.searchParams.get("refresh") === "1";
+      const funnel = await fetchX402FunnelKv(env, forceRefresh);
+      return jsonResponse(funnel, funnel.ok === false ? 503 : 200);
     }
 
     // ─── ORI Pillar 4 (Passport #10/#01/#13, Real ML-KEM-768 #16) & Pillar 5 (#08/#11/#17/#18/#20) ───
@@ -4512,7 +4809,7 @@ export default {
           };
         },
       });
-      const extraHeaders = settlementHeader ? { "PAYMENT-RESPONSE": settlementHeader } : {};
+      const extraHeaders = paymentResponseHeaders(settlementHeader);
       return jsonResponse(
         {
           ...out,
@@ -4587,7 +4884,7 @@ export default {
           };
         },
       });
-      const extraHeaders = settlementHeader ? { "PAYMENT-RESPONSE": settlementHeader } : {};
+      const extraHeaders = paymentResponseHeaders(settlementHeader);
       return jsonResponse(
         {
           ...out,
@@ -4877,7 +5174,7 @@ export default {
 
       const items = Array.isArray(body?.items) ? body.items : [body];
       const out = await evaluateRlhfBatch(env, items);
-      const extraHeaders = settlementHeader ? { "PAYMENT-RESPONSE": settlementHeader } : {};
+      const extraHeaders = paymentResponseHeaders(settlementHeader);
       return jsonResponse({ ...out, billingMode }, 200, extraHeaders);
     }
 
@@ -4930,7 +5227,7 @@ export default {
         paymentMethod: billingMode,
         txHash,
       });
-      const extraHeaders = settlementHeader ? { "PAYMENT-RESPONSE": settlementHeader } : {};
+      const extraHeaders = paymentResponseHeaders(settlementHeader);
       return jsonResponse(delivered, delivered.ok ? 200 : 503, extraHeaders);
     }
 
@@ -4980,7 +5277,7 @@ export default {
         verifyingContract: BUYBACK_ROUTER,
       });
       ctx.waitUntil(logVisit(env, request, pathname, 200));
-      const extraHeaders = auth.txCheck.settlementHeader ? { "PAYMENT-RESPONSE": auth.txCheck.settlementHeader } : {};
+      const extraHeaders = paymentResponseHeaders(auth.txCheck.settlementHeader);
       return jsonResponse(
         {
           ok: true,
@@ -5047,7 +5344,7 @@ export default {
         verifyingContract: body?.verifyingContract || BUYBACK_ROUTER,
       });
       ctx.waitUntil(logVisit(env, request, pathname, 200));
-      const extraHeaders = auth.txCheck.settlementHeader ? { "PAYMENT-RESPONSE": auth.txCheck.settlementHeader } : {};
+      const extraHeaders = paymentResponseHeaders(auth.txCheck.settlementHeader);
       return jsonResponse(
         {
           ok: true,
@@ -5115,7 +5412,7 @@ export default {
         ml_dsa65.sign(new TextEncoder().encode(attestationMessage), kp.secretKey)
       );
       ctx.waitUntil(logVisit(env, request, pathname, 200));
-      const extraHeaders = auth.txCheck.settlementHeader ? { "PAYMENT-RESPONSE": auth.txCheck.settlementHeader } : {};
+      const extraHeaders = paymentResponseHeaders(auth.txCheck.settlementHeader);
       return jsonResponse(
         {
           ok: true,
@@ -5180,7 +5477,7 @@ export default {
         ml_dsa65.sign(new TextEncoder().encode(attestationMessage), kp.secretKey)
       );
       ctx.waitUntil(logVisit(env, request, pathname, 200));
-      const extraHeaders = auth.txCheck.settlementHeader ? { "PAYMENT-RESPONSE": auth.txCheck.settlementHeader } : {};
+      const extraHeaders = paymentResponseHeaders(auth.txCheck.settlementHeader);
       return jsonResponse(
         {
           ok: true,
@@ -5299,7 +5596,7 @@ export default {
         ml_dsa65.sign(new TextEncoder().encode(attestationMessage), kp.secretKey)
       );
       ctx.waitUntil(logVisit(env, request, pathname, 200));
-      const extraHeaders = auth.txCheck.settlementHeader ? { "PAYMENT-RESPONSE": auth.txCheck.settlementHeader } : {};
+      const extraHeaders = paymentResponseHeaders(auth.txCheck.settlementHeader);
       return jsonResponse(
         {
           ok: true,
@@ -5419,7 +5716,7 @@ export default {
       );
       ctx.waitUntil(logGuardrailScan(env, request, "x402-usdc-only", scan));
       ctx.waitUntil(logVisit(env, request, pathname, 200));
-      const extraHeaders = auth.txCheck.settlementHeader ? { "PAYMENT-RESPONSE": auth.txCheck.settlementHeader } : {};
+      const extraHeaders = paymentResponseHeaders(auth.txCheck.settlementHeader);
       return jsonResponse(
         {
           receiptId,
@@ -6204,7 +6501,10 @@ export default {
       });
       const resHeaders = new Headers(upstreamRes.headers);
       for (const [k, v] of Object.entries(CORS_HEADERS)) resHeaders.set(k, v);
-      if (auth.txCheck.settlementHeader) resHeaders.set("PAYMENT-RESPONSE", auth.txCheck.settlementHeader);
+      if (auth.txCheck.settlementHeader) {
+        resHeaders.set("PAYMENT-RESPONSE", auth.txCheck.settlementHeader);
+        resHeaders.set("X-PAYMENT-RESPONSE", auth.txCheck.settlementHeader);
+      }
       return new Response(upstreamRes.body, { status: upstreamRes.status, headers: resHeaders });
     }
 
@@ -6495,7 +6795,7 @@ export default {
       const mlDsa65SignatureBase64 = toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(attestationMessage), kp.secretKey));
       ctx.waitUntil(logVisit(env, request, pathname, 200));
 
-      const extraHeaders = txCheck.settlementHeader ? { "PAYMENT-RESPONSE": txCheck.settlementHeader } : {};
+      const extraHeaders = paymentResponseHeaders(txCheck.settlementHeader);
       return jsonResponse(
         {
           receiptId,
@@ -6522,6 +6822,10 @@ export default {
         runtime: "Cloudflare Workers + D1 + Base RPC Verifier",
         protocol: "x402",
         version: "1.3",
+        supportedVersions: [1, 2],
+        facilitators: ["coinbase-cdp-v2", "payai-v1-v2-fallback"],
+        bountyRadarUrl: "/api/v1/bounties/radar",
+        x402FunnelUrl: "/api/v1/x402/funnel",
         network: "eip155:8453",
         networkName: "Base Mainnet (L2)",
         payTo: PAY_TO,
@@ -6856,7 +7160,7 @@ export default {
       }
       ctx.waitUntil(logGuardrailScan(env, request, "x402-paid", scan));
 
-      const extraHeaders = txCheck.settlementHeader ? { "PAYMENT-RESPONSE": txCheck.settlementHeader } : {};
+      const extraHeaders = paymentResponseHeaders(txCheck.settlementHeader);
       return jsonResponse(
         {
           receiptId,
@@ -6920,7 +7224,7 @@ export default {
       const mlDsa65SignatureBase64 = toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(attestationMessage), kp.secretKey));
       ctx.waitUntil(logVisit(env, request, pathname, 200));
 
-      const extraHeaders = txCheck.settlementHeader ? { "PAYMENT-RESPONSE": txCheck.settlementHeader } : {};
+      const extraHeaders = paymentResponseHeaders(txCheck.settlementHeader);
       return jsonResponse(
         {
           receiptId,
@@ -6958,7 +7262,7 @@ export default {
         `${url.origin}/api/v1/x402/soulpass/certify`,
         "Combo #1: $ORI-SOUL Verified Agent License (#10 + #13 + #02 + #18) with ML-DSA-65 Certificate",
         null,
-        "2500000"
+        "750000"
       );
       if (!auth.ok) return auth.response;
       const { txCheck } = auth;
@@ -6977,7 +7281,7 @@ export default {
       const mlDsa65SignatureBase64 = toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(attestationMessage), kp.secretKey));
       ctx.waitUntil(logVisit(env, request, pathname, 200));
 
-      const extraHeaders = txCheck.settlementHeader ? { "PAYMENT-RESPONSE": txCheck.settlementHeader } : {};
+      const extraHeaders = paymentResponseHeaders(txCheck.settlementHeader);
       return jsonResponse(
         {
           certId,
@@ -7040,7 +7344,7 @@ export default {
       const mlDsa65SignatureBase64 = toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(attestationMessage), kp.secretKey));
       ctx.waitUntil(logVisit(env, request, pathname, 200));
 
-      const extraHeaders = txCheck.settlementHeader ? { "PAYMENT-RESPONSE": txCheck.settlementHeader } : {};
+      const extraHeaders = paymentResponseHeaders(txCheck.settlementHeader);
       return jsonResponse(
         {
           receiptId,
@@ -7086,7 +7390,7 @@ export default {
       const mlDsa65SignatureBase64 = toBase64Bytes(ml_dsa65.sign(new TextEncoder().encode(attestationMessage), kp.secretKey));
       ctx.waitUntil(logVisit(env, request, pathname, 200));
 
-      const extraHeaders = txCheck.settlementHeader ? { "PAYMENT-RESPONSE": txCheck.settlementHeader } : {};
+      const extraHeaders = paymentResponseHeaders(txCheck.settlementHeader);
       return jsonResponse(
         {
           receiptId,
@@ -7145,7 +7449,7 @@ export default {
       }
       ctx.waitUntil(logVisit(env, request, pathname, 200));
 
-      const extraHeaders = txCheck.settlementHeader ? { "PAYMENT-RESPONSE": txCheck.settlementHeader } : {};
+      const extraHeaders = paymentResponseHeaders(txCheck.settlementHeader);
       return jsonResponse(
         {
           receiptId,
@@ -7202,7 +7506,7 @@ export default {
 
       ctx.waitUntil(logVisit(env, request, pathname, 200));
 
-      const extraHeaders = txCheck.settlementHeader ? { "PAYMENT-RESPONSE": txCheck.settlementHeader } : {};
+      const extraHeaders = paymentResponseHeaders(txCheck.settlementHeader);
       return jsonResponse(
         {
           receiptId,
@@ -7269,7 +7573,7 @@ export default {
       }
       ctx.waitUntil(logVisit(env, request, pathname, 200));
 
-      const extraHeaders = txCheck.settlementHeader ? { "PAYMENT-RESPONSE": txCheck.settlementHeader } : {};
+      const extraHeaders = paymentResponseHeaders(txCheck.settlementHeader);
       return jsonResponse(
         {
           receiptId,

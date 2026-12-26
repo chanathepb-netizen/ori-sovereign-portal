@@ -2,7 +2,7 @@
 /**
  * ORI Akash 24/7 Keeper Suite Supervisor (v1.0.0)
  *
- * Runs all 5 ORI Base Mainnet daemons inside a SINGLE private Akash container
+ * Runs all 6 ORI Base Mainnet daemons inside a SINGLE private Akash container
  * so the Hot-Gas Signer Relayer stays strictly isolated on loopback `127.0.0.1:8409`
  * (never exposed to the public internet):
  *   1. bin/ori-local-signer-relayer.mjs  (127.0.0.1:8409 loopback signer)
@@ -10,6 +10,7 @@
  *   3. bin/ori-base-yield-keeper.mjs     (#18 Auto-Buyback Sweeper)
  *   4. bin/ori-active-keeper-arb.mjs     (Track 1 Base DEX & Vault Keeper)
  *   5. bin/ori-active-job-closer.mjs     (Track 2 Active Job Closer)
+ *   6. bin/ori-verdikta-hunter.mjs       (--daemon Bounded-Autonomy Verdikta Bounties Hunter)
  *
  * Zero external dependencies. Supports `--check` for dry CI/smoke validation.
  */
@@ -40,6 +41,7 @@ const KEEPER_SERVICES = [
   { name: "ori-base-yield-keeper", script: "bin/ori-base-yield-keeper.mjs" },
   { name: "ori-active-keeper-arb", script: "bin/ori-active-keeper-arb.mjs" },
   { name: "ori-active-job-closer", script: "bin/ori-active-job-closer.mjs" },
+  { name: "ori-verdikta-hunter", script: "bin/ori-verdikta-hunter.mjs", args: ["--daemon"] },
 ];
 
 if (process.argv.includes("--check")) {
@@ -90,7 +92,7 @@ function prefixStream(stream, label, target) {
 function startSupervised(svc, extraEnv = {}) {
   if (shuttingDown) return;
   const scriptPath = path.join(REPO_ROOT, svc.script);
-  const child = spawn(process.execPath, [scriptPath], {
+  const child = spawn(process.execPath, [scriptPath, ...(svc.args || [])], {
     cwd: REPO_ROOT,
     env: {
       ...process.env,

@@ -13,6 +13,7 @@ import argparse
 import http.server
 import json
 import os
+import re
 import ssl
 import subprocess
 import threading
@@ -21,6 +22,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Optional, Tuple
 
 BASE_RPC = os.environ.get("BASE_RPC_URL", "https://mainnet.base.org")
 CLOUDFLARE_SUMMARY_URL = os.environ.get(
@@ -31,8 +33,21 @@ BUYBACK_ROUTER = "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
 USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
 GITHUB_BOUNTY_QUERY = (
     "https://api.github.com/search/issues"
-    "?q=label:bounty+state:open+(solidity+OR+base+OR+web3+OR+ai-agent)"
-    "&sort=updated&order=desc&per_page=5"
+    "?q=label:bounty+state:open+(mcp+OR+x402+OR+guardrail+OR+solidity+OR+base+OR+ai-agent)"
+    "&sort=updated&order=desc&per_page=25"
+)
+
+FUNDING_AMOUNT_RE = re.compile(
+    r"(?:\$\s*\d[\d,]*(?:\.\d+)?k?|\b\d[\d,]*(?:\.\d+)?\s*(?:usdc|usdt|eth|usd|dai|op|arb)\b)",
+    re.IGNORECASE,
+)
+FUNDING_PLATFORMS = ("algora", "polar.sh", "issuehunt", "gitcoin", "opire", "boss.dev", "bountyhub")
+TRACK_KEYWORDS = (
+    ("mcp", 30, ("mcp", "model context protocol", "tool poisoning", "tools/list")),
+    ("x402_payments", 25, ("x402", "http 402", "micropayment", "escrow")),
+    ("ai_guardrail", 25, ("guardrail", "prompt injection", "jailbreak", "ai safety", "ai security", "llm security", "dpo", "lora")),
+    ("base_web3", 20, ("base", "solidity", "evm", "smart contract", "erc-8004", "defi", "wallet", "calldata")),
+    ("post_quantum", 15, ("post-quantum", "ml-dsa", "ml-kem", "dilithium", "fips 204")),
 )
 
 
@@ -47,21 +62,23 @@ SSL_CTX = _ssl_context()
 
 
 def http_get_json(url: str, timeout: int = 12) -> dict:
-    req = urllib.request.Request(
-        url,
-        headers={
-            "User-Agent": "ORI-Outbound-Scout/1.0",
-            "Accept": "application/json",
-        },
-    )
+    headers = {
+        "User-Agent": "ORI-Outbound-Scout/1.0",
+        "Accept": "application/json",
+    }
+    gh_token = os.environ.get("GITHUB_TOKEN", "").strip()
+    if gh_token and "api.github.com" in url:
+        headers["Authorization"] = f"Bearer {gh_token}"
+    req = urllib.request.Request(url, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout, context=SSL_CTX) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.URLError:
-        raw = subprocess.check_output(
-            ["curl", "-sS", "--max-time", str(timeout), "-H", "User-Agent: ORI-Outbound-Scout/1.0", url],
-            text=True,
-        )
+        cmd = ["curl", "-sS", "--max-time", str(timeout), "-H", "User-Agent: ORI-Outbound-Scout/1.0", "-H", "Accept: application/json"]
+        if gh_token and "api.github.com" in url:
+            cmd.extend(["-H", f"Authorization: Bearer {gh_token}"])
+        cmd.append(url)
+        raw = subprocess.check_output(cmd, text=True)
         return json.loads(raw)
 
 
@@ -104,17 +121,57 @@ def fetch_buyback_stats() -> dict:
     }
 
 
-def fetch_github_bounties() -> list:
+def score_bounty_issue(item: dict) -> Optional[dict]:
+    if "pull_request" in item:
+        return None
+    title = str(item.get("title") or "")
+    body = str(item.get("body") or "")[:1500]
+    labels = [str(lb.get("name") or "") for lb in (item.get("labels") or []) if isinstance(lb, dict)]
+    blob = f"{title}\n{body}\n{' '.join(labels)}".lower()
+
+    amount_match = FUNDING_AMOUNT_RE.search(f"{title}\n{body}")
+    reward_text = amount_match.group(0).strip() if amount_match else None
+    has_platform = any(plat in blob for plat in FUNDING_PLATFORMS)
+    has_funding_signal = bool(reward_text or has_platform)
+
+    fit_score = 0
+    matched_tracks = []
+    for track_name, weight, kws in TRACK_KEYWORDS:
+        if any(kw in blob for kw in kws):
+            fit_score += weight
+            matched_tracks.append(track_name)
+
+    if not has_funding_signal and fit_score == 0:
+        return None
+
+    return {
+        "title": title,
+        "repo": "/".join(str(item.get("repository_url") or "").split("/")[-2:]),
+        "url": item.get("html_url"),
+        "updatedAt": item.get("updated_at"),
+        "rewardText": reward_text,
+        "hasFundingSignal": has_funding_signal,
+        "fitScore": fit_score,
+        "matchedTracks": matched_tracks,
+        "labels": labels,
+    }
+
+
+def fetch_github_bounties() -> Tuple[list, int]:
     data = http_get_json(GITHUB_BOUNTY_QUERY)
-    out = []
-    for item in data.get("items", [])[:5]:
-        out.append({
-            "title": item.get("title"),
-            "repo": "/".join(item.get("repository_url", "").split("/")[-2:]),
-            "url": item.get("html_url"),
-            "updatedAt": item.get("updated_at"),
-        })
-    return out
+    if "items" not in data and data.get("message"):
+        raise RuntimeError(f"GitHub API error: {data.get('message')}")
+    items = data.get("items", [])
+    scored = []
+    for item in items:
+        entry = score_bounty_issue(item)
+        if entry is not None:
+            scored.append(entry)
+    scored.sort(
+        key=lambda e: (1 if e["hasFundingSignal"] else 0, e["fitScore"], e.get("updatedAt") or ""),
+        reverse=True,
+    )
+    return scored[:10], len(items)
 
 
 def run_cycle(out_file: Path) -> dict:
@@ -132,7 +189,14 @@ def run_cycle(out_file: Path) -> dict:
         snapshot["router18Error"] = str(exc)
 
     try:
-        snapshot["outboundBounties"] = fetch_github_bounties()
+        bounties, total_scanned = fetch_github_bounties()
+        snapshot["outboundBounties"] = bounties
+        funded_matched = [b for b in bounties if b["hasFundingSignal"] and b["fitScore"] > 0]
+        snapshot["bountyRadarSummary"] = {
+            "totalScanned": total_scanned,
+            "fundedAndMatchedCount": len(funded_matched),
+            "topOpportunity": bounties[0] if bounties else None,
+        }
     except Exception as exc:
         snapshot["outboundBountiesError"] = str(exc)
 
