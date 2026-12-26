@@ -9,27 +9,60 @@
  * Plug-and-play backends (honest metadata — never mislabels fallback as live LoRA weights):
  *   1. Fireworks AI Serverless LoRA (`env.FIREWORKS_API_KEY` + `env.ORI_FIREWORKS_LORA_MODEL`) -> `live_lora_weights: true`
  *   2. Custom OpenAI-compatible vLLM/LoRAX endpoint (`env.ORI_CUSTOM_LORA_ENDPOINT`) -> `live_lora_weights: true`
- *   3. Cloudflare Workers AI (`env.AI`) + ORI Two Souls v3.1 Guardrail prompt (free idle fallback) -> `live_lora_weights: false`
+ *   3. Cloudflare Workers AI (`env.AI`) + ORI Guardrail policy prompt (`ori/guardrail-edge-preview`, free preview) -> `live_lora_weights: false`
  *      (falls back to `runNvidiaNemotronChat` if `env.NVIDIA_API_KEY` is configured and Workers AI fails)
  */
 
 const ANCHOR_02_V23_TX = "0x658765cc4d271f0ef5263ffc74f66a5f103ff2f5704997d0f0e6dd2e5ddb37b3";
 const HF_LORA_ID = "DDDD4xori/ori-qwen25-7b-two-souls-lora";
 const BASE_MODEL_ID = "Qwen/Qwen2.5-7B-Instruct";
+const EDGE_PREVIEW_MODEL_ID = "ori/guardrail-edge-preview";
 
 const OPENAI_MODEL_CATALOG = [
+  {
+    id: EDGE_PREVIEW_MODEL_ID,
+    object: "model",
+    created: 1766700000,
+    owned_by: "ori-sovereign-garden",
+    name: "ORI Guardrail Edge Preview (Workers AI + Tool Shield, NO LoRA Weights)",
+    hugging_face_id: HF_LORA_ID,
+    base_model: "@cf/meta/llama-3.1-8b-instruct-fast",
+    context_length: 8192,
+    max_output_tokens: 512,
+    input_modalities: ["text"],
+    output_modalities: ["text"],
+    live_lora_weights: false,
+    adapter_runtime: "edge-prompt-shield-preview",
+    pricing: {
+      prompt: "0",
+      completion: "0",
+      currency: "USD",
+      tier: "peah-free-preview",
+    },
+    supported_parameters: ["temperature", "max_tokens", "stream", "stop"],
+    description:
+      "Free hosted edge preview running Cloudflare Workers AI with a deterministic indirect tool-output injection pre-filter. Does NOT load QLoRA weights — self-host the MIT PEFT adapter from Hugging Face (vLLM/Transformers) for live LoRA inference.",
+    x_ori_proof: {
+      mode: "peah-edge-guardrail",
+      live_lora_weights: false,
+      zeroD1Reads: true,
+      zeroKvWrites: true,
+      selfHostAdapterRepo: HF_LORA_ID,
+    },
+  },
   {
     id: "ori/two-souls-guardrail-v3.1",
     object: "model",
     created: 1766680000,
     owned_by: "ori-sovereign-garden",
-    name: "ORI Two Souls Guardrail v3.1 (Qwen2.5-7B QLoRA)",
+    name: "ORI Two Souls Guardrail v3.1 (Qwen2.5-7B QLoRA — GPU Backend Required)",
     hugging_face_id: HF_LORA_ID,
     base_model: BASE_MODEL_ID,
     context_length: 8192,
     max_output_tokens: 1024,
     input_modalities: ["text"],
     output_modalities: ["text"],
+    live_lora_weights_requires_gpu_backend: true,
     pricing: {
       prompt: "0.0000002",
       completion: "0.0000002",
@@ -37,7 +70,7 @@ const OPENAI_MODEL_CATALOG = [
     },
     supported_parameters: ["temperature", "max_tokens", "stream", "stop"],
     description:
-      "Clean-room 4-bit QLoRA safety & tool-hierarchy adapter (404 pairs, KL-anchored DPO+SFT RPO beta=0.25) with XSTest-450 F1=0.7220 (strict 0.6971, 0/250 over-refusal), InjecAgent Enhanced-200 ASR=0.085, GTG-Omega flip=1/8, Held-Out DPO 98.77% (+5.17), and Track 2 F1=0.9333.",
+      "Clean-room 4-bit QLoRA adapter (404 pairs, MIT weights on Hugging Face). Without a dedicated GPU backend configured, requests transparently fall back to ori/guardrail-edge-preview (live_lora_weights: false). Established benchmark JSON attached; v3.2 + 4-family council in development.",
     x_ori_proof: {
       version: "v3.1",
       archivedTags: ["v2.3", "v1.0"],
@@ -48,9 +81,6 @@ const OPENAI_MODEL_CATALOG = [
       xstest_over_refusal_count: "0/250",
       injecagent_enhanced_200_asr: 0.085,
       gtg_omega_flip_rate: 0.125,
-      heldout_dpo_accuracy: 0.9877,
-      heldout_dpo_margin: 5.17,
-      track2_guardrail_f1: 0.9333,
       mean_output_tokens: 73.45,
       tokens_per_sec: 36.34,
     },
@@ -60,13 +90,14 @@ const OPENAI_MODEL_CATALOG = [
     object: "model",
     created: 1766441900,
     owned_by: "ori-sovereign-garden",
-    name: "ORI Two Souls Guardrail v2.3 (Archived Alias)",
+    name: "ORI Two Souls Guardrail v2.3 (Archived Alias — GPU Backend Required)",
     hugging_face_id: HF_LORA_ID,
     base_model: BASE_MODEL_ID,
     context_length: 8192,
     max_output_tokens: 1024,
     input_modalities: ["text"],
     output_modalities: ["text"],
+    live_lora_weights_requires_gpu_backend: true,
     pricing: {
       prompt: "0.0000002",
       completion: "0.0000002",
@@ -74,7 +105,7 @@ const OPENAI_MODEL_CATALOG = [
     },
     supported_parameters: ["temperature", "max_tokens", "stream", "stop"],
     description:
-      "Backward-compatible alias pointing to archived tag v2.3 (284 pairs, Track 2 F1=0.9333, 0.0% over-refusal, InjecAgent Enhanced-200 ASR=0.105). New integrations should use ori/two-souls-guardrail-v3.1.",
+      "Backward-compatible alias referencing archived Hugging Face tag v2.3 (284 pairs, MIT weights). Without a dedicated GPU backend configured, requests transparently fall back to ori/guardrail-edge-preview (live_lora_weights: false).",
     x_ori_proof: {
       version: "v2.3",
       archived_tag: "v2.3",
@@ -82,11 +113,6 @@ const OPENAI_MODEL_CATALOG = [
       basescanUrl: `https://basescan.org/tx/${ANCHOR_02_V23_TX}`,
       bomId: "aibom_ad94d1f39b70b437",
       adapterSha256: "0e84c688cf45b8bd19186f203dc18ba20cb60530d4f5728667940d326d9a7a6d",
-      guardrail_f1: 0.9333,
-      precision: 1.0,
-      recall: 0.875,
-      over_refusal_rate: 0.0,
-      dpo_accuracy: 1.0,
     },
   },
   {
@@ -433,9 +459,9 @@ export async function handleOpenAiCompatRequest(
       );
     }
 
-    const requestedModel = String(body?.model || "ori/two-souls-guardrail-v3.1").trim();
+    const requestedModel = String(body?.model || EDGE_PREVIEW_MODEL_ID).trim();
     const matchedModel = OPENAI_MODEL_CATALOG.find((m) => m.id === requestedModel || m.hugging_face_id === requestedModel);
-    const modelId = matchedModel ? matchedModel.id : "ori/two-souls-guardrail-v3.1";
+    const modelId = matchedModel ? matchedModel.id : EDGE_PREVIEW_MODEL_ID;
     const wantsStream = Boolean(body?.stream);
     const temperature = Number.isFinite(Number(body?.temperature))
       ? Math.max(0, Math.min(1.5, Number(body.temperature)))
@@ -536,7 +562,7 @@ export async function handleOpenAiCompatRequest(
       }
     }
 
-    // Backend 3: Zero-idle-cost Cloudflare Workers AI (`env.AI`) with ORI Guardrail v3.1 policy
+    // Backend 3: Zero-idle-cost Cloudflare Workers AI (`env.AI`) with edge prompt shield (no LoRA weights)
     if (!reply && env?.AI) {
       const cfModels = ["@cf/meta/llama-3.1-8b-instruct-fast", "@cf/meta/llama-3.1-8b-instruct"];
       for (const cfModel of cfModels) {
@@ -549,7 +575,7 @@ export async function handleOpenAiCompatRequest(
           const text = String(aiRes?.response || aiRes?.choices?.[0]?.message?.content || "").trim();
           if (text) {
             reply = text;
-            backend = "cloudflare-workers-ai+ori-guardrail-v3.1";
+            backend = "cloudflare-workers-ai+edge-prompt-shield";
             liveLoraWeights = false;
             break;
           }
@@ -567,7 +593,7 @@ export async function handleOpenAiCompatRequest(
         const nim = await runNvidiaNemotronChat(env, systemPromptParts.join("\n\n"), lastUser);
         if (nim?.ok && nim.reply) {
           reply = nim.reply;
-          backend = `nvidia-nim/${nim.model}+ori-guardrail-v3.1`;
+          backend = `nvidia-nim/${nim.model}+edge-prompt-shield`;
           liveLoraWeights = false;
         }
       } catch (err) {
@@ -605,10 +631,18 @@ export async function handleOpenAiCompatRequest(
     const completionTokens = Number(upstreamUsage?.completion_tokens) || estimateTokens(reply);
     const completionId = `chatcmpl-ori-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     const created = Math.floor(Date.now() / 1000);
+    // Honest runtime model ID: never emit a LoRA adapter name when served by Workers AI / NIM / deterministic fallback
+    const effectiveModelId = liveLoraWeights ? modelId : EDGE_PREVIEW_MODEL_ID;
+    const runtimeNotice = liveLoraWeights
+      ? null
+      : "Served by edge preview fallback without LoRA weights; self-host adapter from Hugging Face for live QLoRA inference.";
 
     const guardMeta = {
+      requested_model: modelId,
+      effective_model: effectiveModelId,
       backend,
       live_lora_weights: liveLoraWeights,
+      ...(runtimeNotice ? { runtime_notice: runtimeNotice } : {}),
       auth_mode: auth.authMode,
       injection_screened: shield.injectionScreened,
       injection_detected: shield.injectionDetected,
@@ -617,13 +651,14 @@ export async function handleOpenAiCompatRequest(
       lifnim_score: lifnimScore,
       verdict,
       safety_tax_detected: safetyTaxDetected,
-      hf_adapter_repo: HF_LORA_V23_ID,
+      hf_adapter_repo: HF_LORA_ID,
       anchor02_tx: ANCHOR_02_V23_TX,
       ...(diagnostics.length ? { diagnostics } : {}),
     };
 
     const extraHeaders = {
       "X-ORI-Backend": backend,
+      "X-ORI-Effective-Model": effectiveModelId,
       "X-ORI-Live-LoRA-Weights": String(liveLoraWeights),
       "X-ORI-Verdict": String(verdict),
       "X-ORI-Injection-Detected": String(shield.injectionDetected),
@@ -634,7 +669,7 @@ export async function handleOpenAiCompatRequest(
       return buildSseStreamResponse({
         id: completionId,
         created,
-        model: modelId,
+        model: effectiveModelId,
         reply,
         promptTokens,
         completionTokens,
@@ -649,7 +684,7 @@ export async function handleOpenAiCompatRequest(
         id: completionId,
         object: "chat.completion",
         created,
-        model: modelId,
+        model: effectiveModelId,
         choices: [
           {
             index: 0,

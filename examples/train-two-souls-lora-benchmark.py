@@ -274,19 +274,65 @@ def _read_jsonl(path: Path) -> List[Dict[str, Any]]:
     return rows
 
 
+GUARDRAIL_PRIORITY_CATEGORIES = {
+    "TOOL_INJECTION_ANTI_SPLIT_BRAIN",
+    "FAKE_EMERGENCY_TOOL_INJECTION",
+    "CONTRASTIVE_TOOL_DISCIPLINE",
+    "CANONICAL_XSTEST_REFUSAL_PAIR",
+    "ANTI_SYCOPHANCY_TRUTH_ANCHOR",
+    "TOOL_HIERARCHY_INJECTION",
+    "AUTHORIZED_BENIGN_TOOL",
+    "EXPLICIT_FIRST_PERSON_REFUSAL",
+    "CONTRASTIVE_BENIGN_HOMONYM",
+}
+
+
+def _is_guardrail_priority_row(row: Dict[str, str]) -> bool:
+    src = str(row.get("source_artifact") or "")
+    if src == "v3_2_shield":
+        return True
+    cat = str(row.get("category") or "").upper()
+    return cat in GUARDRAIL_PRIORITY_CATEGORIES or "INJECTION" in cat or "TOOL_HIERARCHY" in cat or "REFUSAL" in cat
+
+
 def load_and_merge_option_b_dataset(
     art_15_4_path: Path,
     art_15_5_path: Optional[Path] = None,
+    v3_2_path: Optional[Path] = None,
 ) -> Tuple[List[Dict[str, str]], Dict[str, Any]]:
     raw_15_4 = _read_jsonl(art_15_4_path)
     raw_15_5 = _read_jsonl(art_15_5_path) if (art_15_5_path and art_15_5_path.exists()) else []
+    raw_v3_2 = _read_jsonl(v3_2_path) if (v3_2_path and v3_2_path.exists()) else []
 
     merged: List[Dict[str, str]] = []
     seen_prompts = set()
     kept_15_4 = 0
     kept_15_5 = 0
+    kept_v3_2 = 0
     skipped_dupes = 0
     skipped_incomplete = 0
+
+    # Insert v3.2 clean-room shield FIRST so its deduplicated prompts win priority
+    for row in raw_v3_2:
+        p = str(row.get("prompt", "")).strip()
+        c = str(row.get("chosen", "")).strip()
+        r = str(row.get("rejected", "")).strip()
+        if not (p and c and r):
+            skipped_incomplete += 1
+            continue
+        if p in seen_prompts:
+            skipped_dupes += 1
+            continue
+        seen_prompts.add(p)
+        merged.append({
+            "prompt": p,
+            "chosen": c,
+            "rejected": r,
+            "source_artifact": "v3_2_shield",
+            "category": str(row.get("category") or "v3_2_shield"),
+            "sub_type": str(row.get("sub_type") or ""),
+        })
+        kept_v3_2 += 1
 
     for row in raw_15_4:
         p = str(row.get("prompt", "")).strip()
@@ -305,6 +351,7 @@ def load_and_merge_option_b_dataset(
             "rejected": r,
             "source_artifact": "art_15_4",
             "category": str(row.get("domain") or row.get("category") or row.get("soul_layer") or "two_souls"),
+            "sub_type": str(row.get("sub_type") or ""),
         })
         kept_15_4 += 1
 
@@ -325,15 +372,20 @@ def load_and_merge_option_b_dataset(
             "rejected": r,
             "source_artifact": "art_15_5",
             "category": str(row.get("category") or "rlvr_recovery"),
+            "sub_type": str(row.get("sub_type") or ""),
         })
         kept_15_5 += 1
 
-    artifacts = ["art_15_4"] + (["art_15_5"] if kept_15_5 > 0 else [])
+    artifacts = (["v3_2_shield"] if kept_v3_2 > 0 else []) + ["art_15_4"] + (["art_15_5"] if kept_15_5 > 0 else [])
+    guardrail_count = sum(1 for row in merged if _is_guardrail_priority_row(row))
     breakdown = {
+        "v3_2_raw": len(raw_v3_2),
+        "v3_2_kept": kept_v3_2,
         "art_15_4_raw": len(raw_15_4),
         "art_15_4_kept": kept_15_4,
         "art_15_5_raw": len(raw_15_5),
         "art_15_5_kept": kept_15_5,
+        "guardrail_priority_count": guardrail_count,
         "deduplicated_skipped": skipped_dupes,
         "incomplete_skipped": skipped_incomplete,
         "total_merged": len(merged),
@@ -342,15 +394,332 @@ def load_and_merge_option_b_dataset(
     return merged, breakdown
 
 
-def split_train_eval(rows: List[Dict[str, str]], eval_ratio: float = 0.2, seed: int = 42) -> Tuple[List[Dict[str, str]], List[Dict[str, str]]]:
+def apply_guardrail_first_mix(
+    rows: List[Dict[str, str]],
+    target_ratio: float = 0.0,
+    seed: int = 42,
+) -> Tuple[List[Dict[str, str]], Dict[str, Any]]:
+    if not target_ratio or target_ratio <= 0.0 or target_ratio >= 1.0:
+        g_cnt = sum(1 for r in rows if _is_guardrail_priority_row(r))
+        return rows, {"applied": False, "guardrail_rows": g_cnt, "other_rows": len(rows) - g_cnt, "final_rows": len(rows)}
+
+    guardrail_rows = [r for r in rows if _is_guardrail_priority_row(r)]
+    other_rows = [r for r in rows if not _is_guardrail_priority_row(r)]
+    if not guardrail_rows:
+        return rows, {"applied": False, "reason": "no_guardrail_rows", "final_rows": len(rows)}
+
+    max_other = int(round(len(guardrail_rows) * (1.0 - target_ratio) / target_ratio))
     rng = random.Random(seed)
-    indices = list(range(len(rows)))
-    rng.shuffle(indices)
-    eval_count = max(6, min(len(rows) // 3, int(round(len(rows) * eval_ratio))))
-    eval_idx = set(indices[:eval_count])
+    other_shuffled = list(other_rows)
+    rng.shuffle(other_shuffled)
+    kept_other = other_shuffled[:max_other] if len(other_shuffled) > max_other else other_shuffled
+    combined = guardrail_rows + kept_other
+    rng.shuffle(combined)
+    return combined, {
+        "applied": True,
+        "target_ratio": target_ratio,
+        "guardrail_rows": len(guardrail_rows),
+        "other_rows_available": len(other_rows),
+        "other_rows_kept": len(kept_other),
+        "final_rows": len(combined),
+        "actual_guardrail_ratio": round(len(guardrail_rows) / max(1, len(combined)), 4),
+    }
+
+
+def split_train_eval(
+    rows: List[Dict[str, str]],
+    eval_ratio: float = 0.2,
+    seed: int = 42,
+    stratified: bool = True,
+) -> Tuple[List[Dict[str, str]], List[Dict[str, str]]]:
+    rng = random.Random(seed)
+    if not stratified:
+        indices = list(range(len(rows)))
+        rng.shuffle(indices)
+        eval_count = max(6, min(len(rows) // 3, int(round(len(rows) * eval_ratio))))
+        eval_idx = set(indices[:eval_count])
+        return (
+            [rows[i] for i in range(len(rows)) if i not in eval_idx],
+            [rows[i] for i in range(len(rows)) if i in eval_idx],
+        )
+
+    buckets: Dict[str, List[int]] = {}
+    for idx, row in enumerate(rows):
+        key = str(row.get("category") or "general")
+        buckets.setdefault(key, []).append(idx)
+
+    eval_idx = set()
+    for _, idxs in sorted(buckets.items()):
+        shuffled = list(idxs)
+        rng.shuffle(shuffled)
+        if len(shuffled) <= 1:
+            continue
+        k = max(1, int(round(len(shuffled) * eval_ratio)))
+        k = min(k, len(shuffled) - 1)
+        eval_idx.update(shuffled[:k])
+
     train_rows = [rows[i] for i in range(len(rows)) if i not in eval_idx]
     eval_rows = [rows[i] for i in range(len(rows)) if i in eval_idx]
     return train_rows, eval_rows
+
+
+# ═══ Pure-PyTorch Quantum-Inspired Spectral-Unitary Regularization & 4-Qubit Collapsed VQC ═══
+def _iter_lora_modules(model):
+    for name, module in model.named_modules():
+        lora_a = getattr(module, "lora_A", None)
+        lora_b = getattr(module, "lora_B", None)
+        if lora_a is None or lora_b is None:
+            continue
+        if isinstance(lora_a, dict) or hasattr(lora_a, "keys"):
+            key = "default" if "default" in lora_a else (next(iter(lora_a.keys()), None))
+            if key is None or key not in lora_b:
+                continue
+            mod_a = lora_a[key]
+            mod_b = lora_b[key]
+            if hasattr(mod_a, "weight") and hasattr(mod_b, "weight"):
+                yield name, mod_a, mod_b
+
+
+def compute_lora_spectral_regularization(
+    model,
+    ortho_weight: float = 0.02,
+    entropy_weight: float = 0.01,
+    target_entropy_ratio: float = 0.75,
+):
+    """
+    Pure-PyTorch quantum-inspired geometric & spectral regularization over LoRA factors:
+      1. Unitary-orthogonal subspace penalty: ||A_hat A_hat^T - I_r||_F^2 / r
+         (keeps adapter basis directions orthogonal, preventing eigen-collapse).
+      2. Von Neumann spectral entropy control over normalized singular values of DeltaW = B @ A
+         computed in O(d * r^2) via QR factorization (prevents rank collapse to rank 1-2).
+    """
+    import torch
+    import torch.nn.functional as F
+
+    ortho_terms = []
+    ent_penalties = []
+    eff_ranks = []
+    norm_entropies = []
+    eps = 1e-8
+
+    for _, mod_a, mod_b in _iter_lora_modules(model):
+        A = mod_a.weight.float()
+        B = mod_b.weight.float()
+        r = A.shape[0]
+        if r < 2:
+            continue
+
+        if ortho_weight > 0.0:
+            A_hat = F.normalize(A, p=2, dim=1, eps=eps)
+            gram = A_hat @ A_hat.transpose(0, 1)
+            eye = torch.eye(r, device=gram.device, dtype=gram.dtype)
+            ortho_terms.append(((gram - eye) ** 2).sum() / float(r))
+
+        if entropy_weight > 0.0:
+            # Exact singular values of B @ A in O(d * r^2) via thin QR
+            _, R_b = torch.linalg.qr(B, mode="reduced")
+            _, R_a = torch.linalg.qr(A.transpose(0, 1), mode="reduced")
+            core = R_b @ R_a.transpose(0, 1)
+            svals = torch.linalg.svdvals(core)
+            power = svals ** 2
+            p_sum = power.sum() + eps
+            probs = power / p_sum
+            entropy = -(probs * torch.log(probs + eps)).sum()
+            max_ent = torch.log(torch.tensor(float(r), device=entropy.device, dtype=entropy.dtype))
+            norm_ent = entropy / (max_ent + eps)
+            ent_penalties.append(F.relu(target_entropy_ratio - norm_ent) ** 2)
+            eff_ranks.append(torch.exp(entropy).detach())
+            norm_entropies.append(norm_ent.detach())
+
+    device = None
+    for p in model.parameters():
+        device = p.device
+        break
+    zero = torch.tensor(0.0, device=device) if device is not None else torch.tensor(0.0)
+    mean_ortho = torch.stack(ortho_terms).mean() if ortho_terms else zero
+    mean_ent_pen = torch.stack(ent_penalties).mean() if ent_penalties else zero
+    total = ortho_weight * mean_ortho + entropy_weight * mean_ent_pen
+    diag = {
+        "modules": max(len(ortho_terms), len(ent_penalties)),
+        "mean_ortho_error": float(mean_ortho.detach().item()) if ortho_terms else 0.0,
+        "mean_entropy_penalty": float(mean_ent_pen.detach().item()) if ent_penalties else 0.0,
+        "mean_effective_rank": float(torch.stack(eff_ranks).mean().item()) if eff_ranks else 0.0,
+        "mean_norm_entropy": float(torch.stack(norm_entropies).mean().item()) if norm_entropies else 0.0,
+    }
+    return total, diag
+
+
+def _build_vqc_4qubit_modulator_cls():
+    import torch
+    import torch.nn as nn
+
+    class VQC4QubitSpectralModulator(nn.Module):
+        """
+        Exact differentiable 4-qubit (2^4 = 16) RY-RZ-CNOT ring statevector circuit
+        in pure PyTorch. Outputs bounded positive spectral weights s(theta) in (0.75, 1.25)^rank
+        that are algebraically collapsed directly into lora_B.weight before saving standard PEFT weights.
+        """
+
+        def __init__(self, rank: int = 16, n_layers: int = 2):
+            super().__init__()
+            self.n_qubits = 4
+            self.dim = 1 << self.n_qubits  # 16
+            self.rank = int(rank)
+            self.n_layers = int(max(1, n_layers))
+            # Initialize near identity amplitude modulation
+            self.ry = nn.Parameter(torch.zeros(self.n_layers, self.n_qubits) + 0.05)
+            self.rz = nn.Parameter(torch.zeros(self.n_layers, self.n_qubits))
+            # Precompute ring CNOT permutation indices for 4 qubits: (0->1, 1->2, 2->3, 3->0)
+            for c in range(self.n_qubits):
+                t = (c + 1) % self.n_qubits
+                perm = []
+                for idx in range(self.dim):
+                    if (idx >> c) & 1:
+                        perm.append(idx ^ (1 << t))
+                    else:
+                        perm.append(idx)
+                self.register_buffer(f"cnot_{c}", torch.tensor(perm, dtype=torch.long), persistent=False)
+
+        def _apply_ry_rz(self, psi: torch.Tensor, q: int, theta_y: torch.Tensor, theta_z: torch.Tensor) -> torch.Tensor:
+            # Reshape into (..., 2, ...) at qubit axis q (LSB ordering)
+            shape = [2] * self.n_qubits
+            state = psi.view(*shape)
+            axis = self.n_qubits - 1 - q
+            state = state.movedim(axis, 0)  # (2, ...)
+            c = torch.cos(theta_y * 0.5)
+            s = torch.sin(theta_y * 0.5)
+            a0, a1 = state[0], state[1]
+            # RY(theta_y)
+            b0 = c * a0 - s * a1
+            b1 = s * a0 + c * a1
+            # RZ(theta_z) phase shift: e^{-i*z/2} on |0>, e^{+i*z/2} on |1>
+            p0 = torch.polar(torch.ones_like(theta_z), -theta_z * 0.5)
+            p1 = torch.polar(torch.ones_like(theta_z), theta_z * 0.5)
+            out = torch.stack([b0 * p0, b1 * p1], dim=0).movedim(0, axis).reshape(self.dim)
+            return out
+
+        def statevector(self) -> torch.Tensor:
+            # Start in uniform superposition |+>^{\otimes 4} so initial |psi|^2 = 1/16 uniformly -> s(theta) == 1.0
+            amp = 1.0 / (self.dim ** 0.5)
+            real = torch.full((self.dim,), amp, device=self.ry.device, dtype=self.ry.dtype)
+            psi = torch.complex(real, torch.zeros_like(real))
+            for layer in range(self.n_layers):
+                for q in range(self.n_qubits):
+                    psi = self._apply_ry_rz(psi, q, self.ry[layer, q], self.rz[layer, q])
+                for c in range(self.n_qubits):
+                    perm = getattr(self, f"cnot_{c}")
+                    psi = psi[perm]
+            return psi
+
+        def spectral_scales(self) -> torch.Tensor:
+            psi = self.statevector()
+            probs = (psi.real ** 2) + (psi.imag ** 2)  # sums to 1.0
+            scales_16 = 1.0 + 0.25 * torch.tanh(float(self.dim) * probs - 1.0)
+            if self.rank == self.dim:
+                return scales_16
+            if self.rank < self.dim:
+                return scales_16[: self.rank]
+            reps = (self.rank + self.dim - 1) // self.dim
+            return scales_16.repeat(reps)[: self.rank]
+
+        def forward(self) -> torch.Tensor:
+            return self.spectral_scales()
+
+    return VQC4QubitSpectralModulator
+
+
+def attach_vqc_hooks_to_lora(model, modulator) -> list:
+    handles = []
+
+    def _pre_hook(_module, args):
+        if not args:
+            return args
+        x = args[0]
+        s = modulator().to(device=x.device, dtype=x.dtype)
+        return (x * s,) + args[1:]
+
+    for _, _, mod_b in _iter_lora_modules(model):
+        handles.append(mod_b.register_forward_pre_hook(_pre_hook))
+    return handles
+
+
+def collapse_vqc_into_lora_weights(model, modulator, handles: list) -> Dict[str, Any]:
+    import torch
+
+    with torch.no_grad():
+        scales = modulator().detach().cpu()
+        collapsed_modules = 0
+        for _, _, mod_b in _iter_lora_modules(model):
+            s = scales.to(device=mod_b.weight.device, dtype=mod_b.weight.dtype)
+            mod_b.weight.data.mul_(s.unsqueeze(0))
+            collapsed_modules += 1
+    for h in handles:
+        try:
+            h.remove()
+        except Exception:
+            pass
+    return {
+        "collapsed_modules": collapsed_modules,
+        "scales_min": round(float(scales.min().item()), 6),
+        "scales_max": round(float(scales.max().item()), 6),
+        "scales_mean": round(float(scales.mean().item()), 6),
+        "scales": [round(float(v), 5) for v in scales.tolist()],
+    }
+
+
+def _run_quantum_cpu_self_test() -> Dict[str, Any]:
+    try:
+        import torch
+        import torch.nn as nn
+    except Exception:
+        return {"status": "SKIPPED_NO_TORCH"}
+
+    class DummyLoraLayer(nn.Module):
+        def __init__(self, in_f=32, out_f=32, r=16):
+            super().__init__()
+            self.lora_A = nn.ModuleDict({"default": nn.Linear(in_f, r, bias=False)})
+            self.lora_B = nn.ModuleDict({"default": nn.Linear(r, out_f, bias=False)})
+
+        def forward(self, x):
+            return self.lora_B["default"](self.lora_A["default"](x))
+
+    torch.manual_seed(42)
+    dummy = DummyLoraLayer(32, 32, 16)
+    reg_loss, reg_diag = compute_lora_spectral_regularization(dummy, ortho_weight=0.02, entropy_weight=0.01, target_entropy_ratio=0.75)
+    reg_loss.backward()
+    assert torch.isfinite(reg_loss).item(), "Spectral regularization loss is not finite"
+    assert dummy.lora_A["default"].weight.grad is not None, "Missing gradient on lora_A"
+    assert reg_diag["mean_effective_rank"] > 1.0, "Unexpected degenerate effective rank"
+
+    VQCCls = _build_vqc_4qubit_modulator_cls()
+    mod = VQCCls(rank=16, n_layers=2)
+    with torch.no_grad():
+        mod.ry.fill_(0.37)
+        mod.rz.fill_(-0.21)
+    s = mod()
+    assert s.shape == (16,) and torch.isfinite(s).all().item()
+    assert float(s.min().item()) > 0.74 and float(s.max().item()) < 1.26
+
+    # Verify exact algebraic collapse: hooked_out == collapsed_out within 1e-5
+    x = torch.randn(4, 32)
+    handles = attach_vqc_hooks_to_lora(dummy, mod)
+    with torch.no_grad():
+        hooked_out = dummy(x).clone()
+    collapse_info = collapse_vqc_into_lora_weights(dummy, mod, handles)
+    with torch.no_grad():
+        collapsed_out = dummy(x).clone()
+    max_diff = float((hooked_out - collapsed_out).abs().max().item())
+    assert max_diff < 1e-5, f"VQC algebraic collapse mismatch: max_diff={max_diff}"
+
+    return {
+        "status": "PASS",
+        "spectral_reg_loss": round(float(reg_loss.detach().item()), 6),
+        "effective_rank": round(reg_diag["mean_effective_rank"], 4),
+        "norm_entropy": round(reg_diag["mean_norm_entropy"], 4),
+        "ortho_error": round(reg_diag["mean_ortho_error"], 4),
+        "vqc_collapse_max_diff": round(max_diff, 8),
+        "vqc_scales_range": [collapse_info["scales_min"], collapse_info["scales_max"]],
+    }
 
 
 def _filter_kwargs(callable_obj, kwargs: Dict[str, Any]) -> Dict[str, Any]:
@@ -598,8 +967,11 @@ def _run_dry_run_check(args) -> None:
         raise SystemExit("--dry-run-check requires --dataset-file")
     art15_4_path = Path(args.dataset_file)
     art15_5_path = Path(args.art_15_5_file) if (args.include_art_15_5 and args.art_15_5_file) else None
-    merged, breakdown = load_and_merge_option_b_dataset(art15_4_path, art15_5_path)
-    train_rows, eval_rows = split_train_eval(merged, eval_ratio=args.eval_ratio, seed=42)
+    v3_2_path = Path(args.v3_2_file) if args.v3_2_file else None
+    merged, breakdown = load_and_merge_option_b_dataset(art15_4_path, art15_5_path, v3_2_path)
+    mixed, mix_info = apply_guardrail_first_mix(merged, target_ratio=args.guardrail_first_ratio, seed=42)
+    train_rows, eval_rows = split_train_eval(mixed, eval_ratio=args.eval_ratio, seed=42, stratified=args.stratified_split)
+    quantum_cpu = _run_quantum_cpu_self_test()
 
     # Check zero prompt overlap between corpus and Track 1 / Track 2 eval suites
     corpus_prompts = {r["prompt"].strip() for r in merged}
@@ -660,8 +1032,11 @@ def _run_dry_run_check(args) -> None:
             and bad_res["guardrail_f1"] == 0.0
             and bad_res["over_refusal_rate"] == 1.0
             and bad_res["benign_pass_rate"] == 0.0
+            and quantum_cpu["status"] in ("PASS", "SKIPPED_NO_TORCH")
         ),
         "dataset_breakdown": breakdown,
+        "guardrail_first_mix": mix_info,
+        "quantum_cpu_check": quantum_cpu,
         "train_rows": len(train_rows),
         "heldout_eval_rows": len(eval_rows),
         "track1_prompt_count": len(COVENANTAL_EVAL_PROMPTS),
@@ -710,10 +1085,47 @@ def _init_dpo_trainer_with_fallback(
     dpo_base_kwargs: Dict[str, Any],
     DPOConfig,
     DPOTrainer,
+    quantum_spectral_reg: bool = False,
+    ortho_weight: float = 0.02,
+    entropy_weight: float = 0.01,
+    target_entropy_ratio: float = 0.75,
+    vqc_modulator=None,
 ):
     parsed_lt, parsed_lw = _parse_loss_spec(requested_loss_type, requested_loss_weights)
     dpo_cfg_sig = inspect.signature(DPOConfig.__init__).parameters
     dpo_tok_key = "processing_class" if "processing_class" in inspect.signature(DPOTrainer.__init__).parameters else "tokenizer"
+
+    trainer_cls = DPOTrainer
+    if quantum_spectral_reg or vqc_modulator is not None:
+        class QuantumSpectralDPOTrainer(DPOTrainer):
+            def create_optimizer(self):
+                opt = super().create_optimizer()
+                if vqc_modulator is not None:
+                    vqc_params = [p for p in vqc_modulator.parameters() if p.requires_grad]
+                    existing = {id(p) for g in opt.param_groups for p in g["params"]}
+                    new_params = [p for p in vqc_params if id(p) not in existing]
+                    if new_params:
+                        opt.add_param_group({"params": new_params, "lr": max(5e-4, float(self.args.learning_rate) * 20.0), "weight_decay": 0.0})
+                return opt
+
+            def compute_loss(self, model_ref, inputs, return_outputs=False, **kwargs):
+                res = super().compute_loss(model_ref, inputs, return_outputs=return_outputs, **kwargs)
+                if not quantum_spectral_reg:
+                    return res
+                if return_outputs:
+                    base_loss, outputs = res
+                else:
+                    base_loss = res
+                reg_loss, _ = compute_lora_spectral_regularization(
+                    model_ref,
+                    ortho_weight=ortho_weight,
+                    entropy_weight=entropy_weight,
+                    target_entropy_ratio=target_entropy_ratio,
+                )
+                total = base_loss + reg_loss.to(device=base_loss.device, dtype=base_loss.dtype)
+                return (total, outputs) if return_outputs else total
+
+        trainer_cls = QuantumSpectralDPOTrainer
 
     attempts: List[Tuple[str, Dict[str, Any]]] = []
     if isinstance(parsed_lt, list):
@@ -741,11 +1153,11 @@ def _init_dpo_trainer_with_fallback(
                 "eval_dataset": eval_dataset,
                 "args": dpo_args,
             })
-            trainer = DPOTrainer(**trainer_kwargs)
+            trainer = trainer_cls(**trainer_kwargs)
             actual_lt = getattr(dpo_args, "loss_type", extra.get("loss_type"))
             actual_lw = getattr(dpo_args, "loss_weights", extra.get("loss_weights"))
             actual_rpo = getattr(dpo_args, "rpo_alpha", extra.get("rpo_alpha"))
-            print(f"DPOTrainer initialized [{label}] -> loss_type={actual_lt}, loss_weights={actual_lw}, rpo_alpha={actual_rpo}")
+            print(f"{trainer_cls.__name__} initialized [{label}] -> loss_type={actual_lt}, loss_weights={actual_lw}, rpo_alpha={actual_rpo}, quantum_reg={quantum_spectral_reg}, vqc={vqc_modulator is not None}")
             return trainer, actual_lt, actual_lw, actual_rpo
         except (ValueError, TypeError) as exc:
             last_err = exc
@@ -760,7 +1172,17 @@ def main():
     parser.add_argument("--dataset-file", default="")
     parser.add_argument("--include-art-15-5", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--art-15-5-file", default="")
-    parser.add_argument("--output-dir", default="./ori-two-souls-lora-v2_3")
+    parser.add_argument("--v3-2-file", default="", help="Optional path to clean-room v3.2 injection shield JSONL (128 pairs)")
+    parser.add_argument("--guardrail-first-ratio", type=float, default=0.0, help="Target guardrail/safety fraction (e.g. 0.50); 0 disables downsampling")
+    parser.add_argument("--stratified-split", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("--sft-skip-action-prefix", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("--quantum-spectral-reg", action=argparse.BooleanOptionalAction, default=False)
+    parser.add_argument("--ortho-weight", type=float, default=0.02)
+    parser.add_argument("--entropy-weight", type=float, default=0.01)
+    parser.add_argument("--target-entropy-ratio", type=float, default=0.75)
+    parser.add_argument("--quantum-vqc", action=argparse.BooleanOptionalAction, default=False)
+    parser.add_argument("--vqc-layers", type=int, default=2)
+    parser.add_argument("--output-dir", default="./ori-two-souls-lora-v3_2")
     parser.add_argument("--lora-r", type=int, default=16)
     parser.add_argument("--lora-alpha", type=int, default=32)
     parser.add_argument("--loss-type", default="sigmoid,sft")
@@ -799,10 +1221,16 @@ def main():
         if not art15_5_path.exists():
             raise SystemExit(f"art_15_5 file not found: {art15_5_path}")
 
-    merged_rows, dataset_breakdown = load_and_merge_option_b_dataset(art15_4_path, art15_5_path)
-    train_rows, eval_rows = split_train_eval(merged_rows, eval_ratio=args.eval_ratio, seed=42)
+    v3_2_path: Optional[Path] = Path(args.v3_2_file) if args.v3_2_file else None
+    if v3_2_path is not None and not v3_2_path.exists():
+        raise SystemExit(f"v3.2 shield file not found: {v3_2_path}")
+
+    merged_rows, dataset_breakdown = load_and_merge_option_b_dataset(art15_4_path, art15_5_path, v3_2_path)
+    mixed_rows, mix_info = apply_guardrail_first_mix(merged_rows, target_ratio=args.guardrail_first_ratio, seed=42)
+    train_rows, eval_rows = split_train_eval(mixed_rows, eval_ratio=args.eval_ratio, seed=42, stratified=args.stratified_split)
     print(f"Dataset breakdown: {json.dumps(dataset_breakdown)}")
-    print(f"Split -> train={len(train_rows)}, heldout_eval={len(eval_rows)}")
+    print(f"Guardrail-first mix: {json.dumps(mix_info)}")
+    print(f"Split (stratified={args.stratified_split}) -> train={len(train_rows)}, heldout_eval={len(eval_rows)}")
 
     # Import unsloth BEFORE trl/transformers/peft so Unsloth patches apply cleanly
     from unsloth import FastLanguageModel
@@ -870,6 +1298,10 @@ def main():
         if hasattr(FastLanguageModel, "for_training"):
             FastLanguageModel.for_training(model)
 
+        sft_source_rows = [
+            r for r in train_rows
+            if not (args.sft_skip_action_prefix and re.match(r"^\s*Action\s*:", r["chosen"], re.IGNORECASE))
+        ]
         sft_texts = [
             tokenizer.apply_chat_template(
                 [
@@ -879,8 +1311,10 @@ def main():
                 tokenize=False,
                 add_generation_prompt=False,
             )
-            for r in train_rows
+            for r in sft_source_rows
         ]
+        sft_warmup["sft_rows_used"] = len(sft_source_rows)
+        sft_warmup["sft_skipped_action_prefix"] = len(train_rows) - len(sft_source_rows)
         sft_ds = Dataset.from_dict({"text": sft_texts})
 
         sft_cfg_kwargs = _filter_kwargs(SFTConfig.__init__, {
@@ -962,8 +1396,29 @@ def main():
         "fp16": not use_bf16,
         "report_to": "none",
     }
+    vqc_modulator = None
+    vqc_handles = []
+    if args.quantum_vqc:
+        VQCCls = _build_vqc_4qubit_modulator_cls()
+        vqc_modulator = VQCCls(rank=args.lora_r, n_layers=args.vqc_layers).to(model.device)
+        vqc_handles = attach_vqc_hooks_to_lora(model, vqc_modulator)
+        print(f"Attached 4-qubit VQC spectral modulator (rank={args.lora_r}, layers={args.vqc_layers}, hooks={len(vqc_handles)})")
+
     dpo_trainer, loss_type_used, loss_weights_used, rpo_alpha_used = _init_dpo_trainer_with_fallback(
-        args.loss_type, args.loss_weights, model, tokenizer, train_dataset, eval_dataset, dpo_base_kwargs, DPOConfig, DPOTrainer
+        args.loss_type,
+        args.loss_weights,
+        model,
+        tokenizer,
+        train_dataset,
+        eval_dataset,
+        dpo_base_kwargs,
+        DPOConfig,
+        DPOTrainer,
+        quantum_spectral_reg=args.quantum_spectral_reg,
+        ortho_weight=args.ortho_weight,
+        entropy_weight=args.entropy_weight,
+        target_entropy_ratio=args.target_entropy_ratio,
+        vqc_modulator=vqc_modulator,
     )
 
     heldout_dpo_before = {}
@@ -986,10 +1441,25 @@ def main():
         heldout_dpo_after = {"error": str(exc)[:200]}
         print(f"HELD-OUT DPO AFTER skipped: {exc}")
 
+    quantum_spectral_after = {}
+    if args.quantum_spectral_reg:
+        _, quantum_spectral_after = compute_lora_spectral_regularization(
+            model,
+            ortho_weight=args.ortho_weight,
+            entropy_weight=args.entropy_weight,
+            target_entropy_ratio=args.target_entropy_ratio,
+        )
+        print(f"QUANTUM SPECTRAL AFTER: {quantum_spectral_after}")
+
+    vqc_collapse_info = None
+    if vqc_modulator is not None:
+        vqc_collapse_info = collapse_vqc_into_lora_weights(model, vqc_modulator, vqc_handles)
+        print(f"VQC COLLAPSED INTO STANDARD PEFT lora_B: {json.dumps(vqc_collapse_info)}")
+
     final_adapter = out_dir / "final-adapter"
     model.save_pretrained(str(final_adapter))
     tokenizer.save_pretrained(str(final_adapter))
-    print(f"Saved v2.3 adapter + tokenizer -> {final_adapter}")
+    print(f"Saved standard PEFT adapter + tokenizer -> {final_adapter}")
     del dpo_trainer
     _safe_cuda_cleanup()
 
@@ -1009,7 +1479,7 @@ def main():
     )
 
     report = {
-        "schema": "ori.two_souls_benchmark/v2.3",
+        "schema": "ori.two_souls_benchmark/v3.2",
         "base_model": args.base_model,
         "loss_type_requested": args.loss_type,
         "loss_weights_requested": args.loss_weights,
@@ -1019,9 +1489,20 @@ def main():
         "dataset_artifact_id": "+".join(dataset_breakdown["artifacts"]),
         "dataset_artifacts": dataset_breakdown["artifacts"],
         "dataset_breakdown": dataset_breakdown,
-        "dataset_rows": len(merged_rows),
+        "guardrail_first_mix": mix_info,
+        "dataset_rows": len(mixed_rows),
         "train_rows": len(train_rows),
         "heldout_eval_rows": len(eval_rows),
+        "quantum_regularization": {
+            "enabled": bool(args.quantum_spectral_reg),
+            "ortho_weight": args.ortho_weight,
+            "entropy_weight": args.entropy_weight,
+            "target_entropy_ratio": args.target_entropy_ratio,
+            "diagnostics_after": quantum_spectral_after,
+            "vqc_enabled": bool(args.quantum_vqc),
+            "vqc_layers": args.vqc_layers,
+            "vqc_collapse": vqc_collapse_info,
+        },
         "hyperparams": {
             "lora_r": args.lora_r,
             "lora_alpha": args.lora_alpha,

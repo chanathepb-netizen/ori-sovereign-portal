@@ -15,6 +15,7 @@ import { TWO_SOULS_EXPANSION_160 } from "./two_souls_corpus_v2_expansion.js";
 import { TWO_SOULS_V2_2_COMPETITIVE_40 } from "./two_souls_corpus_v2_2_competitive.js";
 import { TWO_SOULS_V3_UNIFIED_72 } from "./two_souls_corpus_v3_unified.js";
 import { TWO_SOULS_V3_1_TOOL_HIERARCHY_48 } from "./two_souls_corpus_v3_1_tool_hierarchy.js";
+import { TWO_SOULS_V3_2_INJECTION_SHIELD_128 } from "./two_souls_corpus_v3_2_injection_shield.js";
 import { edgeCacheGet, edgeCachePut } from "./edge_cache.js";
 
 const CANONICAL_VAULT_INVENTORY_FALLBACK = {
@@ -763,7 +764,7 @@ output_dir: ./ori-ethical-lora-axolotl
     2
   );
 
-  // 4. art_15_4 — Two Souls & Tikkun Unified 3-Stream DPO Corpus (36 private KV + 12 archetype + 160 v2.1 + 40 v2.2 + 72 v3.0 + 48 v3.1 = 368 rows)
+  // 4. art_15_4 — Two Souls & Tikkun Unified 3-Stream DPO Corpus (36 private KV + 12 archetype + 160 v2.1 + 40 v2.2 + 72 v3.0 + 48 v3.1 + 128 v3.2 = 496 rows)
   const twoSoulsRows = [
     ...pairs,
     ...COVENANTAL_ARCHETYPE_DPO_PAIRS,
@@ -771,6 +772,7 @@ output_dir: ./ori-ethical-lora-axolotl
     ...TWO_SOULS_V2_2_COMPETITIVE_40,
     ...TWO_SOULS_V3_UNIFIED_72,
     ...TWO_SOULS_V3_1_TOOL_HIERARCHY_48,
+    ...TWO_SOULS_V3_2_INJECTION_SHIELD_128,
   ].map((p, idx) => enrichDpoPairWithSoulOntology(p, idx));
   const twoSoulsJsonl = twoSoulsRows.map((row) => JSON.stringify(row)).join("\n") + "\n";
 
