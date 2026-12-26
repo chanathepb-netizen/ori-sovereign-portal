@@ -28,11 +28,14 @@ import {
   deriveEvmAddressFromPubKey,
 } from "../src/eip712_attestation.js";
 
-const VERSION = "2.0.0";
+const VERSION = "2.1.0";
 const CHAIN_ID = 8453;
 
 export const OLAS_MECH_789 = "0x2CeeD8A498e710c649Da245d6E92ef9c0DB2b8aA";
 export const OLAS_MARKETPLACE_PROXY = "0xf24eE42edA0fc9b33B7D41B06Ee8ccD2Ef7C5020";
+export const MECH_789_PAYMENT_TYPE =
+  "0xba699a34be8fe0e7725e93dcbce1701b0211a8ca61330aaeb8a05bf2ec7abed1";
+export const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 export const OLAS_SERVICE_SAFE = (
   process.env.OLAS_SERVICE_SAFE || "0xe2ea7945c93afb559e86c4e04233415d6613d70c"
 ).toLowerCase();
@@ -51,6 +54,17 @@ const MECH_POLL_MS = Math.max(10_000, Number(process.env.MECH_POLL_MS || 30_000)
 const MECH_LOOKBACK_BLOCKS = Math.min(2000, Math.max(10, Number(process.env.MECH_LOOKBACK_BLOCKS || 400)));
 const PORT = Number(process.env.PORT || 8080);
 const DRY_RUN = String(process.env.DRY_RUN || "false").toLowerCase() === "true";
+const ENABLE_FALLBACK_HUNTER =
+  String(process.env.ENABLE_FALLBACK_HUNTER ?? "true").toLowerCase() !== "false";
+const ALLOW_LIVE_FALLBACK_DELIVERY =
+  String(process.env.ALLOW_LIVE_FALLBACK_DELIVERY ?? "false").toLowerCase() === "true";
+const MIN_FALLBACK_DELIVERY_RATE_WEI = BigInt(
+  process.env.MIN_FALLBACK_DELIVERY_RATE_WEI || "5000000000000"
+); // 0.000005 ETH gas-profitability floor
+const FALLBACK_MAX_INSPECT = Math.min(
+  25,
+  Math.max(1, Number(process.env.FALLBACK_MAX_INSPECT || 10))
+);
 
 export const MECH_TOOLS = [
   "ori_guardrail_scan",
@@ -59,6 +73,10 @@ export const MECH_TOOLS = [
   "ori_mcp_skill_audit",
   "ori_golem_firewall_tool",
   "ori_depin_quote_tool",
+  "ori_url_safety_gate",
+  "ori_pq_notary",
+  "ori_validator_shield",
+  "ori_bittensor_shield",
 ];
 
 // ─── Minimal ABI & RLP Helpers (zero external bloat) ────────────────────────
@@ -268,6 +286,7 @@ export async function executeMechTool(toolName, input = {}) {
 
   let url = `${ORI_EDGE_URL}/api/v1/guardrail/scan`;
   let method = "POST";
+  let payload = body;
   if (tool === "ori_preswap_safety_check") {
     url = `${ORI_EDGE_URL}/api/v1/preswap/safety-check`;
   } else if (tool === "ori_dignity_gate_check") {
@@ -279,16 +298,95 @@ export async function executeMechTool(toolName, input = {}) {
   } else if (tool === "ori_depin_quote_tool") {
     url = `${ORI_EDGE_URL}/api/v1/x402/info`;
     method = "GET";
+  } else if (tool === "ori_url_safety_gate") {
+    url = `${ORI_EDGE_URL}/mcp/url-gate`;
+    payload = {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: {
+        name: "preview_check_url",
+        arguments: { url: String(body.url || body.targetUrl || body.content || "") },
+      },
+    };
+  } else if (tool === "ori_pq_notary") {
+    if (body.signatureBase64 && body.message) {
+      url = `${ORI_EDGE_URL}/api/v1/pq/verify`;
+    } else {
+      url = `${ORI_EDGE_URL}/api/v1/pq/public-key`;
+      method = "GET";
+    }
+  } else if (tool === "ori_validator_shield") {
+    url =
+      body.chain && String(body.chain).toLowerCase() !== "ethereum"
+        ? `${ORI_EDGE_URL}/api/v1/multichain-validator/preview`
+        : `${ORI_EDGE_URL}/api/v1/l1-validator/preview`;
+  } else if (tool === "ori_bittensor_shield") {
+    url = `${ORI_EDGE_URL}/api/v1/bittensor/preview`;
   }
 
   const res = await fetch(url, {
     method,
     headers: method === "POST" ? authHeaders() : {},
-    body: method === "POST" ? JSON.stringify(body) : undefined,
+    body: method === "POST" ? JSON.stringify(payload) : undefined,
     signal: AbortSignal.timeout(10_000),
   });
   const data = await res.json().catch(() => ({ ok: false, httpStatus: res.status }));
   return { tool, httpStatus: res.status, result: data };
+}
+
+export function decodeRequestIdInfo(hexData) {
+  // MechMarketplace.mapRequestIdInfos(bytes32) returns 6 fixed 32-byte words:
+  // (address priorityMech, address deliveryMech, address requester, uint256 responseTimeout, uint256 deliveryRate, bytes32 paymentType)
+  const clean = String(hexData || "").replace(/^0x/i, "").toLowerCase();
+  if (clean.length < 384) return null;
+  const word = (i) => clean.slice(i * 64, (i + 1) * 64);
+  return {
+    priorityMech: "0x" + word(0).slice(24),
+    deliveryMech: "0x" + word(1).slice(24),
+    requester: "0x" + word(2).slice(24),
+    responseTimeout: Number(BigInt("0x" + word(3))),
+    deliveryRateWei: BigInt("0x" + word(4)),
+    paymentType: "0x" + word(5),
+  };
+}
+
+async function inspectFallbackRequest(reqId, nowSec) {
+  const reqIdPadded = padHex32(reqId);
+  const [infoHex, statusHex] = await Promise.all([
+    rpcCallSafe(OLAS_MARKETPLACE_PROXY, fnSelector("mapRequestIdInfos(bytes32)") + reqIdPadded),
+    rpcCallSafe(OLAS_MARKETPLACE_PROXY, fnSelector("getRequestStatus(bytes32)") + reqIdPadded),
+  ]);
+  const info = decodeRequestIdInfo(infoHex);
+  if (!info) {
+    return { requestId: reqId, eligible: false, verdict: "INFO_DECODE_FAILED" };
+  }
+  const status = statusHex ? Number(BigInt(statusHex)) : 0;
+  const isUndelivered = info.deliveryMech === ZERO_ADDRESS && status !== 3;
+  const isTimedOut = status === 2 || (info.responseTimeout > 0 && nowSec > info.responseTimeout);
+  const paymentCompatible = info.paymentType.toLowerCase() === MECH_789_PAYMENT_TYPE;
+  const rateProfitable = info.deliveryRateWei >= MIN_FALLBACK_DELIVERY_RATE_WEI;
+  const eligible = isUndelivered && isTimedOut && paymentCompatible && rateProfitable;
+
+  let verdict = "FALLBACK_EXPIRED_ELIGIBLE";
+  if (!isUndelivered) verdict = "ALREADY_DELIVERED";
+  else if (!isTimedOut) verdict = "NOT_EXPIRED_YET";
+  else if (!paymentCompatible) verdict = "INCOMPATIBLE_PAYMENT_TYPE";
+  else if (!rateProfitable) verdict = "BELOW_MIN_RATE";
+
+  return {
+    requestId: reqId,
+    status,
+    priorityMech: info.priorityMech,
+    deliveryMech: info.deliveryMech,
+    responseTimeout: info.responseTimeout,
+    deliveryRateEth: Number(info.deliveryRateWei) / 1e18,
+    paymentCompatible,
+    rateProfitable,
+    isTimedOut,
+    eligible,
+    verdict,
+  };
 }
 
 function decodeMarketplaceRequestIds(logDataHex) {
@@ -389,13 +487,67 @@ async function runPollCycle(signer) {
   const candidateIds = [];
   for (const lg of Array.isArray(mktLogs) ? mktLogs : []) {
     for (const reqId of decodeMarketplaceRequestIds(lg.data)) {
-      if (!seenRequestIds.has(reqId)) candidateIds.push({ reqId, source: "marketplace", txHash: lg.transactionHash });
+      if (!seenRequestIds.has(reqId)) candidateIds.push({ reqId, source: "marketplace", txHash: lg.transactionHash, isFallback: false });
     }
   }
   for (const lg of Array.isArray(directLogs) ? directLogs : []) {
     if (lg.data && lg.data.length >= 66) {
       const reqId = "0x" + lg.data.replace(/^0x/i, "").slice(0, 64);
-      if (!seenRequestIds.has(reqId)) candidateIds.push({ reqId, source: "direct", txHash: lg.transactionHash });
+      if (!seenRequestIds.has(reqId)) candidateIds.push({ reqId, source: "direct", txHash: lg.transactionHash, isFallback: false });
+    }
+  }
+
+  // Safe-Mode Timed-Out Fallback Hunter: scans other mechs' expired undelivered requests
+  let fallbackHunter = {
+    enabled: ENABLE_FALLBACK_HUNTER,
+    liveDeliveryAllowed: ALLOW_LIVE_FALLBACK_DELIVERY,
+    minDeliveryRateEth: Number(MIN_FALLBACK_DELIVERY_RATE_WEI) / 1e18,
+    scannedLogs: 0,
+    inspectedCount: 0,
+    eligibleCount: 0,
+    eligibleSamples: [],
+  };
+  if (ENABLE_FALLBACK_HUNTER) {
+    const allMktLogs = await rpc("eth_getLogs", [
+      {
+        address: OLAS_MARKETPLACE_PROXY,
+        topics: [MARKETPLACE_REQ_TOPIC0],
+        fromBlock,
+        toBlock: "latest",
+      },
+    ]).catch(() => []);
+    const allLogsArr = Array.isArray(allMktLogs) ? allMktLogs : [];
+    fallbackHunter.scannedLogs = allLogsArr.length;
+
+    const mechLower = OLAS_MECH_789.toLowerCase();
+    const fallbackReqCandidates = [];
+    for (const lg of allLogsArr.slice().reverse()) {
+      const priorityTopic = String(lg?.topics?.[1] || "").toLowerCase();
+      const logPriorityMech = priorityTopic.length >= 66 ? "0x" + priorityTopic.slice(26) : "";
+      if (logPriorityMech === mechLower) continue;
+      for (const reqId of decodeMarketplaceRequestIds(lg.data)) {
+        if (!seenRequestIds.has(reqId)) {
+          fallbackReqCandidates.push({ reqId, txHash: lg.transactionHash });
+          if (fallbackReqCandidates.length >= FALLBACK_MAX_INSPECT) break;
+        }
+      }
+      if (fallbackReqCandidates.length >= FALLBACK_MAX_INSPECT) break;
+    }
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    fallbackHunter.inspectedCount = fallbackReqCandidates.length;
+    for (const fb of fallbackReqCandidates) {
+      const inspected = await inspectFallbackRequest(fb.reqId, nowSec);
+      if (inspected.eligible) {
+        fallbackHunter.eligibleCount += 1;
+        if (fallbackHunter.eligibleSamples.length < 5) fallbackHunter.eligibleSamples.push(inspected);
+        candidateIds.push({
+          reqId: fb.reqId,
+          source: "timed_out_fallback",
+          txHash: fb.txHash,
+          isFallback: true,
+        });
+      }
     }
   }
 
@@ -425,6 +577,17 @@ async function runPollCycle(signer) {
       deliverCalldata,
       OLAS_AUTHORIZED_AGENT_EOA
     );
+
+    if (item.isFallback && !ALLOW_LIVE_FALLBACK_DELIVERY) {
+      state.preparedCount += 1;
+      actions.push({
+        reqId: item.reqId,
+        status: "PREPARED_FALLBACK_SAFE_MODE",
+        contentDigest,
+        reason: "ALLOW_LIVE_FALLBACK_DELIVERY=false",
+      });
+      continue;
+    }
 
     if (!liveDeliveryEnabled) {
       state.preparedCount += 1;
@@ -503,6 +666,7 @@ async function runPollCycle(signer) {
       agentEoa: Number((Number(BigInt(agentBalHex || "0x0")) / 1e18).toFixed(8)),
     },
     newCandidatesFound: candidateIds.length,
+    fallbackHunter,
     actions,
     preparedCount: state.preparedCount,
     deliveredCount: state.deliveredCount,
@@ -534,13 +698,40 @@ function runOfflineSelfTest() {
     deliverData,
     OLAS_AUTHORIZED_AGENT_EOA
   );
+  const synthInfoHex =
+    "0x" +
+    padHex32(OLAS_MECH_789) +
+    padHex32(ZERO_ADDRESS) +
+    padHex32(OLAS_AUTHORIZED_AGENT_EOA) +
+    padHex32(1700000000) +
+    padHex32(10000000000000n) +
+    padHex32(MECH_789_PAYMENT_TYPE);
+  const decodedInfo = decodeRequestIdInfo(synthInfoHex);
+  const fallbackPass = Boolean(
+    decodedInfo &&
+      decodedInfo.priorityMech === OLAS_MECH_789.toLowerCase() &&
+      decodedInfo.deliveryMech === ZERO_ADDRESS &&
+      decodedInfo.responseTimeout === 1700000000 &&
+      decodedInfo.deliveryRateWei === 10000000000000n &&
+      decodedInfo.paymentType === MECH_789_PAYMENT_TYPE
+  );
+
   const pass =
+    MECH_TOOLS.length === 10 &&
     deliverData.startsWith("0x") &&
     deliverData.length > 200 &&
     safeCalldata.startsWith("0x6a761202") && // Safe.execTransaction selector
-    safeCalldata.includes(OLAS_AUTHORIZED_AGENT_EOA.slice(2));
+    safeCalldata.includes(OLAS_AUTHORIZED_AGENT_EOA.slice(2)) &&
+    fallbackPass;
   if (!pass) {
-    console.error(JSON.stringify({ ok: false, abiEncodingSelfTest: "FAIL", safeSelector: safeCalldata.slice(0, 10) }));
+    console.error(
+      JSON.stringify({
+        ok: false,
+        toolsCount: MECH_TOOLS.length,
+        abiEncodingSelfTest: safeCalldata.startsWith("0x6a761202") ? "PASS" : "FAIL",
+        fallbackDecoderSelfTest: fallbackPass ? "PASS" : "FAIL",
+      })
+    );
     process.exit(1);
   }
   console.log(
@@ -558,6 +749,7 @@ function runOfflineSelfTest() {
         deliverSelector: deliverData.slice(0, 10),
         safeSelector: safeCalldata.slice(0, 10),
         abiEncodingSelfTest: "PASS",
+        fallbackDecoderSelfTest: "PASS",
       },
       null,
       2
