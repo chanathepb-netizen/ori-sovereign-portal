@@ -31,17 +31,55 @@ CLOUDFLARE_SUMMARY_URL = os.environ.get(
 )
 BUYBACK_ROUTER = "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd"
 USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
-GITHUB_BOUNTY_QUERY = (
-    "https://api.github.com/search/issues"
-    "?q=label:bounty+state:open+(mcp+OR+x402+OR+guardrail+OR+solidity+OR+base+OR+ai-agent)"
-    "&sort=updated&order=desc&per_page=25"
+GITHUB_BOUNTY_QUERIES = (
+    (
+        "https://api.github.com/search/issues"
+        "?q=is:issue+state:open+no:assignee+comments:%3C=5+label:%22%F0%9F%92%8E+Bounty%22"
+        "&sort=updated&order=desc&per_page=25"
+    ),
+    (
+        "https://api.github.com/search/issues"
+        "?q=is:issue+state:open+no:assignee+comments:%3C=5+label:bounty+(USDC+OR+ETH+OR+SOL+OR+algora+OR+escrow)"
+        "&sort=updated&order=desc&per_page=30"
+    ),
 )
+SUPERTEAM_EARN_URL = "https://earn.superteam.fun/api/listings?take=50"
 
 FUNDING_AMOUNT_RE = re.compile(
-    r"(?:\$\s*\d[\d,]*(?:\.\d+)?k?|\b\d[\d,]*(?:\.\d+)?\s*(?:usdc|usdt|eth|usd|dai|op|arb)\b)",
+    r"(?:\$\s*[1-9]\d*(?:,\d{3})*(?:\.\d+)?k?|\b[1-9]\d*(?:,\d{3})*(?:\.\d+)?\s*(?:usdc|usdt|usdg|eth|sol|usd|dai|op|arb)\b)",
     re.IGNORECASE,
 )
 FUNDING_PLATFORMS = ("algora", "polar.sh", "issuehunt", "gitcoin", "opire", "boss.dev", "bountyhub")
+SPAM_REPO_PATTERNS = (
+    "bounty-board",
+    "bounty-plaza",
+    "floky-board",
+    "bounty-bot",
+    "s.p.l.u.r.t",
+    "selfhosted-bounty",
+    "unsafelabs",
+    "clankernation",
+    "securebananalabs",
+    "bot-trap",
+    "misakanet",
+    "bounty-pipeline-e2e",
+    "agent-conformance-quarantine",
+    "kolotikwoan/robot-001",
+    "tscircuit/docs-old",
+)
+NOISE_TEXT_PATTERNS = (
+    "claiming the",
+    "[bounty proposal]",
+    "pending approval",
+    "proposed bounty",
+    "zero-bounty",
+    "i would like to claim",
+    "bot-tier-",
+    "reusable micro-pool",
+    "automated ci regression mirror",
+    "manual pull requests from human engineers are not reviewed",
+)
+MAINTAINER_ASSOCS = {"OWNER", "MEMBER", "COLLABORATOR"}
 TRACK_KEYWORDS = (
     ("mcp", 30, ("mcp", "model context protocol", "tool poisoning", "tools/list")),
     ("x402_payments", 25, ("x402", "http 402", "micropayment", "escrow")),
@@ -61,9 +99,9 @@ def _ssl_context() -> ssl.SSLContext:
 SSL_CTX = _ssl_context()
 
 
-def http_get_json(url: str, timeout: int = 12) -> dict:
+def http_get_json(url: str, timeout: int = 12):
     headers = {
-        "User-Agent": "ORI-Outbound-Scout/1.0",
+        "User-Agent": "Mozilla/5.0 ORI-Outbound-Scout/2.0",
         "Accept": "application/json",
     }
     gh_token = os.environ.get("GITHUB_TOKEN", "").strip()
@@ -74,7 +112,17 @@ def http_get_json(url: str, timeout: int = 12) -> dict:
         with urllib.request.urlopen(req, timeout=timeout, context=SSL_CTX) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.URLError:
-        cmd = ["curl", "-sS", "--max-time", str(timeout), "-H", "User-Agent: ORI-Outbound-Scout/1.0", "-H", "Accept: application/json"]
+        cmd = [
+            "curl",
+            "-sS",
+            "-L",
+            "--max-time",
+            str(timeout),
+            "-H",
+            "User-Agent: Mozilla/5.0 ORI-Outbound-Scout/2.0",
+            "-H",
+            "Accept: application/json",
+        ]
         if gh_token and "api.github.com" in url:
             cmd.extend(["-H", f"Authorization: Bearer {gh_token}"])
         cmd.append(url)
@@ -124,15 +172,44 @@ def fetch_buyback_stats() -> dict:
 def score_bounty_issue(item: dict) -> Optional[dict]:
     if "pull_request" in item:
         return None
+    if item.get("assignee") or item.get("assignees"):
+        return None
+
+    repo = "/".join(str(item.get("repository_url") or "").split("/")[-2:])
+    repo_lower = repo.lower()
+    if any(pat in repo_lower for pat in SPAM_REPO_PATTERNS):
+        return None
+
     title = str(item.get("title") or "")
     body = str(item.get("body") or "")[:1500]
     labels = [str(lb.get("name") or "") for lb in (item.get("labels") or []) if isinstance(lb, dict)]
+    if any(("zero-bounty" in lb.lower() or "rewarded" in lb.lower()) for lb in labels):
+        return None
+
     blob = f"{title}\n{body}\n{' '.join(labels)}".lower()
+    if any(pat in blob for pat in NOISE_TEXT_PATTERNS):
+        return None
+
+    author_assoc = str(item.get("author_association") or "NONE").upper()
+    is_maintainer = author_assoc in MAINTAINER_ASSOCS
+    has_diamond_label = any(("💎" in lb or "algora" in lb.lower()) for lb in labels)
+    has_verified_escrow = any(plat in blob for plat in FUNDING_PLATFORMS) or has_diamond_label
+
+    comments_count = int(item.get("comments") or 0)
+    if comments_count <= 3:
+        competition_tier = "LOW"
+    elif comments_count <= 10:
+        competition_tier = "MEDIUM"
+    else:
+        competition_tier = "HIGH"
 
     amount_match = FUNDING_AMOUNT_RE.search(f"{title}\n{body}")
     reward_text = amount_match.group(0).strip() if amount_match else None
-    has_platform = any(plat in blob for plat in FUNDING_PLATFORMS)
-    has_funding_signal = bool(reward_text or has_platform)
+
+    if not is_maintainer and not has_verified_escrow:
+        return None
+    if not reward_text and not has_verified_escrow:
+        return None
 
     fit_score = 0
     matched_tracks = []
@@ -141,42 +218,126 @@ def score_bounty_issue(item: dict) -> Optional[dict]:
             fit_score += weight
             matched_tracks.append(track_name)
 
-    if not has_funding_signal and fit_score == 0:
-        return None
-
     return {
         "title": title,
-        "repo": "/".join(str(item.get("repository_url") or "").split("/")[-2:]),
+        "repo": repo,
         "url": item.get("html_url"),
+        "createdAt": item.get("created_at"),
         "updatedAt": item.get("updated_at"),
         "rewardText": reward_text,
-        "hasFundingSignal": has_funding_signal,
+        "hasFundingSignal": True,
+        "isMaintainerAuthored": is_maintainer,
+        "hasVerifiedEscrowPlatform": has_verified_escrow,
+        "authorAssociation": author_assoc,
+        "commentsCount": comments_count,
+        "competitionTier": competition_tier,
         "fitScore": fit_score,
         "matchedTracks": matched_tracks,
         "labels": labels,
     }
 
 
-def fetch_github_bounties() -> Tuple[list, int]:
-    data = http_get_json(GITHUB_BOUNTY_QUERY)
-    if "items" not in data and data.get("message"):
-        raise RuntimeError(f"GitHub API error: {data.get('message')}")
-    items = data.get("items", [])
+def fetch_github_bounties() -> Tuple[list, int, int]:
+    seen = set()
+    deduped = []
+    errors = []
+    for q_url in GITHUB_BOUNTY_QUERIES:
+        try:
+            data = http_get_json(q_url)
+            if isinstance(data, dict) and "items" not in data and data.get("message"):
+                errors.append(str(data.get("message")))
+                continue
+            items = data.get("items", []) if isinstance(data, dict) else []
+            for item in items:
+                key = str(item.get("html_url") or "")
+                if not key or key in seen:
+                    continue
+                seen.add(key)
+                deduped.append(item)
+        except Exception as exc:
+            errors.append(str(exc))
+
+    if not deduped and errors:
+        raise RuntimeError(f"GitHub API error: {'; '.join(errors)}")
+
+    raw_scanned = len(deduped)
     scored = []
-    for item in items:
+    for item in deduped:
         entry = score_bounty_issue(item)
         if entry is not None:
             scored.append(entry)
+    spam_filtered = raw_scanned - len(scored)
     scored.sort(
-        key=lambda e: (1 if e["hasFundingSignal"] else 0, e["fitScore"], e.get("updatedAt") or ""),
+        key=lambda e: (
+            1 if e["commentsCount"] <= 3 else 0,
+            1 if e["hasVerifiedEscrowPlatform"] else 0,
+            1 if e["isMaintainerAuthored"] else 0,
+            e["fitScore"],
+            e.get("updatedAt") or "",
+        ),
         reverse=True,
     )
-    return scored[:10], len(items)
+    return scored[:10], raw_scanned, spam_filtered
+
+
+def fetch_superteam_bounties() -> Tuple[list, int]:
+    raw = http_get_json(SUPERTEAM_EARN_URL)
+    items = raw if isinstance(raw, list) else []
+    now_ms = time.time() * 1000.0
+    mapped = []
+    for x in items:
+        if not isinstance(x, dict):
+            continue
+        if str(x.get("status") or "").upper() != "OPEN":
+            continue
+        if x.get("isWinnersAnnounced"):
+            continue
+        reward_amt = float(x.get("rewardAmount") or 0)
+        if reward_amt <= 0:
+            continue
+        deadline = x.get("deadline")
+        if deadline:
+            try:
+                dl_iso = str(deadline).replace("Z", "+00:00")
+                dl_ms = datetime.fromisoformat(dl_iso).timestamp() * 1000.0
+                if dl_ms <= now_ms:
+                    continue
+            except Exception:
+                pass
+        cnt = x.get("_count") if isinstance(x.get("_count"), dict) else {}
+        subs = int(cnt.get("Submission") or 0)
+        cmts = int(cnt.get("Comments") or 0)
+        if subs <= 3:
+            comp_tier = "LOW"
+        elif subs <= 15:
+            comp_tier = "MEDIUM"
+        else:
+            comp_tier = "HIGH"
+        sponsor = x.get("sponsor") if isinstance(x.get("sponsor"), dict) else {}
+        slug = x.get("slug")
+        mapped.append({
+            "id": x.get("id") or slug,
+            "title": str(x.get("title") or ""),
+            "type": str(x.get("type") or "bounty"),
+            "sponsorName": str(sponsor.get("name") or ""),
+            "sponsorVerified": bool(sponsor.get("isVerified")),
+            "rewardAmount": reward_amt,
+            "token": str(x.get("token") or "USDC"),
+            "submissionsCount": subs,
+            "commentsCount": cmts,
+            "competitionTier": comp_tier,
+            "agentAccess": str(x.get("agentAccess") or "HUMAN_ONLY"),
+            "region": str(x.get("region") or "Global"),
+            "deadline": deadline,
+            "url": f"https://earn.superteam.fun/listing/{slug}" if slug else None,
+        })
+    mapped.sort(key=lambda m: (m["submissionsCount"], -m["rewardAmount"]))
+    return mapped[:10], len(mapped)
 
 
 def run_cycle(out_file: Path) -> dict:
     ts = datetime.now(timezone.utc).isoformat()
-    snapshot = {"timestamp": ts, "seal": "ORI-bennu"}
+    snapshot = {"timestamp": ts, "radarVersion": "2.0.0", "seal": "ORI-bennu"}
 
     try:
         snapshot["cloudflareD1"] = http_get_json(CLOUDFLARE_SUMMARY_URL)
@@ -188,17 +349,35 @@ def run_cycle(out_file: Path) -> dict:
     except Exception as exc:
         snapshot["router18Error"] = str(exc)
 
+    raw_scanned = 0
+    spam_filtered = 0
+    bounties = []
     try:
-        bounties, total_scanned = fetch_github_bounties()
+        bounties, raw_scanned, spam_filtered = fetch_github_bounties()
         snapshot["outboundBounties"] = bounties
-        funded_matched = [b for b in bounties if b["hasFundingSignal"] and b["fitScore"] > 0]
-        snapshot["bountyRadarSummary"] = {
-            "totalScanned": total_scanned,
-            "fundedAndMatchedCount": len(funded_matched),
-            "topOpportunity": bounties[0] if bounties else None,
-        }
     except Exception as exc:
         snapshot["outboundBountiesError"] = str(exc)
+
+    superteam_bounties = []
+    superteam_open = 0
+    try:
+        superteam_bounties, superteam_open = fetch_superteam_bounties()
+        snapshot["superteamBounties"] = superteam_bounties
+    except Exception as exc:
+        snapshot["superteamBountiesError"] = str(exc)
+
+    funded_matched = [b for b in bounties if b["hasFundingSignal"] and b["fitScore"] > 0]
+    low_comp_count = sum(1 for b in bounties if b["commentsCount"] <= 3)
+    snapshot["bountyRadarSummary"] = {
+        "totalScanned": raw_scanned,
+        "spamFilteredCount": spam_filtered,
+        "cleanCount": len(bounties),
+        "lowCompetitionCount": low_comp_count,
+        "fundedAndMatchedCount": len(funded_matched),
+        "superteamOpenCount": superteam_open,
+        "superteamLowCompetitionCount": sum(1 for s in superteam_bounties if s["submissionsCount"] <= 3),
+        "topOpportunity": bounties[0] if bounties else None,
+    }
 
     out_file.parent.mkdir(parents=True, exist_ok=True)
     out_file.write_text(json.dumps(snapshot, indent=2, ensure_ascii=False), encoding="utf-8")

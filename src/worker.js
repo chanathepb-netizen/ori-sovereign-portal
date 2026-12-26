@@ -880,10 +880,40 @@ async function fetchVerdiktaOpenJobsKv(env, forceRefresh = false) {
   }
 }
 
-const BOUNTY_RADAR_KV_KEY = "ori:bounties:radar:v1";
+const BOUNTY_RADAR_KV_KEY = "ori:bounties:radar:v2";
 const X402_FUNNEL_KV_KEY = "ori:x402:funnel:v1";
-const BOUNTY_AMOUNT_RE = /(?:\$\s*\d[\d,]*(?:\.\d+)?k?|\b\d[\d,]*(?:\.\d+)?\s*(?:usdc|usdt|eth|usd|dai|op|arb)\b)/i;
+const BOUNTY_AMOUNT_RE = /(?:\$\s*[1-9]\d*(?:,\d{3})*(?:\.\d+)?k?|\b[1-9]\d*(?:,\d{3})*(?:\.\d+)?\s*(?:usdc|usdt|usdg|eth|sol|usd|dai|op|arb)\b)/i;
 const BOUNTY_PLATFORMS = ["algora", "polar.sh", "issuehunt", "gitcoin", "opire", "boss.dev", "bountyhub"];
+const BOUNTY_SPAM_REPO_PATTERNS = [
+  "bounty-board",
+  "bounty-plaza",
+  "floky-board",
+  "bounty-bot",
+  "s.p.l.u.r.t",
+  "selfhosted-bounty",
+  "unsafelabs",
+  "clankernation",
+  "securebananalabs",
+  "bot-trap",
+  "misakanet",
+  "bounty-pipeline-e2e",
+  "agent-conformance-quarantine",
+  "kolotikwoan/robot-001",
+  "tscircuit/docs-old",
+];
+const BOUNTY_NOISE_TEXT_PATTERNS = [
+  "claiming the",
+  "[bounty proposal]",
+  "pending approval",
+  "proposed bounty",
+  "zero-bounty",
+  "i would like to claim",
+  "bot-tier-",
+  "reusable micro-pool",
+  "automated ci regression mirror",
+  "manual pull requests from human engineers are not reviewed",
+];
+const BOUNTY_MAINTAINER_ASSOCS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 const BOUNTY_TRACKS = [
   ["mcp", 30, ["mcp", "model context protocol", "tool poisoning", "tools/list"]],
   ["x402_payments", 25, ["x402", "http 402", "micropayment", "escrow"]],
@@ -893,18 +923,42 @@ const BOUNTY_TRACKS = [
 ];
 
 function scoreBountyIssueItem(item) {
-  if (!item || item.pull_request) return null;
+  if (!item || item.pull_request || item.assignee || (Array.isArray(item.assignees) && item.assignees.length > 0)) {
+    return null;
+  }
+  const repoUrl = String(item.repository_url || "");
+  const repoParts = repoUrl.split("/").filter(Boolean);
+  const repo = repoParts.length >= 2 ? `${repoParts[repoParts.length - 2]}/${repoParts[repoParts.length - 1]}` : repoUrl;
+  const repoLower = repo.toLowerCase();
+  if (BOUNTY_SPAM_REPO_PATTERNS.some((p) => repoLower.includes(p))) return null;
+
   const title = String(item.title || "");
   const body = String(item.body || "").slice(0, 1500);
   const labels = (Array.isArray(item.labels) ? item.labels : [])
     .map((lb) => (typeof lb === "string" ? lb : String(lb?.name || "")))
     .filter(Boolean);
+  if (labels.some((l) => {
+    const ll = l.toLowerCase();
+    return ll.includes("zero-bounty") || ll.includes("rewarded");
+  })) {
+    return null;
+  }
+
   const blob = `${title}\n${body}\n${labels.join(" ")}`.toLowerCase();
+  if (BOUNTY_NOISE_TEXT_PATTERNS.some((p) => blob.includes(p))) return null;
+
+  const authorAssociation = String(item.author_association || "NONE").toUpperCase();
+  const isMaintainerAuthored = BOUNTY_MAINTAINER_ASSOCS.has(authorAssociation);
+  const hasDiamondBountyLabel = labels.some((l) => l.includes("💎") || l.toLowerCase().includes("algora"));
+  const hasVerifiedEscrowPlatform = BOUNTY_PLATFORMS.some((p) => blob.includes(p)) || hasDiamondBountyLabel;
+  const commentsCount = Number(item.comments ?? 0);
+  const competitionTier = commentsCount <= 3 ? "LOW" : commentsCount <= 10 ? "MEDIUM" : "HIGH";
 
   const amountMatch = `${title}\n${body}`.match(BOUNTY_AMOUNT_RE);
   const rewardText = amountMatch ? amountMatch[0].trim() : null;
-  const hasPlatform = BOUNTY_PLATFORMS.some((p) => blob.includes(p));
-  const hasFundingSignal = Boolean(rewardText || hasPlatform);
+
+  if (!isMaintainerAuthored && !hasVerifiedEscrowPlatform) return null;
+  if (!rewardText && !hasVerifiedEscrowPlatform) return null;
 
   let fitScore = 0;
   const matchedTracks = [];
@@ -914,20 +968,76 @@ function scoreBountyIssueItem(item) {
       matchedTracks.push(track);
     }
   }
-  if (!hasFundingSignal && fitScore === 0) return null;
 
-  const repoUrl = String(item.repository_url || "");
-  const repoParts = repoUrl.split("/").filter(Boolean);
   return {
     title,
-    repo: repoParts.length >= 2 ? `${repoParts[repoParts.length - 2]}/${repoParts[repoParts.length - 1]}` : repoUrl,
+    repo,
     url: item.html_url || null,
+    createdAt: item.created_at || null,
     updatedAt: item.updated_at || null,
     rewardText,
-    hasFundingSignal,
+    hasFundingSignal: true,
+    isMaintainerAuthored,
+    hasVerifiedEscrowPlatform,
+    authorAssociation,
+    commentsCount,
+    competitionTier,
     fitScore,
     matchedTracks,
     labels,
+  };
+}
+
+async function fetchSuperteamOpenBounties() {
+  const url = "https://earn.superteam.fun/api/listings?take=50";
+  const res = await fetch(url, {
+    headers: {
+      "User-Agent": "Mozilla/5.0 ORI-Sovereign-Portal/3.2",
+      Accept: "application/json",
+    },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!res.ok) throw new Error(`Superteam HTTP ${res.status}`);
+  const raw = await res.json();
+  const nowMs = Date.now();
+  const mapped = (Array.isArray(raw) ? raw : [])
+    .filter((x) => {
+      if (String(x?.status || "").toUpperCase() !== "OPEN") return false;
+      if (x?.isWinnersAnnounced) return false;
+      if (Number(x?.rewardAmount || 0) <= 0) return false;
+      if (x?.deadline && new Date(x.deadline).getTime() <= nowMs) return false;
+      return true;
+    })
+    .map((x) => {
+      const submissionsCount = Number(x?._count?.Submission ?? 0);
+      const commentsCount = Number(x?._count?.Comments ?? 0);
+      return {
+        id: x.id || x.slug,
+        title: String(x.title || ""),
+        type: String(x.type || "bounty"),
+        sponsorName: String(x?.sponsor?.name || ""),
+        sponsorVerified: Boolean(x?.sponsor?.isVerified),
+        rewardAmount: Number(x.rewardAmount || 0),
+        token: String(x.token || "USDC"),
+        submissionsCount,
+        commentsCount,
+        competitionTier: submissionsCount <= 3 ? "LOW" : submissionsCount <= 15 ? "MEDIUM" : "HIGH",
+        agentAccess: String(x.agentAccess || "HUMAN_ONLY"),
+        region: String(x.region || "Global"),
+        deadline: x.deadline || null,
+        url: x.slug ? `https://earn.superteam.fun/listing/${x.slug}` : null,
+      };
+    })
+    .sort((a, b) => {
+      if (a.submissionsCount !== b.submissionsCount) return a.submissionsCount - b.submissionsCount;
+      return b.rewardAmount - a.rewardAmount;
+    });
+
+  return {
+    ok: true,
+    totalOpen: mapped.length,
+    lowCompetitionCount: mapped.filter((m) => m.submissionsCount <= 3).length,
+    listings: mapped.slice(0, 10),
   };
 }
 
@@ -941,41 +1051,72 @@ async function fetchBountyRadarKv(env, forceRefresh = false) {
     } catch (_) {}
   }
 
-  const ghUrl =
-    "https://api.github.com/search/issues?q=label:bounty+state:open+(mcp+OR+x402+OR+guardrail+OR+solidity+OR+base+OR+ai-agent)&sort=updated&order=desc&per_page=25";
-  let githubScanned = 0;
-  let githubBounties = [];
-  let githubError = null;
+  const ghDiamondUrl =
+    "https://api.github.com/search/issues?q=is:issue+state:open+no:assignee+comments:%3C=5+label:%22%F0%9F%92%8E+Bounty%22&sort=updated&order=desc&per_page=25";
+  const ghFundedUrl =
+    "https://api.github.com/search/issues?q=is:issue+state:open+no:assignee+comments:%3C=5+label:bounty+(USDC+OR+ETH+OR+SOL+OR+algora+OR+escrow)&sort=updated&order=desc&per_page=30";
 
-  const [ghSettled, verdiktaSettled] = await Promise.allSettled([
-    fetch(ghUrl, {
+  const ghFetch = (url) =>
+    fetch(url, {
       headers: {
-        "User-Agent": "ORI-Sovereign-Portal/3.1",
+        "User-Agent": "ORI-Sovereign-Portal/3.2",
         Accept: "application/vnd.github+json",
       },
       signal: AbortSignal.timeout(8000),
     }).then(async (r) => {
       if (!r.ok) throw new Error(`GitHub HTTP ${r.status}`);
       return r.json();
-    }),
+    });
+
+  const [ghDiamondSettled, ghFundedSettled, superteamSettled, verdiktaSettled] = await Promise.allSettled([
+    ghFetch(ghDiamondUrl),
+    ghFetch(ghFundedUrl),
+    fetchSuperteamOpenBounties(),
     fetchVerdiktaOpenJobsKv(env, false),
   ]);
 
-  if (ghSettled.status === "fulfilled") {
-    const items = Array.isArray(ghSettled.value?.items) ? ghSettled.value.items : [];
-    githubScanned = items.length;
-    githubBounties = items
-      .map(scoreBountyIssueItem)
-      .filter(Boolean)
-      .sort((a, b) => {
-        if (a.hasFundingSignal !== b.hasFundingSignal) return a.hasFundingSignal ? -1 : 1;
-        if (b.fitScore !== a.fitScore) return b.fitScore - a.fitScore;
-        return String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
-      })
-      .slice(0, 10);
-  } else {
-    githubError = String(ghSettled.reason?.message || ghSettled.reason || "GITHUB_FETCH_FAILED");
+  const seenUrls = new Set();
+  const dedupedItems = [];
+  const ghErrors = [];
+  for (const settled of [ghDiamondSettled, ghFundedSettled]) {
+    if (settled.status === "fulfilled") {
+      const items = Array.isArray(settled.value?.items) ? settled.value.items : [];
+      for (const item of items) {
+        const key = String(item?.html_url || "");
+        if (!key || seenUrls.has(key)) continue;
+        seenUrls.add(key);
+        dedupedItems.push(item);
+      }
+    } else {
+      ghErrors.push(String(settled.reason?.message || settled.reason || "GITHUB_FETCH_FAILED"));
+    }
   }
+
+  const githubRawScanned = dedupedItems.length;
+  const allCleanGithub = dedupedItems.map(scoreBountyIssueItem).filter(Boolean);
+  const githubSpamFiltered = githubRawScanned - allCleanGithub.length;
+  const githubBounties = allCleanGithub
+    .sort((a, b) => {
+      const aLow = a.commentsCount <= 3;
+      const bLow = b.commentsCount <= 3;
+      if (aLow !== bLow) return aLow ? -1 : 1;
+      if (a.hasVerifiedEscrowPlatform !== b.hasVerifiedEscrowPlatform) return a.hasVerifiedEscrowPlatform ? -1 : 1;
+      if (a.isMaintainerAuthored !== b.isMaintainerAuthored) return a.isMaintainerAuthored ? -1 : 1;
+      if (b.fitScore !== a.fitScore) return b.fitScore - a.fitScore;
+      return String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
+    })
+    .slice(0, 10);
+
+  const githubError = ghErrors.length > 0 ? ghErrors.join("; ") : null;
+
+  let superteamError = null;
+  let superteamFeed = { ok: false, totalOpen: 0, lowCompetitionCount: 0, listings: [] };
+  if (superteamSettled.status === "fulfilled" && superteamSettled.value) {
+    superteamFeed = superteamSettled.value;
+  } else {
+    superteamError = String(superteamSettled.reason?.message || superteamSettled.reason || "SUPERTEAM_FETCH_FAILED");
+  }
+  const superteamBounties = Array.isArray(superteamFeed.listings) ? superteamFeed.listings : [];
 
   const verdiktaFeed =
     verdiktaSettled.status === "fulfilled" && verdiktaSettled.value
@@ -985,20 +1126,28 @@ async function fetchBountyRadarKv(env, forceRefresh = false) {
 
   const payload = {
     ok: true,
+    radarVersion: "2.0.0",
     updatedAt: new Date().toISOString(),
     summary: {
-      githubScanned,
+      githubRawScanned,
+      githubSpamFiltered,
+      githubCleanCount: githubBounties.length,
+      githubLowCompetitionCount: githubBounties.filter((b) => b.commentsCount <= 3).length,
       githubHighSignal: githubBounties.filter((b) => b.hasFundingSignal && b.fitScore > 0).length,
+      superteamOpen: superteamFeed.totalOpen ?? superteamBounties.length,
+      superteamLowCompetition: superteamFeed.lowCompetitionCount ?? 0,
       verdiktaOpen: verdiktaFeed.totalOpen ?? verdiktaBounties.length,
       verdiktaEligible: verdiktaFeed.eligibleCount ?? 0,
     },
     githubError,
+    superteamError,
     githubBounties,
+    superteamBounties,
     verdiktaBounties,
     seal: "ORI-𓆃",
   };
 
-  if (env?.ORI_CACHE && !githubError) {
+  if (env?.ORI_CACHE && !githubError && !superteamError) {
     try {
       await env.ORI_CACHE.put(BOUNTY_RADAR_KV_KEY, JSON.stringify(payload), { expirationTtl: 900 });
     } catch (_) {}
