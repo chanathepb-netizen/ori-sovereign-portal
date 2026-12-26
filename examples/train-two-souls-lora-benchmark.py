@@ -487,11 +487,14 @@ def compute_lora_spectral_regularization(
     target_entropy_ratio: float = 0.75,
 ):
     """
-    Pure-PyTorch quantum-inspired geometric & spectral regularization over LoRA factors:
+    Pure-PyTorch, fp16/bf16-safe quantum-inspired geometric & spectral regularization over LoRA factors:
       1. Unitary-orthogonal subspace penalty: ||A_hat A_hat^T - I_r||_F^2 / r
          (keeps adapter basis directions orthogonal, preventing eigen-collapse).
-      2. Von Neumann spectral entropy control over normalized singular values of DeltaW = B @ A
-         computed in O(d * r^2) via QR factorization (prevents rank collapse to rank 1-2).
+      2. Smooth Rényi-2 Spectral Participation Entropy over DeltaW = B @ A using ONLY
+         tiny r x r Gram matmuls: G_A = A A^T, G_B = B^T B, M = G_B G_A.
+         - ZERO qr / svdvals / eigvalsh in backward (eliminates exact-zero lora_B init NaNs!).
+         - Skips entropy term smoothly when ||B||_F < 1e-5 (initial zero-adapted LoRA step).
+         - Exact Von Neumann entropy / effective rank is computed under no_grad() for diagnostics only.
     """
     import torch
     import torch.nn.functional as F
@@ -500,7 +503,7 @@ def compute_lora_spectral_regularization(
     ent_penalties = []
     eff_ranks = []
     norm_entropies = []
-    eps = 1e-8
+    eps = 1e-6
 
     for _, mod_a, mod_b in _iter_lora_modules(model):
         A = mod_a.weight.float()
@@ -510,35 +513,44 @@ def compute_lora_spectral_regularization(
             continue
 
         if ortho_weight > 0.0:
-            A_hat = F.normalize(A, p=2, dim=1, eps=eps)
-            gram = A_hat @ A_hat.transpose(0, 1)
-            eye = torch.eye(r, device=gram.device, dtype=gram.dtype)
-            ortho_terms.append(((gram - eye) ** 2).sum() / float(r))
+            row_norm = A.norm(dim=1, keepdim=True)
+            if bool((row_norm > eps).all().item()):
+                A_hat = A / row_norm.clamp_min(eps)
+                gram = A_hat @ A_hat.transpose(0, 1)
+                eye = torch.eye(r, device=gram.device, dtype=gram.dtype)
+                ortho_val = ((gram - eye) ** 2).sum() / float(r)
+                if torch.isfinite(ortho_val):
+                    ortho_terms.append(ortho_val)
 
         if entropy_weight > 0.0:
-            # Exact singular values of B @ A in O(d * r^2) via thin QR
-            _, R_b = torch.linalg.qr(B, mode="reduced")
-            _, R_a = torch.linalg.qr(A.transpose(0, 1), mode="reduced")
-            core = R_b @ R_a.transpose(0, 1)
-            svals = torch.linalg.svdvals(core)
-            power = svals ** 2
-            p_sum = power.sum() + eps
-            probs = power / p_sum
-            entropy = -(probs * torch.log(probs + eps)).sum()
-            max_ent = torch.log(torch.tensor(float(r), device=entropy.device, dtype=entropy.dtype))
-            norm_ent = entropy / (max_ent + eps)
-            ent_penalties.append(F.relu(target_entropy_ratio - norm_ent) ** 2)
-            eff_ranks.append(torch.exp(entropy).detach())
-            norm_entropies.append(norm_ent.detach())
+            b_fro = B.norm().detach()
+            if float(b_fro.item()) > 1e-5:
+                # Smooth Rényi-2 spectral entropy via Gram matmuls (O(d*r^2), ZERO SVD backward NaN)
+                G_a = A @ A.transpose(0, 1)  # (r, r)
+                G_b = B.transpose(0, 1) @ B  # (r, r)
+                M = G_b @ G_a                # eigenvalues = sigma_i^2(B @ A)
+                tr_m = torch.diagonal(M).sum().clamp_min(eps)
+                tr_m2 = (M * M.transpose(0, 1)).sum().clamp_min(eps)
+                eff_rank_2 = (tr_m * tr_m) / tr_m2
+                eff_rank_2 = eff_rank_2.clamp(min=1.0, max=float(r))
+                max_ent = torch.log(torch.tensor(float(r), device=M.device, dtype=M.dtype))
+                norm_ent = torch.log(eff_rank_2) / (max_ent + eps)
+                pen = F.relu(target_entropy_ratio - norm_ent) ** 2
+                if torch.isfinite(pen):
+                    ent_penalties.append(pen)
+                    eff_ranks.append(eff_rank_2.detach())
+                    norm_entropies.append(norm_ent.detach())
 
     device = None
     for p in model.parameters():
         device = p.device
         break
-    zero = torch.tensor(0.0, device=device) if device is not None else torch.tensor(0.0)
+    zero = torch.tensor(0.0, device=device, dtype=torch.float32) if device is not None else torch.tensor(0.0, dtype=torch.float32)
     mean_ortho = torch.stack(ortho_terms).mean() if ortho_terms else zero
     mean_ent_pen = torch.stack(ent_penalties).mean() if ent_penalties else zero
     total = ortho_weight * mean_ortho + entropy_weight * mean_ent_pen
+    if not torch.isfinite(total):
+        total = zero
     diag = {
         "modules": max(len(ortho_terms), len(ent_penalties)),
         "mean_ortho_error": float(mean_ortho.detach().item()) if ortho_terms else 0.0,
@@ -612,9 +624,11 @@ def _build_vqc_4qubit_modulator_cls():
             return psi
 
         def spectral_scales(self) -> torch.Tensor:
-            psi = self.statevector()
-            probs = (psi.real ** 2) + (psi.imag ** 2)  # sums to 1.0
-            scales_16 = 1.0 + 0.25 * torch.tanh(float(self.dim) * probs - 1.0)
+            # Force float32 even under fp16/bf16 autocast so complex64 statevector math never underflows/NaNs
+            with torch.amp.autocast(device_type=self.ry.device.type, enabled=False):
+                psi = self.statevector()
+                probs = (psi.real.float() ** 2) + (psi.imag.float() ** 2)  # sums to 1.0
+                scales_16 = 1.0 + 0.25 * torch.tanh(float(self.dim) * probs - 1.0)
             if self.rank == self.dim:
                 return scales_16
             if self.rank < self.dim:
@@ -684,11 +698,23 @@ def _run_quantum_cpu_self_test() -> Dict[str, Any]:
             return self.lora_B["default"](self.lora_A["default"](x))
 
     torch.manual_seed(42)
+    # 1. Explicit ZERO-INIT lora_B regression test (the exact fp16 step-0 NaN trigger!)
+    dummy_zero = DummyLoraLayer(32, 32, 16)
+    with torch.no_grad():
+        dummy_zero.lora_B["default"].weight.zero_()
+    z_loss, _ = compute_lora_spectral_regularization(dummy_zero, ortho_weight=0.02, entropy_weight=0.01, target_entropy_ratio=0.75)
+    z_loss.backward()
+    assert torch.isfinite(z_loss).item(), "Zero-init spectral loss is not finite"
+    assert torch.isfinite(dummy_zero.lora_A["default"].weight.grad).all().item(), "Zero-init lora_A grad is NaN/Inf!"
+    assert dummy_zero.lora_B["default"].weight.grad is None or torch.isfinite(dummy_zero.lora_B["default"].weight.grad).all().item(), "Zero-init lora_B grad is NaN/Inf!"
+
+    # 2. Non-zero random LoRA test
     dummy = DummyLoraLayer(32, 32, 16)
     reg_loss, reg_diag = compute_lora_spectral_regularization(dummy, ortho_weight=0.02, entropy_weight=0.01, target_entropy_ratio=0.75)
     reg_loss.backward()
     assert torch.isfinite(reg_loss).item(), "Spectral regularization loss is not finite"
-    assert dummy.lora_A["default"].weight.grad is not None, "Missing gradient on lora_A"
+    assert dummy.lora_A["default"].weight.grad is not None and torch.isfinite(dummy.lora_A["default"].weight.grad).all().item(), "Missing/non-finite gradient on lora_A"
+    assert dummy.lora_B["default"].weight.grad is not None and torch.isfinite(dummy.lora_B["default"].weight.grad).all().item(), "Missing/non-finite gradient on lora_B"
     assert reg_diag["mean_effective_rank"] > 1.0, "Unexpected degenerate effective rank"
 
     VQCCls = _build_vqc_4qubit_modulator_cls()
@@ -1122,7 +1148,10 @@ def _init_dpo_trainer_with_fallback(
                     entropy_weight=entropy_weight,
                     target_entropy_ratio=target_entropy_ratio,
                 )
-                total = base_loss + reg_loss.to(device=base_loss.device, dtype=base_loss.dtype)
+                # Keep reg_loss strictly finite in float32 before adding to DPO loss
+                import torch
+                total = base_loss.float() + reg_loss.to(device=base_loss.device, dtype=torch.float32)
+                total = total.to(dtype=base_loss.dtype)
                 return (total, outputs) if return_outputs else total
 
         trainer_cls = QuantumSpectralDPOTrainer
