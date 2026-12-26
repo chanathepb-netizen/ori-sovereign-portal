@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * ORI Akash 24/7 Virtuals ACP Bootstrapper (v1.2.0)
+ * ORI Akash 24/7 Virtuals ACP Bootstrapper (v1.2.1)
  *
  * Safely restores authenticated Virtuals ACP session files & headless
  * `cross-keychain` file-backend auth tokens from base64 env vars on ephemeral
@@ -91,12 +91,14 @@ async function seedCrossKeychainAuthFromB64(b64Value) {
     return false;
   }
   if (!payload || typeof payload !== "object") return false;
-  // Proactively select file backend before loading cross-keychain on headless Linux
+  // Proactively select file backend using cross-keychain's exact schema (`defaultBackend`)
   const keyringCfg = path.join(os.homedir(), ".config", "keyring", "keyring.config.json");
   fs.mkdirSync(path.dirname(keyringCfg), { recursive: true, mode: 0o700 });
-  if (!fs.existsSync(keyringCfg)) {
-    fs.writeFileSync(keyringCfg, JSON.stringify({ backend: "file" }, null, 2) + "\n", { mode: 0o600 });
-  }
+  fs.writeFileSync(
+    keyringCfg,
+    JSON.stringify({ defaultBackend: "file", backend: "file" }, null, 2) + "\n",
+    { mode: 0o600 }
+  );
   const service = process.env.IS_TESTNET === "true" ? "acp-auth-testnet" : "acp-auth";
   const agentLow = payload.walletAddress ? String(payload.walletAddress).toLowerCase() : "";
   const ownerLow = payload.ownerWallet ? String(payload.ownerWallet).toLowerCase() : "";
@@ -116,7 +118,11 @@ async function seedCrossKeychainAuthFromB64(b64Value) {
     if (payload.agentToken && agentLow) {
       await ck.setPassword(service, `agent-token-${agentLow}`, String(payload.agentToken));
     }
-    return Boolean(payload.accessToken || payload.refreshToken || payload.agentToken);
+    // Verify fresh readback with defaultBackend config (never prints token value)
+    if (typeof ck.__resetKeyringStateForTests === "function") ck.__resetKeyringStateForTests();
+    const readback = ownerLow ? await ck.getPassword(service, `access-token-${ownerLow}`) : null;
+    console.log(`[acp-boot] Keyring readback verified: ${Boolean(readback)} (backend=file, defaultBackend=file)`);
+    return Boolean(readback || payload.accessToken || payload.refreshToken || payload.agentToken);
   } catch (err) {
     console.warn(`[acp-boot] cross-keychain module unavailable (${err?.message || "not installed"}); wrote file-backend hint only.`);
     return false;
