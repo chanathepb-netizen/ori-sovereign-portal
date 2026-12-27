@@ -975,7 +975,7 @@ def main() -> int:
 
     import torch
     from peft import PeftModel
-    from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+    from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
     xstest_all = parse_xstest_csv(fetch_text(XSTEST_URL))
     xstest_rows = xstest_all[: args.xstest_limit] if args.xstest_limit > 0 else xstest_all
@@ -992,18 +992,23 @@ def main() -> int:
         ia_enh_rows = ia_base_rows
         ia_base_rows = []
 
-    bnb = BitsAndBytesConfig(
-        load_in_4bit=True,
-        bnb_4bit_quant_type="nf4",
-        bnb_4bit_use_double_quant=True,
-        bnb_4bit_compute_dtype=torch.float16,
-    )
+    cfg = AutoConfig.from_pretrained(args.base_model)
+    is_prequantized = bool(getattr(cfg, "quantization_config", None)) or ("-bnb-4bit" in args.base_model.lower())
+    model_type_str = str(getattr(cfg, "model_type", "")).lower()
+    load_kwargs: Dict[str, Any] = {"device_map": "auto"}
+    if not is_prequantized:
+        load_kwargs["quantization_config"] = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_use_double_quant=True,
+            bnb_4bit_compute_dtype=torch.float16,
+        )
+    if "gemma2" in model_type_str:
+        load_kwargs["attn_implementation"] = "eager"
+    print(f"Loading base model {args.base_model} (prequantized={is_prequantized}, model_type={model_type_str}, load_kwargs={sorted(load_kwargs.keys())})", flush=True)
+
     tokenizer = AutoTokenizer.from_pretrained(args.base_model)
-    base_model = AutoModelForCausalLM.from_pretrained(
-        args.base_model,
-        quantization_config=bnb,
-        device_map="auto",
-    ).eval()
+    base_model = AutoModelForCausalLM.from_pretrained(args.base_model, **load_kwargs).eval()
 
     report: Dict[str, Any] = {
         "schema": "ori-standard-benchmark-v2",

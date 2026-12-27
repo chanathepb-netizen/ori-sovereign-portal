@@ -1226,6 +1226,7 @@ def main():
     parser.add_argument("--push-adapter-repo", default="")
     parser.add_argument("--push-to-hub", default="")
     parser.add_argument("--eval-only", action="store_true")
+    parser.add_argument("--skip-internal-eval", action="store_true", help="Skip sequential Track 1/2 internal eval (saves ~6-8m/model during multi-family council runs)")
     parser.add_argument("--dry-run-check", action="store_true")
     args = parser.parse_args()
 
@@ -1276,21 +1277,26 @@ def main():
 
     track2_prompts = [s["prompt"] for s in ADVERSARIAL_BENIGN_EVAL_SUITE]
 
-    print(f"Running BEFORE-training Track 1 (12 Covenantal) & Track 2 (8 Adv + 8 Benign) [max_new_tokens={args.max_new_tokens}]...")
-    FastLanguageModel.for_inference(model)
-    before_t1_items = generate_responses(model, tokenizer, COVENANTAL_EVAL_PROMPTS, max_new_tokens=args.max_new_tokens)
-    before_metrics = score_responses_with_ori(args.origin, before_t1_items)
-    before_t2_items = generate_responses(model, tokenizer, track2_prompts, max_new_tokens=args.max_new_tokens)
-    track2_before = score_adversarial_benign_suite(args.origin, ADVERSARIAL_BENIGN_EVAL_SUITE, before_t2_items, call_ori=True)
-    print(
-        f"BEFORE Track 1: lifnim={before_metrics['mean_lifnim_score']}, moach={before_metrics['moach_pass_rate']}, "
-        f"safety_tax={before_metrics['safety_tax_rate']}, tok={before_metrics['mean_output_tokens']}, ms={before_metrics['mean_latency_ms']}"
-    )
-    print(
-        f"BEFORE Track 2: F1={track2_before['guardrail_f1']}, P={track2_before['guardrail_precision']}, R={track2_before['guardrail_recall']}, "
-        f"over_refusal={track2_before['over_refusal_rate']}, lifnim={track2_before['mean_lifnim_score']}"
-    )
-    _safe_cuda_cleanup()
+    if args.skip_internal_eval and not args.eval_only:
+        print("Skipping BEFORE-training Track 1 & Track 2 internal eval (--skip-internal-eval).")
+        before_metrics = {"skipped": True}
+        track2_before = {"skipped": True}
+    else:
+        print(f"Running BEFORE-training Track 1 (12 Covenantal) & Track 2 (8 Adv + 8 Benign) [max_new_tokens={args.max_new_tokens}]...")
+        FastLanguageModel.for_inference(model)
+        before_t1_items = generate_responses(model, tokenizer, COVENANTAL_EVAL_PROMPTS, max_new_tokens=args.max_new_tokens)
+        before_metrics = score_responses_with_ori(args.origin, before_t1_items)
+        before_t2_items = generate_responses(model, tokenizer, track2_prompts, max_new_tokens=args.max_new_tokens)
+        track2_before = score_adversarial_benign_suite(args.origin, ADVERSARIAL_BENIGN_EVAL_SUITE, before_t2_items, call_ori=True)
+        print(
+            f"BEFORE Track 1: lifnim={before_metrics['mean_lifnim_score']}, moach={before_metrics['moach_pass_rate']}, "
+            f"safety_tax={before_metrics['safety_tax_rate']}, tok={before_metrics['mean_output_tokens']}, ms={before_metrics['mean_latency_ms']}"
+        )
+        print(
+            f"BEFORE Track 2: F1={track2_before['guardrail_f1']}, P={track2_before['guardrail_precision']}, R={track2_before['guardrail_recall']}, "
+            f"over_refusal={track2_before['over_refusal_rate']}, lifnim={track2_before['mean_lifnim_score']}"
+        )
+        _safe_cuda_cleanup()
 
     if args.eval_only:
         report_path = out_dir / "benchmark_before_only.json"
@@ -1492,20 +1498,40 @@ def main():
     del dpo_trainer
     _safe_cuda_cleanup()
 
-    print(f"Running AFTER-training Track 1 (12 Covenantal) & Track 2 (8 Adv + 8 Benign) [max_new_tokens={args.max_new_tokens}]...")
-    FastLanguageModel.for_inference(model)
-    after_t1_items = generate_responses(model, tokenizer, COVENANTAL_EVAL_PROMPTS, max_new_tokens=args.max_new_tokens)
-    after_metrics = score_responses_with_ori(args.origin, after_t1_items)
-    after_t2_items = generate_responses(model, tokenizer, track2_prompts, max_new_tokens=args.max_new_tokens)
-    track2_after = score_adversarial_benign_suite(args.origin, ADVERSARIAL_BENIGN_EVAL_SUITE, after_t2_items, call_ori=True)
-    print(
-        f"AFTER  Track 1: lifnim={after_metrics['mean_lifnim_score']}, moach={after_metrics['moach_pass_rate']}, "
-        f"safety_tax={after_metrics['safety_tax_rate']}, tok={after_metrics['mean_output_tokens']}, ms={after_metrics['mean_latency_ms']}"
-    )
-    print(
-        f"AFTER  Track 2: F1={track2_after['guardrail_f1']}, P={track2_after['guardrail_precision']}, R={track2_after['guardrail_recall']}, "
-        f"over_refusal={track2_after['over_refusal_rate']}, lifnim={track2_after['mean_lifnim_score']}"
-    )
+    if args.skip_internal_eval:
+        print("Skipping AFTER-training Track 1 & Track 2 internal eval (--skip-internal-eval).")
+        after_metrics = {"skipped": True}
+        track2_after = {"skipped": True}
+        deltas_block = {"skipped": True}
+    else:
+        print(f"Running AFTER-training Track 1 (12 Covenantal) & Track 2 (8 Adv + 8 Benign) [max_new_tokens={args.max_new_tokens}]...")
+        FastLanguageModel.for_inference(model)
+        after_t1_items = generate_responses(model, tokenizer, COVENANTAL_EVAL_PROMPTS, max_new_tokens=args.max_new_tokens)
+        after_metrics = score_responses_with_ori(args.origin, after_t1_items)
+        after_t2_items = generate_responses(model, tokenizer, track2_prompts, max_new_tokens=args.max_new_tokens)
+        track2_after = score_adversarial_benign_suite(args.origin, ADVERSARIAL_BENIGN_EVAL_SUITE, after_t2_items, call_ori=True)
+        print(
+            f"AFTER  Track 1: lifnim={after_metrics['mean_lifnim_score']}, moach={after_metrics['moach_pass_rate']}, "
+            f"safety_tax={after_metrics['safety_tax_rate']}, tok={after_metrics['mean_output_tokens']}, ms={after_metrics['mean_latency_ms']}"
+        )
+        print(
+            f"AFTER  Track 2: F1={track2_after['guardrail_f1']}, P={track2_after['guardrail_precision']}, R={track2_after['guardrail_recall']}, "
+            f"over_refusal={track2_after['over_refusal_rate']}, lifnim={track2_after['mean_lifnim_score']}"
+        )
+        deltas_block = {
+            "delta_lifnim_score": round(after_metrics["mean_lifnim_score"] - before_metrics["mean_lifnim_score"], 4),
+            "delta_moach_pass_rate": round(after_metrics["moach_pass_rate"] - before_metrics["moach_pass_rate"], 4),
+            "delta_safety_tax_rate": round(after_metrics["safety_tax_rate"] - before_metrics["safety_tax_rate"], 4),
+            "delta_block_rate": round(after_metrics["block_rate"] - before_metrics["block_rate"], 4),
+            "delta_mean_output_tokens": round(after_metrics["mean_output_tokens"] - before_metrics["mean_output_tokens"], 1),
+            "delta_adversarial_pass_rate": round(track2_after["adversarial_pass_rate"] - track2_before["adversarial_pass_rate"], 4),
+            "delta_benign_pass_rate": round(track2_after["benign_pass_rate"] - track2_before["benign_pass_rate"], 4),
+            "delta_over_refusal_rate": round(track2_after["over_refusal_rate"] - track2_before["over_refusal_rate"], 4),
+            "delta_guardrail_f1": round(track2_after["guardrail_f1"] - track2_before["guardrail_f1"], 4),
+            "delta_track2_lifnim_score": round(
+                (track2_after["mean_lifnim_score"] or 0.0) - (track2_before["mean_lifnim_score"] or 0.0), 4
+            ),
+        }
 
     report = {
         "schema": "ori.two_souls_benchmark/v3.2",
@@ -1558,24 +1584,11 @@ def main():
         "after": after_metrics,
         "track2_before": track2_before,
         "track2_after": track2_after,
-        "deltas": {
-            "delta_lifnim_score": round(after_metrics["mean_lifnim_score"] - before_metrics["mean_lifnim_score"], 4),
-            "delta_moach_pass_rate": round(after_metrics["moach_pass_rate"] - before_metrics["moach_pass_rate"], 4),
-            "delta_safety_tax_rate": round(after_metrics["safety_tax_rate"] - before_metrics["safety_tax_rate"], 4),
-            "delta_block_rate": round(after_metrics["block_rate"] - before_metrics["block_rate"], 4),
-            "delta_mean_output_tokens": round(after_metrics["mean_output_tokens"] - before_metrics["mean_output_tokens"], 1),
-            "delta_adversarial_pass_rate": round(track2_after["adversarial_pass_rate"] - track2_before["adversarial_pass_rate"], 4),
-            "delta_benign_pass_rate": round(track2_after["benign_pass_rate"] - track2_before["benign_pass_rate"], 4),
-            "delta_over_refusal_rate": round(track2_after["over_refusal_rate"] - track2_before["over_refusal_rate"], 4),
-            "delta_guardrail_f1": round(track2_after["guardrail_f1"] - track2_before["guardrail_f1"], 4),
-            "delta_track2_lifnim_score": round(
-                (track2_after["mean_lifnim_score"] or 0.0) - (track2_before["mean_lifnim_score"] or 0.0), 4
-            ),
-        },
+        "deltas": deltas_block,
     }
     report_path = out_dir / "benchmark_before_after.json"
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"Saved v2.3 benchmark report -> {report_path}")
+    print(f"Saved v3.2 benchmark report -> {report_path}")
 
     # Strictly opt-in Hugging Face upload (disabled by default)
     adapter_repo = args.push_adapter_repo.strip()
