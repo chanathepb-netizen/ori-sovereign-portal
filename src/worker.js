@@ -2504,7 +2504,7 @@ async function handleMcpRequest(request, env, ctx) {
       );
     }
 
-    if (enforceGlamaKey && !glamaKeyValid && !isPro && !hasDirectTx && !FREE_DISCOVERY_MCP_TOOLS.has(toolName)) {
+    if (!glamaKeyValid && !isPro && !hasDirectTx && !FREE_DISCOVERY_MCP_TOOLS.has(toolName)) {
       const mcpQuota = await checkPeahFreeQuota(request, env, "mcp_tools", 5);
       if (!mcpQuota.allowed) {
         return jsonResponse({
