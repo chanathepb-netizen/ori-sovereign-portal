@@ -119,13 +119,13 @@ pi install git:github.com/chanathepb-netizen/ori-pre-sign-guardrail
 
 Discover capabilities via A2A & x402:
 ```bash
-curl -s https://ori-sovereign-portal.vercel.app/.well-known/agent.json
-curl -s https://ori-sovereign-portal.vercel.app/api/v1/x402/info
+curl -s https://ori-sovereign-portal.chanathep-b.workers.dev/.well-known/agent.json
+curl -s https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/info
 ```
 
 Request a Golem Firewall Security Audit (returns `HTTP 402` payment challenge if unpaid):
 ```bash
-curl -i -X POST https://ori-sovereign-portal.vercel.app/api/v1/x402/firewall/audit \
+curl -i -X POST https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/x402/firewall/audit \
   -H "Content-Type: application/json" \
   -d '{"targetAddress":"0x25dEF2F5c57606B95088A93501d1c0cAf27C9fd0"}'
 ```
