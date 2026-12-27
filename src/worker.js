@@ -7777,8 +7777,8 @@ export default {
       (request.method === "GET" || request.method === "HEAD")
     ) {
       return jsonResponse({
-        $schema: "https://glama.ai/mcp/schemas/server.json",
-        maintainers: ["chanathepb-netizen"],
+        $schema: "https://glama.ai/mcp/schemas/connector.json",
+        claim: "glama_claim_07S0M-lVgYG7mGkJpGlsjjgg89EN50aV",
       });
     }
 
