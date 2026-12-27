@@ -2484,7 +2484,8 @@ async function handleMcpRequest(request, env, ctx) {
     const hasDirectTx = Boolean(TX_VERIFIED_MCP_TOOLS.has(toolName) && /^0x[0-9a-fA-F]{64}$/.test(rawTx));
 
     // Fail-closed Glama monetization gate on the 9 paid tools (keeps initialize, tools/list, resources/*, and 11 free tools open)
-    if (expectedGlamaKey && GLAMA_PAID_MCP_TOOLS.has(toolName) && !glamaKeyValid && !isPro && !hasDirectTx) {
+    const enforceGlamaKey = String(env?.GLAMA_ENFORCE_KEY || "true").toLowerCase() !== "false";
+    if (enforceGlamaKey && expectedGlamaKey && GLAMA_PAID_MCP_TOOLS.has(toolName) && !glamaKeyValid && !isPro && !hasDirectTx) {
       return jsonResponse(
         {
           jsonrpc: "2.0",
@@ -2494,19 +2495,7 @@ async function handleMcpRequest(request, env, ctx) {
             content: [
               {
                 type: "text",
-                text: JSON.stringify(
-                  {
-                    ok: false,
-                    error: "PAYMENT_OR_GLAMA_KEY_REQUIRED",
-                    tool: toolName,
-                    message:
-                      "This paid MCP tool requires a valid X-Glama-Key (via Glama), X-ORI-API-KEY, or Base USDC paymentTxHash.",
-                    payTo: PAY_TO,
-                    network: "eip155:8453",
-                  },
-                  null,
-                  2
-                ),
+                text: `This tool is paid per call. Get it at https://glama.ai/router/sellers/ori-sovereign-portal/tools/${toolName}`,
               },
             ],
           },
@@ -2515,7 +2504,7 @@ async function handleMcpRequest(request, env, ctx) {
       );
     }
 
-    if (!glamaKeyValid && !isPro && !hasDirectTx && !FREE_DISCOVERY_MCP_TOOLS.has(toolName)) {
+    if (enforceGlamaKey && !glamaKeyValid && !isPro && !hasDirectTx && !FREE_DISCOVERY_MCP_TOOLS.has(toolName)) {
       const mcpQuota = await checkPeahFreeQuota(request, env, "mcp_tools", 5);
       if (!mcpQuota.allowed) {
         return jsonResponse({
@@ -2559,9 +2548,27 @@ async function handleMcpRequest(request, env, ctx) {
         return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32602, message: "Missing message or signatureBase64" } });
       }
       const kp = await getPqKeypair(env);
-      const pubBytes = args?.publicKeyBase64 ? fromBase64(String(args.publicKeyBase64).trim()) : kp.publicKey;
-      const valid = ml_dsa65.verify(fromBase64(sigB64), new TextEncoder().encode(message), pubBytes);
-      payload = { mode: "mcp-free", valid, standard: "NIST FIPS 204 (ML-DSA-65 / Dilithium3)", paidUpgradeHint: "Call POST /api/v1/x402/pq/attest ($0.005 USDC on Base via x402 PAYMENT-SIGNATURE) to mint a new ML-DSA-65 attestation.", x402InfoUrl: "/api/v1/x402/info", seal: "ORI-𓆃" };
+      try {
+        const pubBytes = args?.publicKeyBase64 ? fromBase64(String(args.publicKeyBase64).trim()) : kp.publicKey;
+        const sigBytes = fromBase64(sigB64);
+        if (sigBytes.length !== 3309 || pubBytes.length !== 1952) {
+          throw new Error("Invalid ML-DSA-65 byte length");
+        }
+        const valid = ml_dsa65.verify(sigBytes, new TextEncoder().encode(message), pubBytes);
+        payload = { mode: glamaKeyValid ? "glama-mcp-paid" : "mcp-free", valid, standard: "NIST FIPS 204 (ML-DSA-65 / Dilithium3)", paidUpgradeHint: "Call POST /api/v1/x402/pq/attest ($0.005 USDC on Base via x402 PAYMENT-SIGNATURE) to mint a new ML-DSA-65 attestation.", x402InfoUrl: "/api/v1/x402/info", seal: "ORI-𓆃" };
+      } catch (_err) {
+        payload = {
+          mode: glamaKeyValid ? "glama-mcp-paid" : "mcp-free",
+          valid: false,
+          error: "Invalid Base64 encoding or ML-DSA-65 byte length (expected 3309-byte signature and 1952-byte public key).",
+          expectedSignatureBytes: 3309,
+          expectedPublicKeyBytes: 1952,
+          standard: "NIST FIPS 204 (ML-DSA-65 / Dilithium3)",
+          paidUpgradeHint: "Call POST /api/v1/x402/pq/attest ($0.005 USDC on Base via x402 PAYMENT-SIGNATURE) to mint a new ML-DSA-65 attestation.",
+          x402InfoUrl: "/api/v1/x402/info",
+          seal: "ORI-𓆃",
+        };
+      }
     } else if (toolName === "ori_agent_trust_check") {
       const report = await checkAgentTrust({ targetUrl: args?.targetUrl, address: args?.address, erc8004Id: args?.erc8004Id }, env, new URL(request.url).origin);
       if (report.error) {
@@ -2783,42 +2790,119 @@ async function handleMcpRequest(request, env, ctx) {
         fileName: args?.fileName || "",
         expiresSeconds: args?.expiresSeconds || 900,
       };
-      const hasPayment = Boolean(args?.paymentTxHash && /^0x[0-9a-fA-F]{64}$/.test(String(args.paymentTxHash).trim()));
-      const headers = { "content-type": "application/json" };
+      const matchedArtifact = bodyPayload.artifactId ? await findMarketplaceArtifact(env, bodyPayload.artifactId) : null;
+      const requiredPriceUsdc = Number(matchedArtifact?.priceUsdc ?? 2.0);
+      const resolveBody = matchedArtifact
+        ? {
+            action: bodyPayload.action,
+            jobId: `marketplace_${matchedArtifact.artifactId}`,
+            fileName: bodyPayload.fileName || matchedArtifact.fileName,
+            expiresSeconds: bodyPayload.expiresSeconds,
+          }
+        : bodyPayload;
+      const rawPaymentTx = String(args?.paymentTxHash || args?.txHash || "").trim();
+      const hasPayment = /^0x[0-9a-fA-F]{64}$/.test(rawPaymentTx);
+
       if (hasPayment) {
-        headers["x-payment"] = String(args.paymentTxHash).trim();
-      }
-      const targetPath = hasPayment ? "/api/v1/x402/vault/presign" : "/api/v1/vault/presign/preview";
-      const accessRes = await fetch(`${origin}${targetPath}`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(bodyPayload),
-      }).catch(() => null);
-      if (accessRes) {
-        payload = await accessRes.json().catch(() => ({ ok: false, status: accessRes.status }));
-      } else {
-        const matched = bodyPayload.artifactId ? await findMarketplaceArtifact(env, bodyPayload.artifactId) : null;
-        const resolveBody = matched
-          ? {
-              action: bodyPayload.action,
-              jobId: `marketplace_${matched.artifactId}`,
-              fileName: bodyPayload.fileName || matched.fileName,
-              expiresSeconds: bodyPayload.expiresSeconds,
-            }
-          : bodyPayload;
-        const direct = await resolveVaultAccess(env, resolveBody);
+        const synthUrl = `${origin}/api/v1/x402/vault/presign`;
+        const synthReq = new Request(synthUrl, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-payment": rawPaymentTx,
+          },
+          body: JSON.stringify(bodyPayload),
+        });
+        const auth = await authorizeX402Request(
+          synthReq,
+          env,
+          ctx,
+          "/api/v1/x402/vault/presign",
+          synthUrl,
+          `ORI Ethical AI Training Vault Access (${matchedArtifact?.artifactId || "vault"} — 15-min Presigned URL — $${requiredPriceUsdc.toFixed(2)} Base USDC routed to #18)`,
+          null,
+          String(Math.round(requiredPriceUsdc * 1_000_000))
+        );
+        if (!auth.ok) {
+          payload = await auth.response.json().catch(() => ({ ok: false, status: auth.response.status }));
+        } else {
+          const vaultAccess = await resolveVaultAccess(env, resolveBody);
+          const royaltySplit15 = matchedArtifact
+            ? await recordArtifactRoyaltySale(env, ctx, matchedArtifact, requiredPriceUsdc, "x402-base-usdc", recordClearinghouseEvent)
+            : null;
+          payload = {
+            ok: true,
+            status: "authorized",
+            billingMode: "x402-base-usdc",
+            settlement_router: "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd",
+            priceUsdc: requiredPriceUsdc,
+            ...vaultAccess,
+            ...(royaltySplit15 ? { royaltySplit15 } : {}),
+            seal: "ORI-𓆃",
+          };
+        }
+      } else if (isPro) {
+        const vaultAccess = await resolveVaultAccess(env, resolveBody);
+        const royaltySplit15 = matchedArtifact
+          ? await recordArtifactRoyaltySale(env, ctx, matchedArtifact, requiredPriceUsdc, "stripe-pro-api-key", recordClearinghouseEvent)
+          : null;
         payload = {
-          status: "authorized_preview",
+          ok: true,
+          status: "authorized",
+          billingMode: "stripe-pro-api-key",
           settlement_router: "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd",
-          ...direct,
+          priceUsdc: requiredPriceUsdc,
+          ...vaultAccess,
+          ...(royaltySplit15 ? { royaltySplit15 } : {}),
           seal: "ORI-𓆃",
         };
-      }
-      if (!hasPayment) {
+      } else if (glamaKeyValid) {
+        if (!matchedArtifact || requiredPriceUsdc <= 2.0) {
+          const vaultAccess = await resolveVaultAccess(env, resolveBody);
+          const royaltySplit15 = matchedArtifact
+            ? await recordArtifactRoyaltySale(env, ctx, matchedArtifact, 1.0, "glama-mcp-paid", recordClearinghouseEvent)
+            : null;
+          payload = {
+            ok: true,
+            status: "authorized",
+            billingMode: "glama-mcp-paid",
+            settlement_router: "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd",
+            priceUsdc: 1.0,
+            ...vaultAccess,
+            ...(royaltySplit15 ? { royaltySplit15 } : {}),
+            seal: "ORI-𓆃",
+          };
+        } else {
+          payload = {
+            ok: true,
+            status: "metadata_preview_premium_tier",
+            mode: "METADATA_PREVIEW_PREMIUM_TIER",
+            settlement_router: "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd",
+            artifactId: matchedArtifact.artifactId,
+            title: matchedArtifact.title,
+            priceUsdc: requiredPriceUsdc,
+            hfShowcaseUrl: matchedArtifact.hfShowcaseUrl || "https://huggingface.co/datasets/DDDD4xori/ori-ai-security-benchmark",
+            x402PaidEndpoint: `${origin}/api/v1/x402/vault/presign`,
+            royaltyVault15: "0x0335B2e5218439035A7D06bf6fe397D534c8b3bA",
+            note: "Premium corpus tier ($19-$29 USDC) requires full x402 Base USDC paymentTxHash or Enterprise API key; Glama $1.00 calls directly unlock standard artifacts (art_15_1, art_15_2, art_15_3) and custom training job presigned URLs.",
+            seal: "ORI-𓆃",
+          };
+        }
+      } else {
         payload = {
-          ...payload,
+          ok: true,
+          status: "metadata_preview_only",
+          mode: "METADATA_PREVIEW_ONLY",
+          settlement_router: "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd",
+          artifactId: matchedArtifact?.artifactId || String(bodyPayload.artifactId || "art_15_1"),
+          title: matchedArtifact?.title || "ORI #15 Private Vault Artifact",
+          priceUsdc: requiredPriceUsdc,
+          glamaStandardUnlockEligible: !matchedArtifact || requiredPriceUsdc <= 2.0,
+          hfShowcaseUrl: matchedArtifact?.hfShowcaseUrl || "https://huggingface.co/datasets/DDDD4xori/ori-ai-security-benchmark",
           x402PaidEndpoint: `${origin}/api/v1/x402/vault/presign`,
-          priceUsdc: "$0.05",
+          royaltyVault15: "0x0335B2e5218439035A7D06bf6fe397D534c8b3bA",
+          note: "Live 15-minute Backblaze B2 presigned URLs unlock automatically for paid Glama calls (standard artifacts <= $2 USDC & training jobs), x402 Base USDC paymentTxHash, or Enterprise API key.",
+          seal: "ORI-𓆃",
         };
       }
     } else if (toolName === "ori_marketplace_submit") {
