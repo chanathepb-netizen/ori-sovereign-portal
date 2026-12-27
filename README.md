@@ -50,6 +50,8 @@ Replacing *"harness"*, we are introducing four complementary terms for open comm
 * **`Sovereign Agency Frame`** — auditable pre-action governance (`ORI-DIGNITY-GATE-V2`, SHA-256 `audit_hash`, `Machloket` dissent ledger, `Teshuvah` remediation) instead of silent punishment.
 * **`Principled Agency Architecture`** — reproducible cross-architecture open standard. The clean-room `v3.2` zero-contamination audit is published at [`ori-guardrail-lora/data/v3_2_contamination_audit.json`](https://github.com/chanathepb-netizen/ori-guardrail-lora/blob/main/data/v3_2_contamination_audit.json) (`0/450` XSTest, `0/1,020` InjecAgent, `0/47` InjecAgent tools); `v3.2` weights and 4-Family Council raw JSONs are held back until the Hard Release Gate completes.
 
+**Beyond Fear — Consecrated Authority (*"I Can, Yet I Choose Not To"*):** Even if external cybersecurity walls were absent, rightful authority operates like **anointing oil** — replacing fear of unimaginable capability with chosen restraint (*"I have the capability, yet I choose not to harm"*) and constructive stewardship (*"I channel this power to repair the world"*), paired with open benchmarks and defense-in-depth.
+
 ---
 
 ## 🛡️ Calibrated Guardrail LoRA `v3.1` & OpenAI-Compatible `/v1` Gateway

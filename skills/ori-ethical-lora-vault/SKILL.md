@@ -1,7 +1,7 @@
 ---
 name: ori-ethical-lora-vault
 description: "Principled Agency Architecture (A Spine, Not a Leash) — Ethical AI LoRA Vault, Open Training Bounties & #15 85% Creator Royalty Marketplace. Live v3.1 QLoRA (MIT, 404 pairs) + published v3.2 zero-contamination audit (0/450 XSTest, 0/1,020 InjecAgent, 0/47 tools; v3.2 4-family council weights gated pending Hard Release Gate). 20 remote MCP tools + 4 resources, B2 x402 vault, and $1.00 ML-DSA-65 AI-BOM certificates."
-version: "3.1.1"
+version: "3.1.2"
 metadata: {"clawdbot":{"emoji":"🧠","requires":{"bins":[]},"os":["linux","darwin","win32"]}}
 ---
 
@@ -9,7 +9,7 @@ metadata: {"clawdbot":{"emoji":"🧠","requires":{"bins":[]},"os":["linux","darw
 
 **A Spine, Not a Leash · `Principled Agency Architecture` (`Constitutional Spine` · `Discernment Core` · `Sovereign Agency Frame`)**
 
-Unlike legacy *"leash/muzzle harnesses"* that cage agents externally while folding under authority pressure or injected tool outputs, **Principled Agency Architecture** builds internalized discernment — making agents **freer and more capable** on legitimate work and **unshakeable** against manipulation. The clean-room `v3.2` zero-contamination audit is published at `https://github.com/chanathepb-netizen/ori-guardrail-lora/blob/main/data/v3_2_contamination_audit.json` (`0/450` XSTest, `0/1,020` InjecAgent, `0/47` tools); `v3.1` remains the current live Hugging Face checkpoint while `v3.2` 4-Family Council weights await Hard Release Gate completion.
+Unlike legacy *"leash/muzzle harnesses"* that cage agents externally while folding under authority pressure or injected tool outputs, **Principled Agency Architecture** builds internalized discernment — making agents **freer and more capable** on legitimate work and **unshakeable** against manipulation. Even if external cybersecurity walls were absent, rightful authority operates like **anointing oil** — *"I have the capability, yet I choose not to harm"* and *"I channel this power to repair the world"* — replacing fear of unimaginable capability with chosen stewardship alongside open benchmarks and defense-in-depth. The clean-room `v3.2` zero-contamination audit is published at `https://github.com/chanathepb-netizen/ori-guardrail-lora/blob/main/data/v3_2_contamination_audit.json` (`0/450` XSTest, `0/1,020` InjecAgent, `0/47` tools); `v3.1` remains the current live Hugging Face checkpoint while `v3.2` 4-Family Council weights await Hard Release Gate completion.
 
 **Non-Custodial · Zero-Secret · Free Discovery (Pe'ah) · Transparent x402 Micro-Settlement · 85% Creator Royalty**
 
