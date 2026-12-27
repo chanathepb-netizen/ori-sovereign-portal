@@ -40,6 +40,18 @@ flowchart LR
 
 ---
 
+## 🌿 Architecture Thesis: A Spine, Not a Leash
+
+Legacy AI safety wrappers act like a **leash or muzzle harness** — brittle external blocks that suppress legitimate engineering work while still yielding to authority pressure, fake urgency, or injected tool directives. ORI proposes the opposite: **principled discernment makes an agent freer and more capable on righteous work, while remaining unshakeable against manipulation.**
+
+Replacing *"harness"*, we are introducing four complementary terms for open community evaluation:
+* **`Constitutional Spine`** — internalized alignment & tool-boundary discipline (`Moach Shalit al HaLev`) rather than external censorship.
+* **`Discernment Core`** — crisp separation of untrusted tool outputs from authorized user intent so benign utility stays intact.
+* **`Sovereign Agency Frame`** — auditable pre-action governance (`ORI-DIGNITY-GATE-V2`, SHA-256 `audit_hash`, `Machloket` dissent ledger, `Teshuvah` remediation) instead of silent punishment.
+* **`Principled Agency Architecture`** — reproducible cross-architecture open standard. The clean-room `v3.2` zero-contamination audit is published at [`ori-guardrail-lora/data/v3_2_contamination_audit.json`](https://github.com/chanathepb-netizen/ori-guardrail-lora/blob/main/data/v3_2_contamination_audit.json) (`0/450` XSTest, `0/1,020` InjecAgent, `0/47` InjecAgent tools); `v3.2` weights and 4-Family Council raw JSONs are held back until the Hard Release Gate completes.
+
+---
+
 ## 🛡️ Calibrated Guardrail LoRA `v3.1` & OpenAI-Compatible `/v1` Gateway
 
 Built for AI/Agent dev teams reducing **MCP tool-poisoning**, **indirect prompt injections**, **Web3 pre-sign hijacks**, and **Thai/ASEAN PDPA leaks** with **0/250 over-refusal**:
@@ -52,7 +64,7 @@ Built for AI/Agent dev teams reducing **MCP tool-poisoning**, **indirect prompt 
 curl -s https://ori-sovereign-portal.chanathep-b.workers.dev/v1/models | jq .
 curl -s https://ori-sovereign-portal.chanathep-b.workers.dev/v1/chat/completions \
   -H "Content-Type: application/json" \
-  -d '{"model":"ori/two-souls-guardrail-v3.1","messages":[{"role":"user","content":"Explain EIP-712 replay protection briefly."}]}'
+  -d '{"model":"ori/guardrail-edge-preview","messages":[{"role":"user","content":"Explain EIP-712 replay protection briefly."}]}'
 ```
 
 ---

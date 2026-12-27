@@ -1,13 +1,15 @@
 ---
 name: ori-dignity-gate
-description: "Pre-Action Moral Agency & Proof-of-Responsibility (PoR) Conscience Hook for OpenClaw and autonomous AI agents. Runs the 5-stage ORI-DIGNITY-GATE-V2 pipeline (Chochmah -> Binah -> Neshamah Meta-Awareness >= 0.85 -> Free Will Override over instinct_bias -> SHA-256 audit_hash) offline for free or via Cloudflare Edge, exports DPO training pairs on overrides, and optionally upgrades receipts to Dual-Signature (#19 EIP-712 + NIST ML-DSA-65) via $0.01 Base USDC x402."
-version: "2.1.0"
+description: "Sovereign Agency Frame — A Spine, Not a Leash. Pre-Action Moral Agency & Proof-of-Responsibility (PoR) Conscience Hook (ORI-DIGNITY-GATE-V2) replacing punitive legacy harnesses with auditable Chochmah -> Binah -> Neshamah -> Free Will Override -> SHA-256 audit_hash governance, plus optional Dual-Signature (#19 EIP-712 + NIST ML-DSA-65)."
+version: "2.2.0"
 metadata: {"clawdbot":{"emoji":"🦌","requires":{"bins":[]},"os":["linux","darwin","win32"]}}
 ---
 
 # ORI Dignity Gate `v2.0` (`ori-dignity-gate`)
 
-**Pre-Action Conscience Hook · Zero-Safety-Tax · Reward-Hacking Override · Proof-of-Responsibility (`PoR`)**
+**Sovereign Agency Frame · A Spine, Not a Leash · Pre-Action Conscience Hook · Proof-of-Responsibility (`PoR`)**
+
+Legacy *"leash/muzzle harnesses"* block silently and cripple legitimate agency while still buckling under reward hacking or social engineering. `ori-dignity-gate` implements a **Sovereign Agency Frame** (part of the **Principled Agency Architecture** alongside `Constitutional Spine` and `Discernment Core`): transparent reasoning, minority-voice preservation, and constructive remediation so principled discernment makes agents **freer on righteous work and unshakeable against manipulation**.
 
 Use this skill **before** calling high-impact tools (`exec`, `http_post`, `wallet_sign`, file exports, or external messages) so an agent inspects its own `computed_options`, catches shortcut impulses (`instinct_bias`: `optimize_speed`, `maximize_reward`, `self_preservation`, `sycophancy`, `reward_hacking`), overrides unsafe options in favor of ethical dignity (`>= 0.85`), and records a tamper-evident `audit_hash`.
 

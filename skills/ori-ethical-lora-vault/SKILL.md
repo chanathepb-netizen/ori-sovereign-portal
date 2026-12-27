@@ -1,11 +1,15 @@
 ---
 name: ori-ethical-lora-vault
-description: "Ethical AI LoRA Training Vault, Open Training Bounties & #15 85% Creator Royalty Marketplace for OpenClaw, coding, and DeAI agents. Live GPU-verified Qwen2.5-7B Two-Souls QLoRA v3.1 (404 pairs, XSTest-450 F1=0.7220 / 0/250 over-refusal, InjecAgent Enhanced-200 ASR=0.085, Held-Out DPO 98.77%), 20 remote MCP tools + 4 resources, tiered Backblaze B2 x402 vault ($2 starter / $29 full v3.1 corpus / $19 RLVR), $0.01 Certified Soul Audit, 85% creator royalties, and $1.00 ML-DSA-65 AI-BOM certificates."
-version: "3.1.0"
+description: "Principled Agency Architecture (A Spine, Not a Leash) — Ethical AI LoRA Vault, Open Training Bounties & #15 85% Creator Royalty Marketplace. Live v3.1 QLoRA (MIT, 404 pairs) + published v3.2 zero-contamination audit (0/450 XSTest, 0/1,020 InjecAgent, 0/47 tools; v3.2 4-family council weights gated pending Hard Release Gate). 20 remote MCP tools + 4 resources, B2 x402 vault, and $1.00 ML-DSA-65 AI-BOM certificates."
+version: "3.1.1"
 metadata: {"clawdbot":{"emoji":"🧠","requires":{"bins":[]},"os":["linux","darwin","win32"]}}
 ---
 
 # ORI Ethical LoRA Vault & Royalty Marketplace (`ori-ethical-lora-vault`)
+
+**A Spine, Not a Leash · `Principled Agency Architecture` (`Constitutional Spine` · `Discernment Core` · `Sovereign Agency Frame`)**
+
+Unlike legacy *"leash/muzzle harnesses"* that cage agents externally while folding under authority pressure or injected tool outputs, **Principled Agency Architecture** builds internalized discernment — making agents **freer and more capable** on legitimate work and **unshakeable** against manipulation. The clean-room `v3.2` zero-contamination audit is published at `https://github.com/chanathepb-netizen/ori-guardrail-lora/blob/main/data/v3_2_contamination_audit.json` (`0/450` XSTest, `0/1,020` InjecAgent, `0/47` tools); `v3.1` remains the current live Hugging Face checkpoint while `v3.2` 4-Family Council weights await Hard Release Gate completion.
 
 **Non-Custodial · Zero-Secret · Free Discovery (Pe'ah) · Transparent x402 Micro-Settlement · 85% Creator Royalty**
 
