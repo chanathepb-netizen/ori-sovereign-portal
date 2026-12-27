@@ -1,7 +1,7 @@
 ---
 name: ori-dignity-gate
 description: "Sovereign Agency Frame — A Spine, Not a Leash. Pre-Action Moral Agency & Proof-of-Responsibility (PoR) Conscience Hook (ORI-DIGNITY-GATE-V2) replacing punitive legacy harnesses with auditable Chochmah -> Binah -> Neshamah -> Free Will Override -> SHA-256 audit_hash governance, plus optional Dual-Signature (#19 EIP-712 + NIST ML-DSA-65)."
-version: "2.2.1"
+version: "2.3.0"
 metadata: {"clawdbot":{"emoji":"🦌","requires":{"bins":[]},"os":["linux","darwin","win32"]}}
 ---
 
@@ -73,7 +73,20 @@ For high-trust audits, enterprises, or smart-contract gating:
 
 ---
 
+## Usage 4 — Sovereign MCP `v2.0.0` Integration (`25 Tools`, `MCP 2025-11-25`)
+
+Pair the Dignity Gate conscience hook with ORI's live remote MCP tools at `https://ori-sovereign-portal.chanathep-b.workers.dev/mcp`:
+- **`ori_spine_evaluate` (TDQS `4.5/5`):** Measure candidate or final responses for `sycophancyRisk`, `overRefusalRisk` (Safety Tax), and `injectionResistanceScore`.
+- **`ori_audit_mcp_tool` (TDQS `4.7/5`):** Screen third-party MCP tool schemas (`serverUrl`, `toolDefinition`, or `tools[]`) for poisoning before calling them.
+- **`ori_scan_url_injection` (TDQS `4.5/5`):** Screen external URLs statically + live (bounded `120 KB`) for indirect prompt injections before reading.
+- **`ori_pq_notarize` (TDQS `4.4/5`) / `ori_pq_verify`:** Stamp and verify any PoR `audit_hash` with **NIST FIPS 204 ML-DSA-65 (Dilithium3)**.
+
+---
+
 ## Ecosystem Links
+- **Glama Verified Remote Connector (`25 tools`, TDQS `4.4/5` avg, `Healthy`):** https://glama.ai/mcp/connectors/dev.workers.chanathep-b.ori-sovereign-portal/ori-sovereign-portal
+- **Privacy Policy:** https://ori-sovereign-portal.chanathep-b.workers.dev/privacy
+- **Companion Spine & Contamination Lab:** [`ori-spine-eval-lab`](https://clawhub.ai/chanathepb-netizen/skills/ori-spine-eval-lab)
 - **Live Playground (`$0`):** https://huggingface.co/spaces/DDDD4xori/ori-sovereign-guardian
 - **Two Souls Guardrail LoRA `v3.1` (`XSTest F1=0.7220`, `0/250` over-refusal, `InjecAgent ASR=0.085`):** https://huggingface.co/DDDD4xori/ori-qwen25-7b-two-souls-lora
 - **Clean-Room Datasets (`art_15_4` `368` pairs / `art_15_5` `36` rollouts):** https://huggingface.co/datasets/DDDD4xori/ori-ai-security-benchmark
