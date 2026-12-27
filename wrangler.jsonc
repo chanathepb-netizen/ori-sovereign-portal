@@ -50,5 +50,8 @@
   },
   "triggers": {
     "crons": ["*/15 * * * *"]
+  },
+  "vars": {
+    "GLAMA_ENFORCE_KEY": "false"
   }
 }
