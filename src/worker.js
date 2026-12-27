@@ -133,7 +133,7 @@ function paymentResponseHeaders(settlementHeader) {
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, HEAD, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization, PAYMENT-SIGNATURE, X-PAYMENT, X-ORI-TX-HASH, X-ORI-API-KEY",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, PAYMENT-SIGNATURE, X-PAYMENT, X-ORI-TX-HASH, X-ORI-API-KEY, X-Glama-Key",
   "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-PAYMENT-REQUIRED, X-PAYMENT-RESPONSE",
 };
 
@@ -1889,6 +1889,28 @@ const MCP_RESOURCES = [
 ];
 
 const FREE_DISCOVERY_MCP_TOOLS = new Set(["ori_list_datasets_and_jobs", "ori_network_dividends", "ori_node_passport"]);
+const GLAMA_PAID_MCP_TOOLS = new Set([
+  "ori_guardrail_scan",
+  "ori_firewall_audit",
+  "ori_pq_verify",
+  "ori_soul_evaluate",
+  "ori_agent_trust_check",
+  "ori_guardian_cosign",
+  "ori_guardian_full_check",
+  "ori_soulpass_certify",
+  "ori_vault_access",
+]);
+
+function timingSafeEqualStr(a, b) {
+  const sa = String(a || "");
+  const sb = String(b || "");
+  if (!sa || !sb || sa.length !== sb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < sa.length; i += 1) {
+    diff |= sa.charCodeAt(i) ^ sb.charCodeAt(i);
+  }
+  return diff === 0;
+}
 
 async function fetchJsonSafe(targetUrl, env = null, selfOrigin = null) {
   try {
@@ -2440,7 +2462,60 @@ async function handleMcpRequest(request, env, ctx) {
   if (method === "tools/call") {
     const toolName = String(rpc?.params?.name || "");
     const args = rpc?.params?.arguments || {};
-    if (!args?.txHash && !FREE_DISCOVERY_MCP_TOOLS.has(toolName)) {
+
+    const expectedGlamaKey = String(env?.GLAMA_KEY || "").trim();
+    const providedGlamaKey = String(request.headers.get("x-glama-key") || "").trim();
+    const glamaKeyValid = Boolean(expectedGlamaKey && providedGlamaKey && timingSafeEqualStr(providedGlamaKey, expectedGlamaKey));
+
+    const providedProKey = String(request.headers.get("x-ori-api-key") || "").trim();
+    const allowedProKeys = String(env?.ORI_PRO_API_KEYS || "")
+      .split(",")
+      .map((k) => k.trim())
+      .filter((k) => k.length >= 16);
+    const isPro = Boolean(providedProKey && allowedProKeys.some((k) => timingSafeEqualStr(providedProKey, k)));
+    const TX_VERIFIED_MCP_TOOLS = new Set([
+      "ori_agent_trust_check",
+      "ori_guardian_cosign",
+      "ori_guardian_full_check",
+      "ori_soulpass_certify",
+      "ori_vault_access",
+    ]);
+    const rawTx = String(args?.txHash || args?.paymentTxHash || "").trim();
+    const hasDirectTx = Boolean(TX_VERIFIED_MCP_TOOLS.has(toolName) && /^0x[0-9a-fA-F]{64}$/.test(rawTx));
+
+    // Fail-closed Glama monetization gate on the 9 paid tools (keeps initialize, tools/list, resources/*, and 11 free tools open)
+    if (expectedGlamaKey && GLAMA_PAID_MCP_TOOLS.has(toolName) && !glamaKeyValid && !isPro && !hasDirectTx) {
+      return jsonResponse(
+        {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            isError: true,
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify(
+                  {
+                    ok: false,
+                    error: "PAYMENT_OR_GLAMA_KEY_REQUIRED",
+                    tool: toolName,
+                    message:
+                      "This paid MCP tool requires a valid X-Glama-Key (via Glama), X-ORI-API-KEY, or Base USDC paymentTxHash.",
+                    payTo: PAY_TO,
+                    network: "eip155:8453",
+                  },
+                  null,
+                  2
+                ),
+              },
+            ],
+          },
+        },
+        200
+      );
+    }
+
+    if (!glamaKeyValid && !isPro && !hasDirectTx && !FREE_DISCOVERY_MCP_TOOLS.has(toolName)) {
       const mcpQuota = await checkPeahFreeQuota(request, env, "mcp_tools", 5);
       if (!mcpQuota.allowed) {
         return jsonResponse({
