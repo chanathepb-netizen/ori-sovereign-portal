@@ -2569,6 +2569,8 @@ async function handleMcpRequest(request, env, ctx) {
       .map((k) => k.trim())
       .filter((k) => k.length >= 16);
     const isPro = Boolean(providedProKey && allowedProKeys.some((k) => timingSafeEqualStr(providedProKey, k)));
+    const expectedApifyKey = String(env?.APIFY_KEY || "").trim();
+    const apifyKeyValid = Boolean(expectedApifyKey && providedProKey && timingSafeEqualStr(providedProKey, expectedApifyKey));
     const TX_VERIFIED_MCP_TOOLS = new Set([
       "ori_agent_trust_check",
       "ori_guardian_cosign",
@@ -2579,9 +2581,9 @@ async function handleMcpRequest(request, env, ctx) {
     const rawTx = String(args?.txHash || args?.paymentTxHash || "").trim();
     const hasDirectTx = Boolean(TX_VERIFIED_MCP_TOOLS.has(toolName) && /^0x[0-9a-fA-F]{64}$/.test(rawTx));
 
-    // Fail-closed Glama monetization gate on the 9 paid tools (keeps initialize, tools/list, resources/*, and 11 free tools open)
+    // Fail-closed Glama monetization gate on the 14 paid tools (keeps initialize, tools/list, resources/*, and 11 free tools open)
     const enforceGlamaKey = String(env?.GLAMA_ENFORCE_KEY || "true").toLowerCase() !== "false";
-    if (enforceGlamaKey && expectedGlamaKey && GLAMA_PAID_MCP_TOOLS.has(toolName) && !glamaKeyValid && !isPro && !hasDirectTx) {
+    if (enforceGlamaKey && expectedGlamaKey && GLAMA_PAID_MCP_TOOLS.has(toolName) && !glamaKeyValid && !isPro && !apifyKeyValid && !hasDirectTx) {
       return jsonResponse(
         {
           jsonrpc: "2.0",
@@ -2600,7 +2602,7 @@ async function handleMcpRequest(request, env, ctx) {
       );
     }
 
-    if (!glamaKeyValid && !isPro && !hasDirectTx && !FREE_DISCOVERY_MCP_TOOLS.has(toolName)) {
+    if (!glamaKeyValid && !isPro && !apifyKeyValid && !hasDirectTx && !FREE_DISCOVERY_MCP_TOOLS.has(toolName)) {
       const mcpQuota = await checkPeahFreeQuota(request, env, "mcp_tools", 5);
       if (!mcpQuota.allowed) {
         return jsonResponse({
@@ -2952,16 +2954,17 @@ async function handleMcpRequest(request, env, ctx) {
           ...(royaltySplit15 ? { royaltySplit15 } : {}),
           seal: "ORI-𓆃",
         };
-      } else if (glamaKeyValid) {
+      } else if (glamaKeyValid || apifyKeyValid) {
+        const billingChannel = glamaKeyValid ? "glama-mcp-paid" : "apify-mcp-paid";
         if (!matchedArtifact || requiredPriceUsdc <= 2.0) {
           const vaultAccess = await resolveVaultAccess(env, resolveBody);
           const royaltySplit15 = matchedArtifact
-            ? await recordArtifactRoyaltySale(env, ctx, matchedArtifact, 1.0, "glama-mcp-paid", recordClearinghouseEvent)
+            ? await recordArtifactRoyaltySale(env, ctx, matchedArtifact, 1.0, billingChannel, recordClearinghouseEvent)
             : null;
           payload = {
             ok: true,
             status: "authorized",
-            billingMode: "glama-mcp-paid",
+            billingMode: billingChannel,
             settlement_router: "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd",
             priceUsdc: 1.0,
             ...vaultAccess,
