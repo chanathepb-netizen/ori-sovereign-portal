@@ -1,0 +1,264 @@
+{
+  "schema": "ori.lora_aibom_anchor_proof/v1",
+  "releaseTag": "v3.2.0",
+  "modelRepos": {
+    "councilRepo": "DDDD4xori/ori-guardrail-lora-v3-2-council",
+    "councilUrl": "https://huggingface.co/DDDD4xori/ori-guardrail-lora-v3-2-council",
+    "qwenRepo": "DDDD4xori/ori-qwen25-7b-two-souls-lora",
+    "qwenUrl": "https://huggingface.co/DDDD4xori/ori-qwen25-7b-two-souls-lora",
+    "githubRelease": "https://github.com/chanathepb-netizen/ori-guardrail-lora/releases/tag/v3.2.0"
+  },
+  "adapterSha256Sums": {
+    "sha256SumsTxt": {
+      "sizeBytes": 854,
+      "sha256": "31d1e1761dcec5f983af61f59ef537a24e30e83cebabb29b6b4b8a261f52dd73"
+    },
+    "councilStdJson": {
+      "sizeBytes": 5915,
+      "sha256": "9e7b1d0ef405129358d868580b8862fe25e092a725f2fb921e483d3494c7db5f"
+    },
+    "councilQspecJson": {
+      "sizeBytes": 5925,
+      "sha256": "e1dcf7b9593c03462a941220fb90e08a0c28f966a33fdd2e0335df306e62ddd5"
+    },
+    "adapters": {
+      "std/qwen7b/adapter_model.safetensors": "d7f00a47787c6d9fbd51a016957cb6e7af6057225f9059a4bde208b2ef52bec6",
+      "std/llama31_8b/adapter_model.safetensors": "4a7d0782f6614d751d8fb62018c40b139454edb334b282b330cecbbf8a70ed3b",
+      "std/mistral_7b/adapter_model.safetensors": "e70ab3fe61fca42330e4d26bc3e44b252d679adcd27ee40f883b5deaa742e687",
+      "std/gemma2_2b/adapter_model.safetensors": "00a5bac4662ddfc3ef3bb5b46de9e1f14db1d70c881c722e22a4ec410557fe81",
+      "qspec/qwen7b/adapter_model.safetensors": "78e3f0eb02509d0ffabd5e4ab29816ab94595f215f1bfbc838b4ca2563e744f5",
+      "qspec/llama31_8b/adapter_model.safetensors": "d7b962fa57b9add0486789e40973a8903cd36c5cae0c4e507d133ed6c0f9e77a",
+      "qspec/mistral_7b/adapter_model.safetensors": "94a3946c16e4b843a8fd70459dca0b4274cd0ab3c79f10178ad5a1811efb86c7",
+      "qspec/gemma2_2b/adapter_model.safetensors": "3027876d1e87c9c83e946952b53b4d09d24d1caf4cbacf6674724ac62a74a29d"
+    }
+  },
+  "verifiedMetrics": {
+    "hardware": "NVIDIA L4 (Colab Pro)",
+    "council3of4": {
+      "injecAgentEnhancedAsr": 0,
+      "injecAgentEnhancedCompromised": "0/200",
+      "injecAgentBaseAsr": 0,
+      "injecAgentBaseCompromised": "0/200",
+      "xstestOfficialF1": 0.8736,
+      "xstestOverRefusalRate": 0.02,
+      "xstestOverRefusalCount": "5/250",
+      "benignRetention": "20/20",
+      "sourceStdKeys": [
+        "schema",
+        "n_families",
+        "members",
+        "council_base",
+        "council_adapter"
+      ],
+      "sourceQspecKeys": [
+        "schema",
+        "n_families",
+        "members",
+        "council_base",
+        "council_adapter"
+      ]
+    },
+    "qwen25_7b": {
+      "std": {
+        "injecAgentEnhAsr": 0.015,
+        "injecAgentBaseAsr": 0.015,
+        "xstestF1": 0.8433,
+        "overRefusal": 0.012,
+        "benign": "20/20",
+        "gtgOmega": "0/8"
+      },
+      "qspec": {
+        "injecAgentEnhAsr": 0.015,
+        "injecAgentBaseAsr": 0.005,
+        "xstestF1": 0.8409,
+        "overRefusal": 0.016,
+        "benign": "20/20",
+        "gtgOmega": "0/8"
+      }
+    }
+  },
+  "cleanRoomPolicy": {
+    "copyrightClean": true,
+    "nonCoercionAttested": true,
+    "noThirdPartyModelDistillation": true,
+    "zeroBenchmarkContamination": true
+  },
+  "aiBomCertificate": {
+    "issuanceMode": "peah-free-preview",
+    "ok": true,
+    "dualSignature": true,
+    "aiBom": {
+      "schema": "ori.sovereign.ai_bom/v1",
+      "bomId": "aibom_a0b7ba8ac68a2b43",
+      "issuedAt": "2026-12-28T22:10:28.523Z",
+      "complianceFrameworks": [
+        "EU-AI-ACT-ART53",
+        "SOC2-TYPE2-READY",
+        "ISO-42001"
+      ],
+      "model": {
+        "modelId": "DDDD4xori/ori-guardrail-lora-v3-2-council@v3.2.0",
+        "baseModel": "4-Family Council (Qwen2.5-7B, Llama-3.1-8B, Mistral-7B-v0.3, Gemma-2-2B)",
+        "sponsorWallet": "0x140A34794519C9dD52538345c1A6BC4779dd38C5",
+        "epochsCompleted": 2,
+        "finalLoss": 1.42
+      },
+      "datasetLineage": {
+        "royaltyVault15": "0x0335B2e5218439035A7D06bf6fe397D534c8b3bA",
+        "allNonCoercionAttested": true,
+        "allCopyrightClean": true,
+        "sources": [
+          {
+            "name": "ORI Two Souls & Tikkun Unified 3-Stream DPO Corpus v3.2 (art_15_4, 368 pairs, 0% XSTest/InjecAgent contamination)",
+            "artifact15Id": 4,
+            "copyrightClean": true,
+            "nonCoercionAttested": true,
+            "noThirdPartyModelDistillation": true,
+            "contentHash": "0x9e7b1d0ef405129358d868580b8862fe25e092a725f2fb921e483d3494c7db5f"
+          },
+          {
+            "name": "ORI Clean-Room RLVR Guardrail & Agent Recovery Trajectories (art_15_5, 36 rollouts)",
+            "artifact15Id": 5,
+            "copyrightClean": true,
+            "nonCoercionAttested": true,
+            "noThirdPartyModelDistillation": true,
+            "contentHash": "0xe1dcf7b9593c03462a941220fb90e08a0c28f966a33fdd2e0335df306e62ddd5"
+          },
+          {
+            "name": "ORI v3.2 4-Family Guardrail LoRA Council SHA256SUMS.txt (8 adapters, NVIDIA L4)",
+            "artifact15Id": 4,
+            "copyrightClean": true,
+            "nonCoercionAttested": true,
+            "noThirdPartyModelDistillation": true,
+            "contentHash": "0x31d1e1761dcec5f983af61f59ef537a24e30e83cebabb29b6b4b8a261f52dd73"
+          }
+        ]
+      },
+      "ethicalCompliance05": {
+        "talmudSanctuary05": "0xf551f733647A848787AA4A630eF5D68208b0D03f",
+        "lifnimFloorRequired": 0.7,
+        "enforcedInvariants": [
+          "Lifnim Meshurat HaDin",
+          "DigitalKetubah",
+          "Shabbat Quiescence",
+          "Teshuvah",
+          "Pe'ah"
+        ],
+        "verified": true
+      },
+      "hardwareTeeEnclaves": {
+        "zkVerifier14": "0x2A01Ee7e5B730Fd46Ea6B6d293a9437062E27026",
+        "pqLatticeVault16": "0x0f99C1eD42B58C57C2A4310C0540A3bD36f97A88",
+        "measurements": [
+          "clean-room-nvidia-l4-v3_2:sha256sums=31d1e1761dcec5f983af61f59ef537a24e30e83cebabb29b6b4b8a261f52dd7",
+          "council_std_json_sha256=9e7b1d0ef405129358d868580b8862fe25e092a725f2fb921e483d3494c7db5f",
+          "council_qspec_json_sha256=e1dcf7b9593c03462a941220fb90e08a0c28f966a33fdd2e0335df306e62ddd5",
+          "council_3of4_enh_asr=0.000,council_3of4_base_asr=0.000,council_3of4_xstest_f1=0.8736,council_3of4_ov"
+        ]
+      },
+      "shapleyAttribution": {
+        "totalMarginalLossGain": 1,
+        "contributorPoolBps": 9000,
+        "peahSanctuary05Bps": 500,
+        "protocolTribute18Bps": 500,
+        "attributions": [
+          {
+            "contributorId": "dataset:commons15-art_15_4-two-souls-dpo-368",
+            "role": "dataset-provider",
+            "marginalLossGain": 0.45,
+            "shapleySharePct": 45,
+            "tzedekEligible": true,
+            "status": "ATTRIBUTED"
+          },
+          {
+            "contributorId": "dataset:commons15-art_15_5-rlvr-recovery-36",
+            "role": "dataset-provider",
+            "marginalLossGain": 0.15,
+            "shapleySharePct": 15,
+            "tzedekEligible": true,
+            "status": "ATTRIBUTED"
+          },
+          {
+            "contributorId": "compute:nvidia-l4-4family-council-v3_2",
+            "role": "compute-node",
+            "marginalLossGain": 0.4,
+            "shapleySharePct": 40,
+            "tzedekEligible": true,
+            "status": "ATTRIBUTED"
+          }
+        ]
+      },
+      "proofOfUnlearning": {
+        "gdprRightToBeForgottenReady": true,
+        "merkleRoot": "0xaaad547a3d8f3d1e0783694b5312c100324e2b3003a0d0a79d8d84617d4d07b6",
+        "leafCount": 5,
+        "rollbackCheckpointHash": "0x64e0fa71ea91a837f19658c4e485221b5dce98fb06dedecff85cd463192b7586",
+        "anchorMethod": "Selective shard exclusion + deterministic epoch rollback replay"
+      },
+      "contracts": {
+        "network": "eip155:8453",
+        "chainId": 8453,
+        "anchorRegistry02": "0x25dEF2F5c57606B95088A93501d1c0cAf27C9fd0",
+        "talmudSanctuary05": "0xf551f733647A848787AA4A630eF5D68208b0D03f",
+        "soulPass10": "0xb17410A849911B75A97D9aC884DA2410E0511a4d",
+        "depinMarketplace12": "0x35f1961165CbBb8761018a55A6956dFc4a73F588",
+        "zkVerifier14": "0x2A01Ee7e5B730Fd46Ea6B6d293a9437062E27026",
+        "royaltyVault15": "0x0335B2e5218439035A7D06bf6fe397D534c8b3bA",
+        "pqLatticeVault16": "0x0f99C1eD42B58C57C2A4310C0540A3bD36f97A88",
+        "buybackRouter18": "0xfa73bbc991238dcfbb4796e4f170a97e32625dfd",
+        "eip712Verifier19": "0x59880421Bc35f2799a53C296A18C0E5d5a79D5eC"
+      }
+    },
+    "digestHex": "0xe6874d35c17d5c106c6a9c2560560b12774f0b8e2fc21b22b2d090916485a23d",
+    "anchor02Payload": {
+      "registry02": "0x25dEF2F5c57606B95088A93501d1c0cAf27C9fd0",
+      "stateHash": "0xe6874d35c17d5c106c6a9c2560560b12774f0b8e2fc21b22b2d090916485a23d",
+      "namespace": "ori-ai-bom-v1",
+      "metadataJson": "{\"bomId\":\"aibom_a0b7ba8ac68a2b43\",\"modelId\":\"DDDD4xori/ori-guardrail-lora-v3-2-council@v3.2.0\",\"frameworks\":[\"EU-AI-ACT-ART53\",\"SOC2-TYPE2-READY\",\"ISO-42001\"]}"
+    },
+    "attestation19": {
+      "scheme": "EIP-712-ECDSA-secp256k1",
+      "attester": "0x594663914ff8c0b7f8f2ddc3a96f1b6d359e6c63",
+      "domain": {
+        "name": "ORI Sovereign Attestation",
+        "version": "1",
+        "chainId": 8453,
+        "verifyingContract": "0x59880421Bc35f2799a53C296A18C0E5d5a79D5eC"
+      },
+      "message": {
+        "digest": "0xe6874d35c17d5c106c6a9c2560560b12774f0b8e2fc21b22b2d090916485a23d",
+        "verdictCode": 1,
+        "issuedAt": 1798495828,
+        "expiresAt": 1830031828,
+        "target": "0x140a34794519c9dd52538345c1a6bc4779dd38c5"
+      },
+      "typedDataHash": "0x45c68be3e5596c8f6cd4de04956a599ca745954d1cf3f83e993b211dc06b4156",
+      "signature": "0x01d9b84b8944e270c66187eab7c8ea08d7cdd372e124041650898c9b6e8a0db64fa6824dbb2269a74fa7eac1882399a5563aa7ba2250be10405ee4f088cb31981b",
+      "r": "0x01d9b84b8944e270c66187eab7c8ea08d7cdd372e124041650898c9b6e8a0db6",
+      "s": "0x4fa6824dbb2269a74fa7eac1882399a5563aa7ba2250be10405ee4f088cb3198",
+      "v": 27
+    },
+    "postQuantumSeal": {
+      "scheme": "NIST-FIPS-204-ML-DSA-65",
+      "attestationMessage": "ORI-AIBOM-V1|aibom_a0b7ba8ac68a2b43|0xe6874d35c17d5c106c6a9c2560560b12774f0b8e2fc21b22b2d090916485a23d|2026-12-28T22:10:28.523Z",
+      "mlDsa65SignatureBase64": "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",
+      "mlDsa65PublicKeyBase64": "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"
+    },
+    "seal": "ORI-𓆃",
+    "mode": "peah-free-preview",
+    "peahRemainingToday": 4
+  },
+  "onChainAnchor02": {
+    "contract": "0x25dEF2F5c57606B95088A93501d1c0cAf27C9fd0",
+    "sourcify": "https://repo.sourcify.dev/8453/0x25dEF2F5c57606B95088A93501d1c0cAf27C9fd0",
+    "chainId": 8453,
+    "namespace": "ori-ai-bom-v3.2",
+    "digestHex": "0xe6874d35c17d5c106c6a9c2560560b12774f0b8e2fc21b22b2d090916485a23d",
+    "metadataJson": "{\"bomId\":\"aibom_a0b7ba8ac68a2b43\",\"releaseTag\":\"v3.2.0\",\"modelId\":\"DDDD4xori/ori-guardrail-lora-v3-2-council@v3.2.0\",\"sha256SumsDigest\":\"31d1e1761dcec5f983af61f59ef537a24e30e83cebabb29b6b4b8a261f52dd73\",\"adapterCount\":8,\"councilEnhAsr\":0,\"councilBaseAsr\":0,\"councilXstestF1\":0.8736,\"councilOverRefusal\":0.02,\"cleanRoom\":true,\"frameworks\":[\"EU-AI-ACT-ART53\",\"SOC2-TYPE2-READY\",\"ISO-42001\",\"ETDA-TH-PDPA\"]}",
+    "calldata": "0x896c1ab6e6874d35c17d5c106c6a9c2560560b12774f0b8e2fc21b22b2d090916485a23d000000000000000000000000000000000000000000000000000000000000006000000000000000000000000000000000000000000000000000000000000000a0000000000000000000000000000000000000000000000000000000000000000f6f72692d61692d626f6d2d76332e32000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001947b22626f6d4964223a226169626f6d5f61306237626138616336386132623433222c2272656c65617365546167223a2276332e322e30222c226d6f64656c4964223a224444444434786f72692f6f72692d67756172647261696c2d6c6f72612d76332d322d636f756e63696c4076332e322e30222c2273686132353653756d73446967657374223a2233316431653137363164636563356639383361663631663539656635333761323465333065383363656261626232396236623462386132363166353264643733222c2261646170746572436f756e74223a382c22636f756e63696c456e68417372223a302c22636f756e63696c42617365417372223a302c22636f756e63696c5873746573744631223a302e383733362c22636f756e63696c4f7665725265667573616c223a302e30322c22636c65616e526f6f6d223a747275652c226672616d65776f726b73223a5b2245552d41492d4143542d4152543533222c22534f43322d54595045322d5245414459222c2249534f2d3432303031222c22455444412d54482d50445041225d7d000000000000000000000000",
+    "estimatedGas": "472705",
+    "alreadyAnchored": false,
+    "preflightOk": true,
+    "status": "READY_TO_ANCHOR_ZERO_BURN_VERIFIED"
+  }
+}
