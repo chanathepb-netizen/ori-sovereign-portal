@@ -93,6 +93,12 @@ import {
   getShmitaStatus,
   runShmitaCycle,
 } from "./covenantal_engine.js";
+import {
+  getHolderPublicStatus,
+  issueHolderChallenge,
+  verifyHolderChallengeAndMintPass,
+  consumeHolderPassQuota,
+} from "./wori_holder_pass.js";
 export { TrainingCoordinatorDO };
 import {
   fetchMorphoBaseMarkets,
@@ -2582,8 +2588,12 @@ async function handleMcpRequest(request, env, ctx) {
     const hasDirectTx = Boolean(TX_VERIFIED_MCP_TOOLS.has(toolName) && /^0x[0-9a-fA-F]{64}$/.test(rawTx));
 
     // Fail-closed Glama monetization gate on the 14 paid tools (keeps initialize, tools/list, resources/*, and 11 free tools open)
-    const enforceGlamaKey = String(env?.GLAMA_ENFORCE_KEY || "true").toLowerCase() !== "false";
-    if (enforceGlamaKey && expectedGlamaKey && GLAMA_PAID_MCP_TOOLS.has(toolName) && !glamaKeyValid && !isPro && !apifyKeyValid && !hasDirectTx) {
+    let holderPass = { valid: false };
+    if (!glamaKeyValid && !isPro && !apifyKeyValid && !hasDirectTx) {
+      holderPass = await consumeHolderPassQuota(request, env, toolName);
+    }
+
+    if (holderPass.reason === "daily_quota_exceeded") {
       return jsonResponse(
         {
           jsonrpc: "2.0",
@@ -2593,7 +2603,7 @@ async function handleMcpRequest(request, env, ctx) {
             content: [
               {
                 type: "text",
-                text: `This tool is paid per call. Get it at https://glama.ai/router/sellers/ori-sovereign-portal/tools/${toolName}`,
+                text: `Daily wORI Holder Pass quota reached (${holderPass.used}/${holderPass.dailyLimit} for tier "${holderPass.tier}"). Upgrade holdings or call via https://glama.ai/router/sellers/ori-sovereign-portal/tools/${toolName}`,
               },
             ],
           },
@@ -2602,7 +2612,32 @@ async function handleMcpRequest(request, env, ctx) {
       );
     }
 
-    if (!glamaKeyValid && !isPro && !apifyKeyValid && !hasDirectTx && !FREE_DISCOVERY_MCP_TOOLS.has(toolName)) {
+    const enforceGlamaKey = String(env?.GLAMA_ENFORCE_KEY || "true").toLowerCase() !== "false";
+    if (enforceGlamaKey && expectedGlamaKey && GLAMA_PAID_MCP_TOOLS.has(toolName) && !glamaKeyValid && !isPro && !apifyKeyValid && !hasDirectTx && !holderPass.valid) {
+      const origin = new URL(request.url).origin;
+      const holderNote =
+        toolName === "ori_vault_access"
+          ? ""
+          : ` or unlock daily quota by holding wORI on Base (${origin}/api/v1/holder/status)`;
+      return jsonResponse(
+        {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            isError: true,
+            content: [
+              {
+                type: "text",
+                text: `This tool is paid per call. Get it at https://glama.ai/router/sellers/ori-sovereign-portal/tools/${toolName}${holderNote}`,
+              },
+            ],
+          },
+        },
+        200
+      );
+    }
+
+    if (!glamaKeyValid && !isPro && !apifyKeyValid && !hasDirectTx && !holderPass.valid && !FREE_DISCOVERY_MCP_TOOLS.has(toolName)) {
       const mcpQuota = await checkPeahFreeQuota(request, env, "mcp_tools", 5);
       if (!mcpQuota.allowed) {
         return jsonResponse({
@@ -5455,6 +5490,29 @@ export default {
     if (pathname === "/api/v1/shmita/status" && request.method === "GET") {
       const out = await getShmitaStatus(env);
       return jsonResponse(out, 200);
+    }
+
+    // wORI / ORI-COUNCIL Holder Pass (Base Mainnet, zero D1 reads, EIP-191 ecrecover)
+    if (pathname === "/api/v1/holder/status" && request.method === "GET") {
+      const wallet = url.searchParams.get("wallet") || "";
+      try {
+        const out = await getHolderPublicStatus(wallet, env, rpcCall, url.origin);
+        return jsonResponse(out, 200);
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err?.message || "Invalid wallet address" }, 400);
+      }
+    }
+
+    if (pathname === "/api/v1/holder/challenge" && request.method === "GET") {
+      const wallet = url.searchParams.get("wallet") || "";
+      const out = await issueHolderChallenge(wallet, env, rpcCall, url.origin);
+      return jsonResponse(out, out.status || 200);
+    }
+
+    if (pathname === "/api/v1/holder/verify" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const out = await verifyHolderChallengeAndMintPass(body, env, rpcCall);
+      return jsonResponse(out, out.status || 200);
     }
 
     if (pathname === "/api/v1/shmita/run" && request.method === "POST") {
