@@ -10,6 +10,7 @@
 | **Project** | ORI Sovereign Garden & ORI Guardrail LoRA (`v3.2`) |
 | **License** | `MIT` (open-source code, open-weight LoRA adapters, open specs) |
 | **Founder / Sovereign Wallet** | `0x140A34794519C9dD52538345c1A6BC4779dd38C5` (Base Mainnet `eip155:8453`) |
+| **Base Agent Builder Code (ERC-8021)** | `bc_fc6brblk` |
 | **Primary Repositories** | [`ori-sovereign-portal`](https://github.com/chanathepb-netizen/ori-sovereign-portal) · [`ori-guardrail-lora`](https://github.com/chanathepb-netizen/ori-guardrail-lora) |
 | **Open Weights (Hugging Face)** | [`DDDD4xori/ori-guardrail-lora-v3-2-council`](https://huggingface.co/DDDD4xori/ori-guardrail-lora-v3-2-council) (8 adapters) · [`DDDD4xori/ori-qwen25-7b-two-souls-lora`](https://huggingface.co/DDDD4xori/ori-qwen25-7b-two-souls-lora) |
 | **Live Edge Gateway / MCP / x402** | `https://ori-sovereign-portal.chanathep-b.workers.dev` |

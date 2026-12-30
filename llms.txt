@@ -72,6 +72,7 @@
 ## Key Base Mainnet Contracts (20/20 Live & Verified on BaseScan / Sourcify)
 - Chain ID: `8453` (`https://mainnet.base.org`)
 - Sovereign Founder: `0x140A34794519C9dD52538345c1A6BC4779dd38C5`
+- Base Agent Builder Code (ERC-8021): `bc_fc6brblk`
 - $ORI Council Token (#01): `0xa8Ca1BfBBca1a803a9400f7D74529f79538DF473`
 - wORI Wrapped Token (#17): `0x7B8602484F2CeBc89c9fC8e1EAC85BA4be1c8686`
 - Uniswap v3 Pool (wORI/WETH): `0x098BA83c244d355774c6984df61DF8d9B7607398`
