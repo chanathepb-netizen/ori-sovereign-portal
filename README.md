@@ -17,6 +17,7 @@
   <a href="https://app.virtuals.io/acp/agents/01a25cb8-d99e-7a46-82b6-036c806a91ca">🛡️ Virtuals ACP: ORI Guardian</a> •
   <a href="https://glama.ai/mcp/servers/chanathepb-netizen/ori-sovereign-portal">🔮 Glama MCP Server</a> •
   <a href="https://huggingface.co/DDDD4xori/ori-qwen25-7b-two-souls-lora">🧬 Two-Souls QLoRA (HF)</a> •
+  <a href="https://www.drips.network/app/projects/github/chanathepb-netizen/ori-sovereign-portal">💧 Drips Public Goods</a> •
   <a href="https://ori-sovereign-portal.chanathep-b.workers.dev/.well-known/agent.json">🪪 A2A Card</a>
 </p>
 
