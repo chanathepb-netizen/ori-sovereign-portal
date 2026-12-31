@@ -17,6 +17,8 @@
 | **On-Chain Stack** | `20 / 20` Base Mainnet contracts verified `exact_match` on Sourcify |
 | **Funding Policy** | Non-dilutive, non-exclusive public-goods grants; zero equity/token lockup demanded |
 | **Sponsor Page** | `https://github.com/sponsors/chanathepb-netizen` |
+| **Drips Network (`FUNDING.json` Live)** | [`ori-sovereign-portal`](https://www.drips.network/app/projects/github/chanathepb-netizen/ori-sovereign-portal) · [`ori-guardrail-lora`](https://www.drips.network/app/projects/github/chanathepb-netizen/ori-guardrail-lora) (`ethereum`, `optimism`, `filecoin`, `metis` → `0x140A34794519C9dD52538345c1A6BC4779dd38C5`; pending optional on-chain wallet claim) |
+| **Radicle P2P Sovereign Git (`rad 1.12.0`)** | DID `did:key:z6Mko3KUaUZiSaGWdcLmpgq4gTxA4srx4TmD1kXpS4c44hy8` (`dddd4xori`) · `ori-sovereign-portal`: `rad:z2WhcGWkUxj4kWjihFQ9q7HGgiec1` · `ori-guardrail-lora`: `rad:zjneWX1FvnRZQVrS51NhjsgygBWL` *(seeded on local sovereign node; 24/7 public HTTP seed mirror awaiting dedicated self-hosted seed node)* |
 
 ---
 

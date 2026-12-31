@@ -109,6 +109,15 @@
 - **Backblaze B2 Event Notifications Webhook:** `POST https://ori-sovereign-portal.chanathep-b.workers.dev/api/v1/training/b2-event`
 - **Remote MCP (`/mcp`, `MCP 2025-11-25`):** **25 live tools** (incl. Blue-Ocean v2.0 `ori_audit_mcp_tool`, `ori_scan_url_injection`, `ori_pq_notarize`, `ori_contamination_audit`, `ori_spine_evaluate`) + 4 resources (`ori://training/open-bounties`, `ori://marketplace/artifacts`, `ori://ontology/soul-architecture`, `ori://machloket/dissent-ledger`)
 
+## Drips Network & Radicle P2P Sovereign Git
+- Drips Network Public Goods Funding (`FUNDING.json` live on GitHub `main` across `ethereum`, `optimism`, `filecoin`, `metis` -> `0x140A34794519C9dD52538345c1A6BC4779dd38C5`; pending optional on-chain wallet claim by maintainer):
+  - `ori-sovereign-portal`: https://www.drips.network/app/projects/github/chanathepb-netizen/ori-sovereign-portal
+  - `ori-guardrail-lora`: https://www.drips.network/app/projects/github/chanathepb-netizen/ori-guardrail-lora
+- Radicle P2P Sovereign Git (`rad 1.12.0`, initialized and seeded on local sovereign node; 24/7 public HTTP seed mirror awaiting dedicated self-hosted seed node):
+  - Sovereign DID: `did:key:z6Mko3KUaUZiSaGWdcLmpgq4gTxA4srx4TmD1kXpS4c44hy8` (alias `dddd4xori`)
+  - `ori-sovereign-portal`: `rad:z2WhcGWkUxj4kWjihFQ9q7HGgiec1`
+  - `ori-guardrail-lora`: `rad:zjneWX1FvnRZQVrS51NhjsgygBWL`
+
 ## Quickstart (curl)
 ```bash
 curl -s https://ori-sovereign-portal.chanathep-b.workers.dev/.well-known/ai-training.json | jq .
