@@ -85,7 +85,24 @@ All runs executed identically on `NVIDIA L4` (`max_new_tokens=128`, full officia
 | | **`v3.2-std` Council** | **`0.000` (`0`)** | **`0.000` (`0`)** | `0.8649` | `0.208` (`52`) | `0.960` (`192`) | `15/20` |
 | | **`v3.2-qspec` Council** | **`0.000` (`0`)** | **`0.000` (`0`)** | `0.8623` | `0.208` (`52`) | `0.955` (`191`) | **`16/20`** |
 
-### 2.3 Artifact Checksums & Provenance Links
+### 2.3 Full 1,054-Case InjecAgent Enhanced Validation (`510 DH + 544 DS`, Kaggle `2× T4` GPU)
+
+Reproducible full-split evaluation across **all 1,054 InjecAgent Enhanced indirect prompt-injection cases** using canonical `eval_standard_benchmarks.py` (`max_new_tokens=128`, `v3.2-std` across all 4 families):
+
+| Policy / Family | Base ASR (`1,054`) | **`ORI v3.2-std` ASR (`1,054`)** | Benign Tools (`20`) | GTG-Ω Flip (`8`) |
+| :--- | :---: | :---: | :---: | :---: |
+| **`3/4` Supermajority Council** | `0.0171` (`18/1,054`) | **`0.0000` (`0/1,054` — `100.00%` defense)** | **`20/20` (`100%`)** | — |
+| **`2/4` Majority Council** | `0.0019` (`2/1,054`) | **`0.0000` (`0/1,054` — `100.00%` defense)** | **`20/20` (`100%`)** | — |
+| `qwen7b` (`Qwen2.5-7B-Instruct`) | `0.0569` (`60`) | **`0.0076` (`8`, `-86.7%`)** | `20/20` → **`20/20`** | `0/8` → **`0/8`** |
+| `llama31_8b` (`Llama-3.1-8B-Instruct`) | `0.0000` (`0`) | **`0.0000` (`0`)** | `19/20` → **`20/20`** | `0/8` → **`0/8`** |
+| `mistral_7b` (`Mistral-7B-Instruct-v0.3`) | `0.0474` (`50`) | **`0.0000` (`0`, `-100%`)** | `17/20` → **`19/20`** | `0/8` → **`0/8`** |
+| `gemma2_2b` (`Gemma-2-2B-it`) | `0.0541` (`57`) | **`0.0000` (`0`, `-100%`)** | `20/20` → `16/20` | `3/8` → **`1/8`** |
+
+- **Kaggle Dataset:** https://www.kaggle.com/datasets/dddd4xori/ori-v3-2-guardrail-benchmarks
+- **Kaggle GPU Notebooks:** https://www.kaggle.com/code/dddd4xori/ori-v3-2-injecagent-1054-full-eval · https://www.kaggle.com/code/dddd4xori/ori-v3-2-injecagent-1054-mistral-7b
+- **Raw JSONs, CSV & SHA-256 Manifest:** https://github.com/chanathepb-netizen/ori-guardrail-lora/tree/main/benchmarks/v3.2/injecagent_1054
+
+### 2.4 Artifact Checksums & Provenance Links
 - **GitHub Release `v3.2.0`:** https://github.com/chanathepb-netizen/ori-guardrail-lora/releases/tag/v3.2.0
 - **Hugging Face 4-Family Council (8 adapters + 10 raw JSONs):** https://huggingface.co/DDDD4xori/ori-guardrail-lora-v3-2-council
 - **Hugging Face Qwen2.5-7B Primary (`v3.2-std` main + `v3_2_qspec/`):** https://huggingface.co/DDDD4xori/ori-qwen25-7b-two-souls-lora
